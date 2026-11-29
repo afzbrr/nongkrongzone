@@ -4235,81 +4235,106 @@ export async function createApp(): Promise<express.Express> {
         .select('*', { count: 'exact', head: true })
         .eq('post_id', postId);
       const commentsCount = count ?? (post.comments_count || 0) + 1;
+
+      const sideEffects: Promise<any>[] = [];
+
       if (caps.postsCommentsCount) {
-        await sb.from('posts').update({ comments_count: commentsCount }).eq('id', postId);
+        sideEffects.push(
+          Promise.resolve(sb.from('posts').update({ comments_count: commentsCount }).eq('id', postId))
+        );
       }
 
-      // Notify post owner
       if (post.player_id && post.player_id !== me.id) {
-        const { data: notif } = await sb
-          .from('notifications')
-          .insert({
-            to_player_id: post.player_id,
-            from_player_id: me.id,
-            type: 'comment',
-            title: `@${me.username} mengomentari postinganmu`,
-            post_id: postId,
-            is_read: false,
-          })
-          .select('*')
-          .single();
-        if (notif) {
-          broadcastToPlayer(post.player_id, 'notification:new', { ...notif, from_player: me });
-        }
-      }
-
-      // Notify parent comment owner if replying
-      if (parentCommentId && caps.commentsParentId) {
-        const { data: parent } = await sb
-          .from('post_comments')
-          .select('player_id')
-          .eq('id', parentCommentId)
-          .maybeSingle();
-        if (parent && parent.player_id && parent.player_id !== me.id && parent.player_id !== post.player_id) {
-          const { data: notif } = await sb
-            .from('notifications')
-            .insert({
-              to_player_id: parent.player_id,
-              from_player_id: me.id,
-              type: 'comment',
-              title: `@${me.username} membalas komentarmu`,
-              post_id: postId,
-              is_read: false,
-            })
-            .select('*')
-            .single();
-          if (notif) {
-            broadcastToPlayer(parent.player_id, 'notification:new', { ...notif, from_player: me });
-          }
-        }
-      }
-
-      // Mention notifications
-      const mentions = extractMentions(text);
-      if (mentions.length > 0) {
-        const { data: mentioned } = await sb
-          .from('players')
-          .select('id, username')
-          .in('username', mentions);
-        for (const mp of mentioned || []) {
-          if (mp.id !== me.id && mp.id !== post.player_id) {
+        sideEffects.push(
+          (async () => {
             const { data: notif } = await sb
               .from('notifications')
               .insert({
-                to_player_id: mp.id,
+                to_player_id: post.player_id,
                 from_player_id: me.id,
-                type: 'mention',
-                title: `@${me.username} menyebut kamu di komentar`,
+                type: 'comment',
+                title: `@${me.username} mengomentari postinganmu`,
                 post_id: postId,
                 is_read: false,
               })
               .select('*')
               .single();
             if (notif) {
-              broadcastToPlayer(mp.id, 'notification:new', { ...notif, from_player: me });
+              broadcastToPlayer(post.player_id, 'notification:new', { ...notif, from_player: me });
             }
-          }
-        }
+          })()
+        );
+      }
+
+      if (parentCommentId && caps.commentsParentId) {
+        sideEffects.push(
+          (async () => {
+            const { data: parent } = await sb
+              .from('post_comments')
+              .select('player_id')
+              .eq('id', parentCommentId)
+              .maybeSingle();
+            if (
+              parent &&
+              parent.player_id &&
+              parent.player_id !== me.id &&
+              parent.player_id !== post.player_id
+            ) {
+              const { data: notif } = await sb
+                .from('notifications')
+                .insert({
+                  to_player_id: parent.player_id,
+                  from_player_id: me.id,
+                  type: 'comment',
+                  title: `@${me.username} membalas komentarmu`,
+                  post_id: postId,
+                  is_read: false,
+                })
+                .select('*')
+                .single();
+              if (notif) {
+                broadcastToPlayer(parent.player_id, 'notification:new', { ...notif, from_player: me });
+              }
+            }
+          })()
+        );
+      }
+
+      const mentions = extractMentions(text);
+      if (mentions.length > 0) {
+        sideEffects.push(
+          (async () => {
+            const { data: mentioned } = await sb
+              .from('players')
+              .select('id, username')
+              .in('username', mentions);
+            await Promise.allSettled(
+              (mentioned || [])
+                .filter((mp: any) => mp.id !== me.id && mp.id !== post.player_id)
+                .map(async (mp: any) => {
+                  const { data: notif } = await sb
+                    .from('notifications')
+                    .insert({
+                      to_player_id: mp.id,
+                      from_player_id: me.id,
+                      type: 'mention',
+                      title: `@${me.username} menyebut kamu di komentar`,
+                      post_id: postId,
+                      is_read: false,
+                    })
+                    .select('*')
+                    .single();
+                  if (notif) {
+                    broadcastToPlayer(mp.id, 'notification:new', { ...notif, from_player: me });
+                  }
+                })
+            );
+          })()
+        );
+      }
+
+      if (sideEffects.length > 0) {
+        await Promise.allSettled(sideEffects);
       }
 
       broadcastToAll('post:updated', { id: postId, comments_count: commentsCount });

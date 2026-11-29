@@ -38,7 +38,24 @@ export const HomeOwnerBanners: React.FC<HomeOwnerBannersProps> = ({
     return Number.isFinite(schedMs) && schedMs <= nowMs;
   });
 
-  const visibleGiveaways = giveaways.filter((g) => g.status !== 'cancelled');
+  const visibleGiveaways = giveaways
+    .filter((g) => g.status !== 'cancelled')
+    .sort((a, b) => {
+      const rank = (gw: Giveaway) => {
+        const rem = Math.max(0, gw.max_winners - gw.claimed_count);
+        const full = gw.status === 'ended' || rem === 0;
+        if (full) return 2;
+        const startMs = new Date(gw.scheduled_at).getTime();
+        if (Number.isFinite(startMs) && nowMs < startMs) return 1;
+        return 0; // live first
+      };
+      const ra = rank(a);
+      const rb = rank(b);
+      if (ra !== rb) return ra - rb;
+      const ta = new Date(a.scheduled_at).getTime() || 0;
+      const tb = new Date(b.scheduled_at).getTime() || 0;
+      return ra === 1 ? ta - tb : tb - ta;
+    });
 
   if (activeBroadcasts.length === 0 && visibleGiveaways.length === 0) {
     return null;

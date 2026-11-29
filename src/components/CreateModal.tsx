@@ -529,7 +529,7 @@ export const CreateModal: React.FC<CreateModalProps> = ({
                         src={postMediaUrl}
                         alt="Preview Foto"
                         referrerPolicy="no-referrer"
-                        className="max-w-full w-auto h-auto max-h-[80vh] object-contain mx-auto block bg-black"
+                        className="w-full h-auto max-h-[280px] sm:max-h-[320px] object-contain mx-auto block bg-black"
                       />
                       <button
                         type="button"
@@ -580,7 +580,7 @@ export const CreateModal: React.FC<CreateModalProps> = ({
                       className="relative rounded-[12px] overflow-hidden border bg-black"
                       style={{ borderColor: 'var(--nz-border)' }}
                     >
-                      <MediaVideoPlayer src={postMediaUrl} maxHeightClass="max-h-[80vh]" />
+                      <MediaVideoPlayer src={postMediaUrl} maxHeightClass="max-h-[280px] sm:max-h-[320px]" />
                       <button
                         type="button"
                         onClick={() => setPostMediaUrl('')}
@@ -780,7 +780,7 @@ export const CreateModal: React.FC<CreateModalProps> = ({
                         src={storyMediaUrl}
                         alt="Preview Story"
                         referrerPolicy="no-referrer"
-                        className="max-w-full w-auto h-auto max-h-[80vh] object-contain mx-auto block bg-black"
+                        className="w-full h-auto max-h-[320px] sm:max-h-[360px] object-contain mx-auto block bg-black"
                       />
                       {storyText.trim() && (
                         <div className="absolute bottom-3 inset-x-3 flex justify-center pointer-events-none">
@@ -837,7 +837,7 @@ export const CreateModal: React.FC<CreateModalProps> = ({
                       className="relative rounded-[12px] overflow-hidden border bg-black"
                       style={{ borderColor: 'var(--nz-border)' }}
                     >
-                      <MediaVideoPlayer src={storyMediaUrl} maxHeightClass="max-h-[80vh]" />
+                      <MediaVideoPlayer src={storyMediaUrl} maxHeightClass="max-h-[320px] sm:max-h-[360px]" />
                       {storyText.trim() && (
                         <div className="px-3 py-2 bg-black/75 border-t border-white/10 text-center text-white text-[12.5px]">
                           {storyText.trim()}

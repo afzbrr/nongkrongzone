@@ -144,6 +144,8 @@ const CommentNode: React.FC<CommentNodeProps> = ({
   );
 };
 
+const commentsCache = new Map<string, PostComment[]>();
+
 export const CommentsSheet: React.FC<CommentsSheetProps> = ({
   post,
   currentUser,
@@ -152,22 +154,42 @@ export const CommentsSheet: React.FC<CommentsSheetProps> = ({
   onCommentsCountChange,
   onRequireTelegram,
 }) => {
-  const [comments, setComments] = useState<PostComment[]>([]);
+  const [comments, setComments] = useState<PostComment[]>(() =>
+    post ? commentsCache.get(post.id) || [] : []
+  );
   const [loading, setLoading] = useState(false);
   const [text, setText] = useState('');
   const [replyTarget, setReplyTarget] = useState<PostComment | null>(null);
-  const [sending, setSending] = useState(false);
+  const [commentError, setCommentError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!post) return;
-    setLoading(true);
+    const cached = commentsCache.get(post.id);
+    if (cached) {
+      setComments(cached);
+      setLoading(false);
+    } else {
+      setComments([]);
+      setLoading(true);
+    }
     setReplyTarget(null);
+    setCommentError(null);
     api
       .getComments(post.id)
-      .then((res) => setComments(res.comments))
-      .catch(() => setComments([]))
+      .then((res) => {
+        const list = res.comments || [];
+        commentsCache.set(post.id, list);
+        setComments((prev) => {
+          const pendingTemps = prev.filter((c) => c.id.startsWith('temp-'));
+          if (pendingTemps.length === 0) return list;
+          return [...list, ...pendingTemps];
+        });
+      })
+      .catch(() => {
+        if (!cached) setComments([]);
+      })
       .finally(() => setLoading(false));
-  }, [post]);
+  }, [post?.id]);
 
   const commentTree = useMemo(() => {
     const map = new Map<string, PostComment>();
@@ -194,16 +216,61 @@ export const CommentsSheet: React.FC<CommentsSheetProps> = ({
       onRequireTelegram?.();
       return;
     }
-    if (!text.trim() || sending) return;
-    setSending(true);
+    const draftText = text.trim();
+    if (!draftText) return;
+
+    const draftReply = replyTarget;
+    const tempId = `temp-comment-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const optimisticComment: PostComment = {
+      id: tempId,
+      post_id: post.id,
+      player_id: currentUser.id,
+      parent_comment_id: draftReply?.id || null,
+      text: draftText,
+      is_deleted: false,
+      likes_count: 0,
+      created_at: new Date().toISOString(),
+      player: currentUser,
+      liked_by_me: false,
+    };
+
+    const nextOptimisticCount = Math.max(post.comments_count || 0, comments.length) + 1;
+    setCommentError(null);
+    setText('');
+    setReplyTarget(null);
+    setComments((prev) => {
+      const next = [...prev, optimisticComment];
+      commentsCache.set(post.id, next);
+      return next;
+    });
+    onCommentsCountChange(post.id, nextOptimisticCount);
+
     try {
-      const res = await api.addComment(post.id, text.trim(), replyTarget?.id || null);
-      setComments((prev) => [...prev, res.comment]);
+      const resolvedParentId =
+        draftReply?.id && !draftReply.id.startsWith('temp-') ? draftReply.id : null;
+      const res = await api.addComment(post.id, draftText, resolvedParentId);
+      setComments((prev) => {
+        const next = prev.map((c) => {
+          if (c.id === tempId) return res.comment;
+          if (c.parent_comment_id === tempId) {
+            return { ...c, parent_comment_id: res.comment.id };
+          }
+          return c;
+        });
+        commentsCache.set(post.id, next);
+        return next;
+      });
       onCommentsCountChange(post.id, res.comments_count);
-      setText('');
-      setReplyTarget(null);
-    } finally {
-      setSending(false);
+    } catch (err: any) {
+      setComments((prev) => {
+        const next = prev.filter((c) => c.id !== tempId);
+        commentsCache.set(post.id, next);
+        return next;
+      });
+      onCommentsCountChange(post.id, Math.max(0, nextOptimisticCount - 1));
+      setText((prev) => prev || draftText);
+      if (draftReply) setReplyTarget(draftReply);
+      setCommentError(err?.message || 'Gagal mengirim komentar. Coba lagi.');
     }
   };
 
@@ -212,12 +279,37 @@ export const CommentsSheet: React.FC<CommentsSheetProps> = ({
       onRequireTelegram?.();
       return;
     }
-    const res = await api.toggleCommentLike(commentId);
-    setComments((prev) =>
-      prev.map((c) =>
-        c.id === commentId ? { ...c, liked_by_me: res.liked, likes_count: res.likes_count } : c
-      )
-    );
+    if (commentId.startsWith('temp-')) return;
+    const prevTarget = comments.find((c) => c.id === commentId);
+    if (prevTarget) {
+      const optimisticLiked = !prevTarget.liked_by_me;
+      const optimisticCount = Math.max(0, prevTarget.likes_count + (optimisticLiked ? 1 : -1));
+      setComments((prev) =>
+        prev.map((c) =>
+          c.id === commentId ? { ...c, liked_by_me: optimisticLiked, likes_count: optimisticCount } : c
+        )
+      );
+    }
+    try {
+      const res = await api.toggleCommentLike(commentId);
+      setComments((prev) => {
+        const next = prev.map((c) =>
+          c.id === commentId ? { ...c, liked_by_me: res.liked, likes_count: res.likes_count } : c
+        );
+        commentsCache.set(post.id, next);
+        return next;
+      });
+    } catch {
+      if (prevTarget) {
+        setComments((prev) =>
+          prev.map((c) =>
+            c.id === commentId
+              ? { ...c, liked_by_me: prevTarget.liked_by_me, likes_count: prevTarget.likes_count }
+              : c
+          )
+        );
+      }
+    }
   };
 
   const handleDelete = async (commentId: string) => {
@@ -225,12 +317,15 @@ export const CommentsSheet: React.FC<CommentsSheetProps> = ({
       onRequireTelegram?.();
       return;
     }
+    if (commentId.startsWith('temp-')) return;
     await api.deleteComment(commentId);
-    setComments((prev) =>
-      prev.map((c) =>
+    setComments((prev) => {
+      const next = prev.map((c) =>
         c.id === commentId ? { ...c, is_deleted: true, text: 'Komentar ini dihapus' } : c
-      )
-    );
+      );
+      commentsCache.set(post.id, next);
+      return next;
+    });
   };
 
   return (
@@ -290,6 +385,9 @@ export const CommentsSheet: React.FC<CommentsSheetProps> = ({
           className="border-t p-3 pb-safe"
           style={{ background: 'var(--nz-modal-bg)', borderColor: 'var(--nz-border)' }}
         >
+          {commentError && (
+            <p className="text-[11.5px] text-[#FF453A] pb-2 px-1">{commentError}</p>
+          )}
           {replyTarget && (
             <div
               className="flex items-center justify-between text-[12px] pb-2 px-1"
@@ -326,8 +424,8 @@ export const CommentsSheet: React.FC<CommentsSheetProps> = ({
             />
             <button
               type="submit"
-              disabled={!text.trim() || sending}
-              className="min-w-[40px] min-h-[40px] rounded-full flex items-center justify-center disabled:opacity-40 transition-opacity"
+              disabled={!text.trim()}
+              className="min-w-[40px] min-h-[40px] rounded-full flex items-center justify-center disabled:opacity-40 transition-opacity active:scale-95"
               style={{ background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }}
               aria-label="Kirim komentar"
             >

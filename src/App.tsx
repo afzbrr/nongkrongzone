@@ -171,7 +171,7 @@ export default function App() {
   const wsRef = useRef<WebSocket | null>(null);
 
   const loadOwnerPanelState = useCallback(async () => {
-    try {
+    const fetchOnce = async () => {
       const res = await api.getOwnerPanelState();
       setActiveBroadcasts(res.activeBroadcasts || []);
       if (Array.isArray(res.allBroadcasts)) {
@@ -183,8 +183,16 @@ export default function App() {
       if (res.stats !== undefined) {
         setOwnerStats(res.stats || null);
       }
+    };
+    try {
+      await fetchOnce();
     } catch {
-      // Ignore background errors
+      try {
+        await new Promise((r) => setTimeout(r, 450));
+        await fetchOnce();
+      } catch {
+        // Ignore background errors
+      }
     }
   }, []);
 
@@ -199,15 +207,21 @@ export default function App() {
         setLoadingFeed(true);
       }
       try {
-        const [postsRes, storiesRes, playersRes] = await Promise.all([
+        const [postsRes, storiesRes, playersRes] = await Promise.allSettled([
           api.getPosts(),
           api.getStories(),
           api.getPlayers(),
+          loadOwnerPanelState(),
         ]);
-        setPosts((postsRes.posts || []).filter((p) => !p.original_post_id));
-        setStoryGroups(storiesRes.storyGroups);
-        setAllPlayers(playersRes.players);
-        loadOwnerPanelState();
+        if (postsRes.status === 'fulfilled') {
+          setPosts((postsRes.value.posts || []).filter((p) => !p.original_post_id));
+        }
+        if (storiesRes.status === 'fulfilled') {
+          setStoryGroups(storiesRes.value.storyGroups);
+        }
+        if (playersRes.status === 'fulfilled') {
+          setAllPlayers(playersRes.value.players);
+        }
       } catch {
         // Keep current visible feed/stories on transient background polling errors
       } finally {
@@ -512,6 +526,7 @@ export default function App() {
         setAllPlayers(meRes.players || [resolvedPlayer]);
         setBootState('ready');
 
+        loadOwnerPanelState();
         if (resolvedPlayer.is_owner || resolvedPlayer.follows_owner === true) {
           const tasks: Promise<any>[] = [loadNotificationsAndChats()];
           if (!prefetchedFeed) {
@@ -668,6 +683,7 @@ export default function App() {
   // Universal background sync & foreground resume sync across all phones/devices (works on Node, Cloud Run, & Vercel)
   useEffect(() => {
     if (bootState !== 'ready' || !currentUser || isStaticSpaHost()) return;
+    loadOwnerPanelState();
     const runSync = (force = false) => {
       const now = Date.now();
       if (!force && now - lastBackgroundSyncRef.current < 3500) return;
@@ -690,7 +706,7 @@ export default function App() {
       window.removeEventListener('focus', onFocusOrVisible);
       document.removeEventListener('visibilitychange', onFocusOrVisible);
     };
-  }, [bootState, currentUser, loadFeedAndStories, loadNotificationsAndChats]);
+  }, [bootState, currentUser, loadFeedAndStories, loadNotificationsAndChats, loadOwnerPanelState]);
 
   // Show manual retry button if network takes unusually long (never fabricate a fake Owner account)
   useEffect(() => {
@@ -1997,6 +2013,15 @@ export default function App() {
           onCommentsCountChange={(postId, count) => {
             setPosts((prev) =>
               prev.map((p) => (p.id === postId ? { ...p, comments_count: count } : p))
+            );
+            setRepostCache((prev) =>
+              prev.map((p) => (p.id === postId ? { ...p, comments_count: count } : p))
+            );
+            setCommentsPost((prev) =>
+              prev && prev.id === postId ? { ...prev, comments_count: count } : prev
+            );
+            setFocusedPost((prev) =>
+              prev && prev.id === postId ? { ...prev, comments_count: count } : prev
             );
           }}
         />
