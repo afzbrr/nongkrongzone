@@ -30,6 +30,7 @@ import {
 } from '../utils/wib';
 import { Avatar } from './Avatar';
 import { CoinDisplay, OwnerBadge } from './PlayerBadges';
+import { RichCaption } from './RichCaption';
 
 interface OwnerPanelModalProps {
   broadcasts: OwnerBroadcast[];
@@ -679,7 +680,12 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
                               </span>
                             </div>
                             <p className="font-display text-[12.5px] font-bold truncate">{b.title}</p>
-                            <p className="text-[12.5px] leading-snug break-words mt-0.5">{b.message}</p>
+                            <RichCaption
+                              text={b.message}
+                              parseMentions={false}
+                              className="text-[12.5px] leading-snug mt-0.5"
+                              textStyle={{ color: 'var(--nz-text)' }}
+                            />
                           </div>
                         </div>
 

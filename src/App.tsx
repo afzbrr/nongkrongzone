@@ -169,6 +169,22 @@ export default function App() {
   const [wsEvent, setWsEvent] = useState<{ event: string; payload: any; seq: number } | null>(null);
   const wsSeqRef = useRef(0);
   const wsRef = useRef<WebSocket | null>(null);
+  const globalSyncChannelRef = useRef<any>(null);
+
+  const broadcastOwnerPanelUpdate = useCallback(() => {
+    try {
+      const ch = globalSyncChannelRef.current;
+      if (ch) {
+        ch.send({
+          type: 'broadcast',
+          event: 'owner_panel_updated',
+          payload: { ts: Date.now() },
+        }).catch(() => {});
+      }
+    } catch {
+      // Ignore realtime broadcast errors
+    }
+  }, []);
 
   const loadOwnerPanelState = useCallback(async () => {
     const fetchOnce = async () => {
@@ -708,6 +724,27 @@ export default function App() {
     };
   }, [bootState, currentUser, loadFeedAndStories, loadNotificationsAndChats, loadOwnerPanelState]);
 
+  const hasActiveGiveaways = useMemo(
+    () =>
+      giveaways.some(
+        (g) =>
+          g.status !== 'cancelled' &&
+          g.status !== 'ended' &&
+          Math.max(0, Number(g.max_winners || 0) - Number(g.claimed_count || 0)) > 0
+      ),
+    [giveaways]
+  );
+
+  // Fast real-time giveaway remaining count sync while active giveaways exist on Beranda
+  useEffect(() => {
+    if (bootState !== 'ready' || !currentUser || isStaticSpaHost() || !hasActiveGiveaways) return;
+    const pollTimer = setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      loadOwnerPanelState();
+    }, 3500);
+    return () => clearInterval(pollTimer);
+  }, [bootState, currentUser, hasActiveGiveaways, loadOwnerPanelState]);
+
   // Show manual retry button if network takes unusually long (never fabricate a fake Owner account)
   useEffect(() => {
     if (bootState !== 'loading') return;
@@ -942,6 +979,7 @@ export default function App() {
     if (!currentUser?.id || isStaticSpaHost()) return;
     let cancelled = false;
     let activeChannel: any = null;
+    let globalSyncChannel: any = null;
     let activeClient: any = null;
     let feedDebounceTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -961,6 +999,15 @@ export default function App() {
           auth: { persistSession: false, autoRefreshToken: false },
         });
         activeClient = sbClient;
+        const globalChannel = sbClient
+          .channel('nz-global-sync', { config: { broadcast: { self: false } } })
+          .on('broadcast', { event: 'owner_panel_updated' }, () => {
+            loadOwnerPanelState();
+          });
+        globalChannel.subscribe();
+        globalSyncChannel = globalChannel;
+        globalSyncChannelRef.current = globalChannel;
+
         const channel = sbClient
           .channel(`nz-live-${currentUser.id}`)
           .on(
@@ -1089,8 +1136,12 @@ export default function App() {
     return () => {
       cancelled = true;
       if (feedDebounceTimer) clearTimeout(feedDebounceTimer);
+      globalSyncChannelRef.current = null;
       if (activeClient && activeChannel) {
         activeClient.removeChannel(activeChannel);
+      }
+      if (activeClient && globalSyncChannel) {
+        activeClient.removeChannel(globalSyncChannel);
       }
     };
   }, [currentUser?.id, currentUser?.is_guest, loadFeedAndStories, loadNotificationsAndChats, loadOwnerPanelState]);
@@ -1735,6 +1786,18 @@ export default function App() {
                     return;
                   }
                   const res = await api.claimGiveaway(giveawayId);
+                  setGiveaways((prev) =>
+                    prev.map((g) => {
+                      if (g.id !== giveawayId) return g;
+                      const nextCount = Number(res.claimedCount ?? g.claimed_count + 1);
+                      return {
+                        ...g,
+                        claimed_count: nextCount,
+                        claimed_by_me: true,
+                        status: nextCount >= g.max_winners ? 'ended' : g.status,
+                      };
+                    })
+                  );
                   setCurrentUser((prev) =>
                     prev && !prev.is_owner
                       ? { ...prev, coins: res.newCoins, balance: res.newCoins }
@@ -1745,6 +1808,7 @@ export default function App() {
                     kind: 'received',
                     text: `Selamat! Kamu dapat +${formatNumber(res.amount)} coin dari Bagi-Bagi Coin!`,
                   });
+                  broadcastOwnerPanelUpdate();
                   await Promise.allSettled([loadOwnerPanelState(), loadNotificationsAndChats()]);
                 }}
               />
@@ -2182,7 +2246,10 @@ export default function App() {
             giveaways={giveaways}
             stats={ownerStats}
             onClose={() => setOwnerPanelOpen(false)}
-            onStateChanged={loadOwnerPanelState}
+            onStateChanged={async () => {
+              await loadOwnerPanelState();
+              broadcastOwnerPanelUpdate();
+            }}
             onViewProfile={(username) => {
               setOwnerPanelOpen(false);
               handleOpenProfile(username);

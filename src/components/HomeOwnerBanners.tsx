@@ -3,6 +3,7 @@ import { Check, Clock, Coins, Gift, Megaphone, X } from 'lucide-react';
 import type { Giveaway, OwnerBroadcast } from '../types';
 import { formatNumber } from '../utils/format';
 import { formatCountdown, formatWibTimeLabel } from '../utils/wib';
+import { RichCaption } from './RichCaption';
 
 interface HomeOwnerBannersProps {
   broadcasts: OwnerBroadcast[];
@@ -39,12 +40,13 @@ export const HomeOwnerBanners: React.FC<HomeOwnerBannersProps> = ({
   });
 
   const visibleGiveaways = giveaways
-    .filter((g) => g.status !== 'cancelled')
+    .filter((g) => {
+      if (g.status === 'cancelled' || g.status === 'ended') return false;
+      const rem = Math.max(0, Number(g.max_winners || 0) - Number(g.claimed_count || 0));
+      return rem > 0;
+    })
     .sort((a, b) => {
       const rank = (gw: Giveaway) => {
-        const rem = Math.max(0, gw.max_winners - gw.claimed_count);
-        const full = gw.status === 'ended' || rem === 0;
-        if (full) return 2;
         const startMs = new Date(gw.scheduled_at).getTime();
         if (Number.isFinite(startMs) && nowMs < startMs) return 1;
         return 0; // live first
@@ -90,7 +92,12 @@ export const HomeOwnerBanners: React.FC<HomeOwnerBannersProps> = ({
                 >
                   {bc.title || 'Broadcast'}
                 </span>
-                {bc.message}
+                <RichCaption
+                  text={bc.message}
+                  inline
+                  parseMentions={false}
+                  textStyle={{ color: 'var(--nz-text)' }}
+                />
               </p>
             </div>
           </div>

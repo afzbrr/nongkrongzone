@@ -17,6 +17,7 @@ import { THEMES } from '../context/ThemeContext';
 import { Avatar } from './Avatar';
 import { OwnerBadge } from './PlayerBadges';
 import { MediaVideoPlayer } from './PostMedia';
+import { RichCaption } from './RichCaption';
 
 interface StoryViewerProps {
   storyGroups: StoryGroup[];
@@ -249,13 +250,17 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
           style={{ background: storyBg }}
         >
           {isTextOnlyStory ? (
-            <div className="px-7 py-16 flex items-center justify-center text-center max-w-full">
-              <p
-                className="font-display text-[22px] sm:text-[25px] font-bold leading-[1.35] break-words max-w-full"
-                style={{ color: textLightBg ? '#111111' : '#FFFFFF' }}
-              >
-                {storyText || 'Story Teks'}
-              </p>
+            <div className="px-7 py-16 flex items-center justify-center text-center max-w-full relative z-20">
+              <RichCaption
+                text={storyText || 'Story Teks'}
+                onSelectUsername={(username) => {
+                  onClose();
+                  onOpenProfile(username);
+                }}
+                className="font-display text-[22px] sm:text-[25px] font-bold leading-[1.35] max-w-full"
+                textStyle={{ color: textLightBg ? '#111111' : '#FFFFFF' }}
+                linkStyle={{ color: textLightBg ? '#4F46E5' : '#C4B5FD' }}
+              />
             </div>
           ) : mediaUrl && currentStory.media_type === 'video' ? (
             <MediaVideoPlayer
@@ -276,10 +281,19 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
 
           {/* Overlay text ONLY at bottom of media so it never covers the photo/video center */}
           {!isTextOnlyStory && storyText && (
-            <div className="absolute bottom-3 inset-x-4 z-15 flex justify-center pointer-events-none">
-              <p className="px-3.5 py-2 rounded-[12px] bg-black/60 backdrop-blur-xs text-[13.5px] text-white leading-[1.4] text-center max-w-full break-words">
-                {storyText}
-              </p>
+            <div className="absolute bottom-3 inset-x-4 z-20 flex justify-center pointer-events-none">
+              <div className="pointer-events-auto px-3.5 py-2 rounded-[12px] bg-black/60 backdrop-blur-xs text-center max-w-full">
+                <RichCaption
+                  text={storyText}
+                  onSelectUsername={(username) => {
+                    onClose();
+                    onOpenProfile(username);
+                  }}
+                  className="text-[13.5px] leading-[1.4]"
+                  textStyle={{ color: '#FFFFFF' }}
+                  linkStyle={{ color: '#C4B5FD' }}
+                />
+              </div>
             </div>
           )}
 

@@ -24,6 +24,7 @@ import { api, uploadMediaFile } from '../services/api';
 import { formatClockTime, formatRelativeTime, sanitizeMediaUrl } from '../utils/format';
 import { Avatar } from './Avatar';
 import { OwnerBadge } from './PlayerBadges';
+import { RichCaption } from './RichCaption';
 import { VoiceNotePlayer } from './VoiceNotePlayer';
 
 interface ChatViewProps {
@@ -1100,9 +1101,13 @@ export const ChatView: React.FC<ChatViewProps> = ({
                             ) : null}
 
                             {msg.text && (
-                              <p className="text-[13.5px] leading-[1.45] whitespace-pre-wrap break-words">
-                                {msg.text}
-                              </p>
+                              <RichCaption
+                                text={msg.text}
+                                parseMentions={false}
+                                textStyle={{ color: 'inherit' }}
+                                linkStyle={{ color: isMine ? '#FFFFFF' : 'var(--nz-accent-text)' }}
+                                className="text-[13.5px] leading-[1.45]"
+                              />
                             )}
                           </>
                         )}

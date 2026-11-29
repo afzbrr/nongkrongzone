@@ -29,6 +29,7 @@ import { formatNumber, getInitials, sanitizeMediaUrl } from '../utils/format';
 import { Avatar } from './Avatar';
 import { CoinDisplay, OwnerBadge } from './PlayerBadges';
 import { PostCard } from './PostCard';
+import { RichCaption } from './RichCaption';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const profileCache = new Map<string, Player>();
@@ -791,12 +792,11 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           )}
 
           {!isBlockedByTarget && displayProfile.bio && (
-            <p
-              className="mt-2 text-[13.5px] leading-[1.5] whitespace-pre-wrap"
-              style={{ color: 'var(--nz-text-body)' }}
-            >
-              {displayProfile.bio}
-            </p>
+            <RichCaption
+              text={displayProfile.bio}
+              onSelectUsername={onOpenProfile}
+              className="mt-2"
+            />
           )}
         </div>
 

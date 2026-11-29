@@ -617,7 +617,7 @@ export const api = {
       stats?: OwnerPanelStats | null;
       giveaways: Giveaway[];
       serverNow: string;
-    }>('/api/owner/panel-state', { cache: 'no-store' }),
+    }>(`/api/owner/panel-state?t=${Date.now()}`, { cache: 'no-store' }),
 
   getOwnerUsersCoins: (q = '') =>
     apiFetch<{

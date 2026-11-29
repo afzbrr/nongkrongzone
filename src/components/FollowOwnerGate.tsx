@@ -6,6 +6,7 @@ import { formatNumber } from '../utils/format';
 import { Avatar } from './Avatar';
 import { BrandLogo } from './BrandLogo';
 import { OwnerBadge } from './PlayerBadges';
+import { RichCaption } from './RichCaption';
 
 interface FollowOwnerGateProps {
   currentUser: Player;
@@ -156,12 +157,12 @@ export const FollowOwnerGate: React.FC<FollowOwnerGateProps> = ({
                   @{owner.username}
                 </span>
                 {owner.bio && (
-                  <p
-                    className="text-[12px] leading-snug line-clamp-2"
-                    style={{ color: 'var(--nz-text-body)' }}
-                  >
-                    {owner.bio}
-                  </p>
+                  <RichCaption
+                    text={owner.bio}
+                    parseMentions={false}
+                    className="text-[12px] leading-snug line-clamp-2 text-center"
+                    textStyle={{ color: 'var(--nz-text-body)' }}
+                  />
                 )}
               </div>
             ) : (
