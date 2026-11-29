@@ -443,12 +443,12 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     );
   };
 
-  const handleTogglePin = async (post: Post) => {
+  const handleTogglePin = async (post: Post, scope?: 'feed' | 'profile', unpin?: boolean) => {
     if (currentUser.is_guest) {
       onRequireTelegram?.();
       return;
     }
-    const res = await api.pinPost(post.id);
+    const res = await api.pinPost(post.id, scope, unpin);
     const pinPatch = {
       is_pinned: res.is_pinned,
       pinned_at: res.pinned_at,
@@ -613,11 +613,15 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     );
   }
 
-  const equippedBorderLabel = displayProfile.border_id
-    ? bordersById.get(String(displayProfile.border_id))?.name || displayProfile.border_id
-    : displayProfile.is_owner
-      ? 'FAIZ GANTENG'
-      : null;
+  const isBlockedByTarget = Boolean(!isMe && displayProfile.has_blocked_me);
+  const equippedBorderLabel =
+    isBlockedByTarget
+      ? null
+      : displayProfile.border_id
+        ? bordersById.get(String(displayProfile.border_id))?.name || displayProfile.border_id
+        : displayProfile.is_owner
+          ? 'FAIZ GANTENG'
+          : null;
 
   return (
     <div className="w-full pb-20">
@@ -640,7 +644,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             className="font-display text-[15px] font-bold truncate"
             style={{ color: 'var(--nz-text)' }}
           >
-            @{displayProfile.username}
+            {isBlockedByTarget ? 'Pengguna tidak ditemukan' : `@${displayProfile.username}`}
           </span>
         </div>
       )}
@@ -682,7 +686,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       {/* Profile Header */}
       <div className="px-4 pt-5 pb-4 border-b" style={{ borderColor: 'var(--nz-border)' }}>
         <div className="flex items-start justify-between gap-4">
-          <Avatar player={displayProfile} size={72} />
+          <Avatar player={displayProfile} size={72} blankSilhouette={isBlockedByTarget} />
 
           <div className="flex-1 grid grid-cols-3 gap-2 pt-2 text-center">
             <div>
@@ -690,11 +694,13 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 className="font-display text-[15px] font-bold tabular-nums"
                 style={{ color: 'var(--nz-text)' }}
               >
-                {formatNumber(
-                  !loadingPosts
-                    ? posts.filter((p) => !p.original_post_id).length
-                    : (displayProfile.posts_count ?? posts.filter((p) => !p.original_post_id).length)
-                )}
+                {isBlockedByTarget
+                  ? '0'
+                  : formatNumber(
+                      !loadingPosts
+                        ? posts.filter((p) => !p.original_post_id).length
+                        : (displayProfile.posts_count ?? posts.filter((p) => !p.original_post_id).length)
+                    )}
               </div>
               <div className="text-[11px]" style={{ color: 'var(--nz-text-muted)' }}>
                 Postingan
@@ -702,14 +708,15 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             </div>
             <button
               type="button"
-              onClick={() => openFollowSheet('followers')}
-              className="hover:opacity-80"
+              disabled={isBlockedByTarget}
+              onClick={() => !isBlockedByTarget && openFollowSheet('followers')}
+              className="hover:opacity-80 disabled:pointer-events-none"
             >
               <div
                 className="font-display text-[15px] font-bold tabular-nums"
                 style={{ color: 'var(--nz-text)' }}
               >
-                {formatNumber(displayProfile.followers_count || 0)}
+                {isBlockedByTarget ? '0' : formatNumber(displayProfile.followers_count || 0)}
               </div>
               <div className="text-[11px]" style={{ color: 'var(--nz-text-muted)' }}>
                 Pengikut
@@ -717,14 +724,15 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => openFollowSheet('following')}
-              className="hover:opacity-80"
+              disabled={isBlockedByTarget}
+              onClick={() => !isBlockedByTarget && openFollowSheet('following')}
+              className="hover:opacity-80 disabled:pointer-events-none"
             >
               <div
                 className="font-display text-[15px] font-bold tabular-nums"
                 style={{ color: 'var(--nz-text)' }}
               >
-                {formatNumber(displayProfile.following_count || 0)}
+                {isBlockedByTarget ? '0' : formatNumber(displayProfile.following_count || 0)}
               </div>
               <div className="text-[11px]" style={{ color: 'var(--nz-text-muted)' }}>
                 Mengikuti
@@ -740,10 +748,10 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               className="font-display text-[17px] font-bold tracking-[-0.5px]"
               style={{ color: 'var(--nz-text)' }}
             >
-              {displayProfile.name}
+              {isBlockedByTarget ? 'Pengguna tidak ditemukan' : displayProfile.name}
             </h1>
-            {displayProfile.is_owner && <OwnerBadge />}
-            {equippedBorderLabel && (
+            {!isBlockedByTarget && displayProfile.is_owner && <OwnerBadge />}
+            {!isBlockedByTarget && equippedBorderLabel && (
               <span
                 className="text-[10px] font-semibold uppercase tracking-wider border px-2 py-0.5 rounded-[4px]"
                 style={{ color: 'var(--nz-text-muted)', borderColor: 'var(--nz-border)' }}
@@ -753,34 +761,36 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             )}
           </div>
 
-          <div
-            className="flex items-center gap-2.5 mt-0.5 text-[12.5px] flex-wrap"
-            style={{ color: 'var(--nz-text-muted)' }}
-          >
-            <span>{displayProfile.is_guest || displayProfile.username === '-' ? '-' : `@${displayProfile.username}`}</span>
-            <span aria-hidden="true">·</span>
-            <CoinDisplay
-              coins={displayProfile.balance ?? displayProfile.coins}
-              isOwner={Boolean(
-                displayProfile.is_owner ||
-                  displayProfile.role === 'owner' ||
-                  displayProfile.telegram_id === 6189849073
+          {!isBlockedByTarget && (
+            <div
+              className="flex items-center gap-2.5 mt-0.5 text-[12.5px] flex-wrap"
+              style={{ color: 'var(--nz-text-muted)' }}
+            >
+              <span>{displayProfile.is_guest || displayProfile.username === '-' ? '-' : `@${displayProfile.username}`}</span>
+              <span aria-hidden="true">·</span>
+              <CoinDisplay
+                coins={displayProfile.balance ?? displayProfile.coins}
+                isOwner={Boolean(
+                  displayProfile.is_owner ||
+                    displayProfile.role === 'owner' ||
+                    displayProfile.telegram_id === 6189849073
+                )}
+              />
+              {isMe && !displayProfile.is_guest && onOpenTransferCoin && (
+                <button
+                  type="button"
+                  onClick={() => onOpenTransferCoin(null)}
+                  className="h-6 px-2.5 rounded-full text-[11px] font-bold inline-flex items-center gap-1 hover:opacity-90 active:scale-[0.98] transition-all"
+                  style={{ background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }}
+                >
+                  <Send className="w-3 h-3" strokeWidth={2} />
+                  <span>Transfer Coin</span>
+                </button>
               )}
-            />
-            {isMe && !displayProfile.is_guest && onOpenTransferCoin && (
-              <button
-                type="button"
-                onClick={() => onOpenTransferCoin(null)}
-                className="h-6 px-2.5 rounded-full text-[11px] font-bold inline-flex items-center gap-1 hover:opacity-90 active:scale-[0.98] transition-all"
-                style={{ background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }}
-              >
-                <Send className="w-3 h-3" strokeWidth={2} />
-                <span>Transfer Coin</span>
-              </button>
-            )}
-          </div>
+            </div>
+          )}
 
-          {displayProfile.bio && (
+          {!isBlockedByTarget && displayProfile.bio && (
             <p
               className="mt-2 text-[13.5px] leading-[1.5] whitespace-pre-wrap"
               style={{ color: 'var(--nz-text-body)' }}
@@ -969,14 +979,16 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 </>
               )}
 
-              <button
-                type="button"
-                onClick={handleBlockToggle}
-                className="h-[28px] px-[12px] rounded-full bg-transparent text-[#FF453A] text-[12px] font-semibold flex items-center gap-1 hover:bg-[#FF453A]/10"
-              >
-                <Ban className="w-3.5 h-3.5" strokeWidth={1.5} />
-                <span>{displayProfile.is_blocked_by_me ? 'Buka Blokir' : 'Blokir'}</span>
-              </button>
+              {(!isBlockedByTarget || displayProfile.is_blocked_by_me) && (
+                <button
+                  type="button"
+                  onClick={handleBlockToggle}
+                  className="h-[28px] px-[12px] rounded-full bg-transparent text-[#FF453A] text-[12px] font-semibold flex items-center gap-1 hover:bg-[#FF453A]/10"
+                >
+                  <Ban className="w-3.5 h-3.5" strokeWidth={1.5} />
+                  <span>{displayProfile.is_blocked_by_me ? 'Buka Blokir' : 'Blokir'}</span>
+                </button>
+              )}
             </>
           )}
         </div>
@@ -1077,10 +1089,25 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
         });
 
-        if (displayProfile.is_blocked_by_me || displayProfile.has_blocked_me) {
+        if (displayProfile.has_blocked_me) {
+          return (
+            <div
+              className="py-16 text-center px-6 flex flex-col items-center gap-2 text-[13px]"
+              style={{ color: 'var(--nz-text-muted)' }}
+            >
+              <Ban className="w-6 h-6 opacity-60" strokeWidth={1.5} />
+              <span className="font-semibold" style={{ color: 'var(--nz-text)' }}>
+                Pengguna tidak ditemukan
+              </span>
+              <span>Belum ada postingan</span>
+            </div>
+          );
+        }
+
+        if (displayProfile.is_blocked_by_me) {
           return (
             <div className="py-16 text-center px-6 text-[13px]" style={{ color: 'var(--nz-text-muted)' }}>
-              Postingan disembunyikan karena pengguna ini diblokir.
+              Postingan disembunyikan karena pengguna ini kamu blokir.
             </div>
           );
         }
@@ -1124,6 +1151,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             key={post.id}
             post={post}
             currentUser={currentUser}
+            pinContext="profile"
             onOpenProfile={onOpenProfile}
             onToggleLike={handleToggleLike}
             onOpenComments={onOpenComments}

@@ -1122,6 +1122,28 @@ async function enrichPlayerStats(sb: SupabaseClient, targetPlayer: any, viewerId
           }),
     ]);
 
+  if (viewerId && viewerId !== normalizedTarget.id && blocks.blockedMe.has(normalizedTarget.id)) {
+    return {
+      ...normalizedTarget,
+      name: 'Pengguna tidak ditemukan',
+      full_name: 'Pengguna tidak ditemukan',
+      avatar_url: null,
+      telegram_avatar_url: null,
+      bio: '',
+      border_id: null,
+      is_owner: false,
+      role: 'user',
+      coins: 0,
+      balance: 0,
+      followers_count: 0,
+      following_count: 0,
+      posts_count: 0,
+      is_following: false,
+      is_blocked_by_me: blocks.blockedByMe.has(normalizedTarget.id),
+      has_blocked_me: true,
+    };
+  }
+
   return {
     ...normalizedTarget,
     followers_count: followersCount || 0,
@@ -1374,6 +1396,7 @@ export async function createApp(): Promise<express.Express> {
         'image/webp': 'webp',
         'image/gif': 'gif',
         'image/heic': 'heic',
+        'image/heif': 'heif',
         'video/mp4': 'mp4',
         'video/webm': 'webm',
         'video/quicktime': 'mov',
@@ -3061,12 +3084,12 @@ export async function createApp(): Promise<express.Express> {
       const followingSet = new Set((followsRes.data || []).map((f) => f.following_id));
 
       const players = (rows || [])
-        .filter((p) => !isLegacyDuplicateOwnerRow(p))
+        .filter((p) => !isLegacyDuplicateOwnerRow(p) && !blocks.blockedMe.has(p.id))
         .map((p) => ({
           ...normalizePlayer(p),
           is_following: followingSet.has(p.id),
           is_blocked_by_me: blocks.blockedByMe.has(p.id),
-          has_blocked_me: blocks.blockedMe.has(p.id),
+          has_blocked_me: false,
         }));
       return res.json({ players });
     } catch (err: any) {
@@ -3124,11 +3147,15 @@ export async function createApp(): Promise<express.Express> {
       const me = await ensureOwnerAndResolvePlayer(sb, req);
       const targetId = req.params.id;
       if (!isUuid(targetId)) return res.status(400).json({ error: 'ID tidak valid' });
+      const blocks = await getBlockedSet(sb, me.id);
+      if (targetId !== me.id && blocks.anyBlocked.has(targetId)) {
+        return res.json({ players: [] });
+      }
       const { data: rows } = await sb
         .from('follows')
         .select('follower_id')
         .eq('following_id', targetId);
-      const ids = (rows || []).map((r) => r.follower_id);
+      const ids = (rows || []).map((r) => r.follower_id).filter((id) => !blocks.blockedMe.has(id));
       if (ids.length === 0) return res.json({ players: [] });
       const [{ data: players }, { data: myFollows }] = await Promise.all([
         sb.from('players').select('*').in('id', ids),
@@ -3150,11 +3177,15 @@ export async function createApp(): Promise<express.Express> {
       const me = await ensureOwnerAndResolvePlayer(sb, req);
       const targetId = req.params.id;
       if (!isUuid(targetId)) return res.status(400).json({ error: 'ID tidak valid' });
+      const blocks = await getBlockedSet(sb, me.id);
+      if (targetId !== me.id && blocks.anyBlocked.has(targetId)) {
+        return res.json({ players: [] });
+      }
       const { data: rows } = await sb
         .from('follows')
         .select('following_id')
         .eq('follower_id', targetId);
-      const ids = (rows || []).map((r) => r.following_id);
+      const ids = (rows || []).map((r) => r.following_id).filter((id) => !blocks.blockedMe.has(id));
       if (ids.length === 0) return res.json({ players: [] });
       const [{ data: players }, { data: myFollows }] = await Promise.all([
         sb.from('players').select('*').in('id', ids),
@@ -3255,6 +3286,8 @@ export async function createApp(): Promise<express.Express> {
       ]);
 
       const ownerState = await resolveOwnerAndFollowStatus(sb, me);
+      broadcastToPlayer(targetId, 'player:updated', { id: me.id });
+      broadcastToPlayer(me.id, 'player:updated', { id: targetId });
       return res.json({ ok: true, follows_owner: ownerState.followsOwner });
     } catch (err: any) {
       return res.status(500).json({ error: err?.message || 'Gagal memblokir' });
@@ -3274,6 +3307,8 @@ export async function createApp(): Promise<express.Express> {
         .eq('blocker_id', me.id)
         .eq('blocked_id', targetId);
       if (error) throw error;
+      broadcastToPlayer(targetId, 'player:updated', { id: me.id });
+      broadcastToPlayer(me.id, 'player:updated', { id: targetId });
       return res.json({ ok: true });
     } catch (err: any) {
       return res.status(500).json({ error: err?.message || 'Gagal membuka blokir' });
@@ -3777,7 +3812,13 @@ export async function createApp(): Promise<express.Express> {
         });
       }
 
-      const desiredScope: 'feed' | 'profile' = isUnlimitedOwner(me) ? 'feed' : 'profile';
+      const rawScope = req.body?.scope;
+      const requestedScope: 'feed' | 'profile' | null =
+        rawScope === 'feed' || rawScope === 'profile' ? rawScope : null;
+      const forceUnpin = req.body?.unpin === true;
+      const desiredScope: 'feed' | 'profile' =
+        requestedScope === 'feed' && isUnlimitedOwner(me) ? 'feed' : 'profile';
+
       const { data: existingPins } = await sb
         .from('notifications')
         .select('id, title, created_at')
@@ -3790,18 +3831,18 @@ export async function createApp(): Promise<express.Express> {
       let pinnedScope: 'feed' | 'profile' | null = null;
 
       if (existing) {
-        if (isUnlimitedOwner(me) && existing.title !== 'feed') {
-          await sb.from('notifications').update({ title: 'feed' }).eq('id', existing.id);
+        if (!forceUnpin && requestedScope && existing.title !== desiredScope) {
+          await sb.from('notifications').update({ title: desiredScope }).eq('id', existing.id);
           isPinned = true;
           pinnedAt = existing.created_at || new Date().toISOString();
-          pinnedScope = 'feed';
+          pinnedScope = desiredScope;
         } else {
           await sb.from('notifications').delete().eq('type', 'post_pin').eq('post_id', postId);
           isPinned = false;
           pinnedAt = null;
           pinnedScope = null;
         }
-      } else {
+      } else if (!forceUnpin) {
         const { data: insertedPin, error: pinErr } = await sb
           .from('notifications')
           .insert({
@@ -4798,7 +4839,7 @@ export async function createApp(): Promise<express.Express> {
       const me = await ensureOwnerAndResolvePlayer(sb, req);
       const blocks = await getBlockedSet(sb, me.id);
 
-      const [{ data: dmRows }, { data: myGroupRows }, { data: pinRows }] = await Promise.all([
+      const [{ data: dmRows }, { data: myGroupRows }, { data: pinAndHiddenRows }] = await Promise.all([
         sb
           .from('messages')
           .select('*')
@@ -4809,15 +4850,20 @@ export async function createApp(): Promise<express.Express> {
         sb.from('group_members').select('group_id').eq('player_id', me.id),
         sb
           .from('notifications')
-          .select('message, created_at')
-          .eq('type', 'chat_pin')
+          .select('type, message, created_at')
+          .in('type', ['chat_pin', 'chat_hidden'])
           .eq('from_player_id', me.id),
       ]);
 
       const chatPinMap = new Map<string, string>();
-      for (const pr of pinRows || []) {
+      const chatHiddenMap = new Map<string, string>();
+      for (const pr of pinAndHiddenRows || []) {
         if (typeof pr.message === 'string' && pr.message) {
-          chatPinMap.set(pr.message, pr.created_at || new Date().toISOString());
+          if (pr.type === 'chat_pin') {
+            chatPinMap.set(pr.message, pr.created_at || new Date().toISOString());
+          } else if (pr.type === 'chat_hidden') {
+            chatHiddenMap.set(pr.message, pr.created_at || new Date().toISOString());
+          }
         }
       }
 
@@ -4827,12 +4873,12 @@ export async function createApp(): Promise<express.Express> {
         const deletedFor = Array.isArray(m.deleted_for_user_ids) ? m.deleted_for_user_ids : [];
         if (deletedFor.includes(me.id)) continue;
         const peerId = m.sender_id === me.id ? m.receiver_id : m.sender_id;
-        if (!peerId || blocks.anyBlocked.has(peerId)) continue;
+        if (!peerId) continue;
 
         if (!dmByPeer.has(peerId)) {
           dmByPeer.set(peerId, { lastMessage: m, unreadCount: 0 });
         }
-        if (m.receiver_id === me.id && !m.is_read) {
+        if (m.receiver_id === me.id && !m.is_read && !blocks.anyBlocked.has(peerId)) {
           dmByPeer.get(peerId)!.unreadCount += 1;
         }
       }
@@ -4867,11 +4913,32 @@ export async function createApp(): Promise<express.Express> {
       for (const [peerId, info] of dmByPeer.entries()) {
         const peer = playersMap.get(peerId);
         if (!peer) continue;
+        const hasBlockedMe = blocks.blockedMe.has(peerId);
+        const isBlockedByMe = blocks.blockedByMe.has(peerId);
+        const displayPeer = hasBlockedMe
+          ? {
+              ...peer,
+              name: 'Pengguna tidak ditemukan',
+              full_name: 'Pengguna tidak ditemukan',
+              avatar_url: null,
+              telegram_avatar_url: null,
+              bio: '',
+              border_id: null,
+              is_owner: false,
+              role: 'user',
+              has_blocked_me: true,
+              is_blocked_by_me: isBlockedByMe,
+            }
+          : {
+              ...peer,
+              has_blocked_me: false,
+              is_blocked_by_me: isBlockedByMe,
+            };
         const pinnedAt = chatPinMap.get(`dm:${peerId}`) || null;
         conversations.push({
           type: 'dm',
           id: peerId,
-          peer,
+          peer: displayPeer,
           last_message: {
             ...info.lastMessage,
             text: info.lastMessage.is_deleted_for_all ? 'Pesan ini dihapus' : info.lastMessage.text,
@@ -4893,6 +4960,14 @@ export async function createApp(): Promise<express.Express> {
           const deletedFor = Array.isArray(m.deleted_for_user_ids) ? m.deleted_for_user_ids : [];
           return !deletedFor.includes(me.id);
         });
+        const hiddenAt = chatHiddenMap.get(`group:${g.id}`) || null;
+        if (hiddenAt) {
+          const lastMs = lastRaw?.created_at ? new Date(lastRaw.created_at).getTime() : 0;
+          const hiddenMs = new Date(hiddenAt).getTime();
+          if (!lastRaw || lastMs <= hiddenMs) {
+            continue;
+          }
+        }
         const pinnedAt = chatPinMap.get(`group:${g.id}`) || null;
         conversations.push({
           type: 'group',
@@ -4988,6 +5063,93 @@ export async function createApp(): Promise<express.Express> {
     }
   });
 
+  // Delete / Clear entire chat room from current user's inbox
+  app.delete('/api/chat/conversations/:targetType/:targetId', async (req: Request, res: Response) => {
+    const sb = getSupabase();
+    if (!sb) return res.status(503).json({ error: 'SUPABASE_NOT_CONFIGURED' });
+    try {
+      const me = await ensureOwnerAndResolvePlayer(sb, req);
+      const targetType =
+        req.params.targetType === 'dm' ? 'dm' : req.params.targetType === 'group' ? 'group' : null;
+      const targetId = typeof req.params.targetId === 'string' ? req.params.targetId.trim() : '';
+      if (!targetType || !isUuid(targetId)) {
+        return res.status(400).json({ error: 'Target obrolan tidak valid' });
+      }
+
+      const key = `${targetType}:${targetId}`;
+      await sb
+        .from('notifications')
+        .delete()
+        .eq('type', 'chat_pin')
+        .eq('from_player_id', me.id)
+        .eq('message', key);
+
+      if (targetType === 'dm') {
+        const { data: msgRows } = await sb
+          .from('messages')
+          .select('id, deleted_for_user_ids')
+          .is('group_id', null)
+          .or(
+            `and(sender_id.eq.${me.id},receiver_id.eq.${targetId}),and(sender_id.eq.${targetId},receiver_id.eq.${me.id})`
+          );
+        const toUpdate = (msgRows || []).filter((m) => {
+          const arr = Array.isArray(m.deleted_for_user_ids) ? m.deleted_for_user_ids : [];
+          return !arr.includes(me.id);
+        });
+        await Promise.all(
+          toUpdate.map((m) => {
+            const arr = Array.isArray(m.deleted_for_user_ids) ? m.deleted_for_user_ids : [];
+            return sb
+              .from('messages')
+              .update({ deleted_for_user_ids: [...arr, me.id] })
+              .eq('id', m.id);
+          })
+        );
+      } else {
+        const { data: msgRows } = await sb
+          .from('messages')
+          .select('id, deleted_for_user_ids')
+          .eq('group_id', targetId);
+        const toUpdate = (msgRows || []).filter((m) => {
+          const arr = Array.isArray(m.deleted_for_user_ids) ? m.deleted_for_user_ids : [];
+          return !arr.includes(me.id);
+        });
+        await Promise.all(
+          toUpdate.map((m) => {
+            const arr = Array.isArray(m.deleted_for_user_ids) ? m.deleted_for_user_ids : [];
+            return sb
+              .from('messages')
+              .update({ deleted_for_user_ids: [...arr, me.id] })
+              .eq('id', m.id);
+          })
+        );
+
+        await sb
+          .from('notifications')
+          .delete()
+          .eq('type', 'chat_hidden')
+          .eq('from_player_id', me.id)
+          .eq('message', key);
+
+        await sb.from('notifications').insert({
+          user_id: null,
+          to_player_id: null,
+          from_player_id: me.id,
+          type: 'chat_hidden',
+          title: 'group',
+          message: key,
+          post_id: null,
+          is_read: true,
+        });
+      }
+
+      return res.json({ ok: true });
+    } catch (err: any) {
+      if (err?.status === 401) return res.status(401).json({ error: err.message });
+      return res.status(500).json({ error: err?.message || 'Gagal menghapus obrolan' });
+    }
+  });
+
   // Hydrate messages helper
   async function hydrateMessages(sb: SupabaseClient, rows: any[], myId: string) {
     const visible = rows.filter((m) => {
@@ -5046,12 +5208,27 @@ export async function createApp(): Promise<express.Express> {
 
       const normalizedPeer = normalizePlayer(peer);
       if (blocks.anyBlocked.has(peerId)) {
+        const hasBlockedMe = blocks.blockedMe.has(peerId);
         return res.json({
-          peer: {
-            ...normalizedPeer,
-            is_blocked_by_me: blocks.blockedByMe.has(peerId),
-            has_blocked_me: blocks.blockedMe.has(peerId),
-          },
+          peer: hasBlockedMe
+            ? {
+                ...normalizedPeer,
+                name: 'Pengguna tidak ditemukan',
+                full_name: 'Pengguna tidak ditemukan',
+                avatar_url: null,
+                telegram_avatar_url: null,
+                bio: '',
+                border_id: null,
+                is_owner: false,
+                role: 'user',
+                is_blocked_by_me: blocks.blockedByMe.has(peerId),
+                has_blocked_me: true,
+              }
+            : {
+                ...normalizedPeer,
+                is_blocked_by_me: blocks.blockedByMe.has(peerId),
+                has_blocked_me: false,
+              },
           messages: [],
           blocked: true,
         });
@@ -5260,6 +5437,16 @@ export async function createApp(): Promise<express.Express> {
         const blocks = await getBlockedSet(sb, me.id);
         if (blocks.anyBlocked.has(receiverId)) {
           return res.status(403).json({ error: 'Tidak dapat mengirim pesan ke pengguna yang diblokir' });
+        }
+      } else if (groupId) {
+        const { data: membership } = await sb
+          .from('group_members')
+          .select('id')
+          .eq('group_id', groupId)
+          .eq('player_id', me.id)
+          .maybeSingle();
+        if (!membership) {
+          return res.status(403).json({ error: 'Kamu bukan anggota grup ini' });
         }
       }
 

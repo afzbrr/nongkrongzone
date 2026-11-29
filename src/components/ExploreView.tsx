@@ -12,7 +12,11 @@ interface ExploreViewProps {
   onOpenComments: (post: Post) => void;
   onRequireTelegram?: () => void;
   onReposted?: (repost: Post) => void;
-  onTogglePin?: (post: Post) => Promise<{ is_pinned: boolean; pinned_at: string | null; pinned_scope: 'feed' | 'profile' | null } | void>;
+  onTogglePin?: (
+    post: Post,
+    scope?: 'feed' | 'profile',
+    unpin?: boolean
+  ) => Promise<{ is_pinned: boolean; pinned_at: string | null; pinned_scope: 'feed' | 'profile' | null } | void>;
 }
 
 export const ExploreView: React.FC<ExploreViewProps> = ({
@@ -93,12 +97,12 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
     );
   };
 
-  const handleTogglePin = async (post: Post) => {
+  const handleTogglePin = async (post: Post, scope?: 'feed' | 'profile', unpin?: boolean) => {
     if (currentUser.is_guest) {
       onRequireTelegram?.();
       return;
     }
-    const res = onTogglePin ? await onTogglePin(post) : await api.pinPost(post.id);
+    const res = onTogglePin ? await onTogglePin(post, scope, unpin) : await api.pinPost(post.id, scope, unpin);
     if (res && typeof res.is_pinned === 'boolean') {
       setPosts((prev) =>
         prev.map((p) =>

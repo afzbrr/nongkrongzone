@@ -171,25 +171,118 @@ async function apiFetch<T>(
   }
 }
 
-export async function uploadMediaFile(file: File): Promise<{ url: string; mediaType: string }> {
-  const dataBase64 = await new Promise<string>((resolve, reject) => {
+function inferMimeFromFilename(filename: string): string {
+  const ext = filename.split('.').pop()?.toLowerCase() || '';
+  const map: Record<string, string> = {
+    jpg: 'image/jpeg',
+    jpeg: 'image/jpeg',
+    png: 'image/png',
+    webp: 'image/webp',
+    gif: 'image/gif',
+    heic: 'image/heic',
+    heif: 'image/heif',
+    mp4: 'video/mp4',
+    webm: 'video/webm',
+    mov: 'video/quicktime',
+    m4v: 'video/x-m4v',
+    mp3: 'audio/mpeg',
+    m4a: 'audio/mp4',
+    ogg: 'audio/ogg',
+    wav: 'audio/wav',
+    aac: 'audio/aac',
+    flac: 'audio/flac',
+  };
+  return map[ext] || '';
+}
+
+function compressChatImageToDataUrl(file: File, maxSize = 1080): Promise<string> {
+  return new Promise((resolve, reject) => {
     const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result || ''));
-    reader.onerror = () => reject(new Error('Gagal membaca file'));
+    reader.onerror = () => reject(new Error('Gagal membaca file foto'));
+    reader.onload = () => {
+      const rawDataUrl = String(reader.result || '');
+      const img = new Image();
+      img.onerror = () => resolve(rawDataUrl);
+      img.onload = () => {
+        try {
+          const canvas = document.createElement('canvas');
+          const scale = Math.min(1, maxSize / Math.max(img.width, img.height));
+          canvas.width = Math.max(1, Math.round(img.width * scale));
+          canvas.height = Math.max(1, Math.round(img.height * scale));
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            resolve(rawDataUrl);
+            return;
+          }
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          resolve(canvas.toDataURL('image/jpeg', 0.84));
+        } catch {
+          resolve(rawDataUrl);
+        }
+      };
+      img.src = rawDataUrl;
+    };
     reader.readAsDataURL(file);
   });
-  return apiFetch<{ url: string; mediaType: string }>(
-    '/api/upload',
-    {
-      method: 'POST',
-      body: JSON.stringify({
-        filename: file.name,
-        mimeType: file.type,
-        dataBase64,
-      }),
-    },
-    60000
-  );
+}
+
+export async function uploadMediaFile(file: File): Promise<{ url: string; mediaType: string }> {
+  const rawMime = (file.type || inferMimeFromFilename(file.name) || '').trim();
+  const isGif = rawMime.toLowerCase() === 'image/gif';
+  const isImage = rawMime.toLowerCase().startsWith('image/');
+
+  let mimeType = rawMime;
+  let dataBase64 = '';
+
+  if (isImage && !isGif) {
+    const shouldCompress =
+      file.size > 380_000 ||
+      rawMime.toLowerCase() === 'image/heic' ||
+      rawMime.toLowerCase() === 'image/heif';
+    if (shouldCompress) {
+      dataBase64 = await compressChatImageToDataUrl(file, 1080);
+      mimeType = 'image/jpeg';
+    }
+  }
+
+  if (!dataBase64) {
+    dataBase64 = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ''));
+      reader.onerror = () => reject(new Error('Gagal membaca file'));
+      reader.readAsDataURL(file);
+    });
+    if (!mimeType && dataBase64.startsWith('data:')) {
+      const m = dataBase64.match(/^data:([^;]+);/i);
+      if (m?.[1]) mimeType = m[1];
+    }
+  }
+
+  try {
+    return await apiFetch<{ url: string; mediaType: string }>(
+      '/api/upload',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          filename: file.name,
+          mimeType: mimeType || 'application/octet-stream',
+          dataBase64,
+        }),
+      },
+      60000
+    );
+  } catch (err: any) {
+    // Serverless fallback when storage bucket isn't provisioned yet and image is compact
+    if (isImage && dataBase64.startsWith('data:image/')) {
+      if (dataBase64.length > 1_350_000 && !isGif) {
+        dataBase64 = await compressChatImageToDataUrl(file, 720);
+      }
+      if (dataBase64.length <= 1_350_000) {
+        return { url: dataBase64, mediaType: 'image' };
+      }
+    }
+    throw err;
+  }
 }
 
 export const api = {
@@ -311,13 +404,19 @@ export const api = {
   deletePost: (postId: string) =>
     apiFetch<{ ok: boolean }>(`/api/posts/${postId}`, { method: 'DELETE' }),
 
-  pinPost: (postId: string) =>
+  pinPost: (postId: string, scope?: 'feed' | 'profile', unpin?: boolean) =>
     apiFetch<{
       ok: boolean;
       is_pinned: boolean;
       pinned_at: string | null;
       pinned_scope: 'feed' | 'profile' | null;
-    }>(`/api/posts/${postId}/pin`, { method: 'POST' }),
+    }>(`/api/posts/${postId}/pin`, {
+      method: 'POST',
+      body: JSON.stringify({
+        ...(scope ? { scope } : {}),
+        ...(unpin ? { unpin: true } : {}),
+      }),
+    }),
 
   togglePostLike: (postId: string) =>
     apiFetch<{ liked: boolean; likes_count: number }>(`/api/posts/${postId}/like`, {
@@ -424,6 +523,16 @@ export const api = {
     apiFetch<{ ok: boolean }>(`/api/chat/groups/${groupId}/members`, {
       method: 'POST',
       body: JSON.stringify({ player_id }),
+    }),
+
+  deleteConversation: (targetType: 'dm' | 'group', targetId: string) =>
+    apiFetch<{ ok: boolean }>(`/api/chat/conversations/${targetType}/${targetId}`, {
+      method: 'DELETE',
+    }),
+
+  leaveGroup: (groupId: string) =>
+    apiFetch<{ ok: boolean }>(`/api/chat/groups/${groupId}/leave`, {
+      method: 'DELETE',
     }),
 
   sendMessage: (payload: {

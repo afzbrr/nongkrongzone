@@ -75,7 +75,8 @@ interface PostCardProps {
   onRepost: (post: Post, repostCaption: string) => Promise<void>;
   onDeletePost: (postId: string) => Promise<void>;
   onBlockUser: (player: Player) => Promise<void>;
-  onTogglePin?: (post: Post) => Promise<void>;
+  onTogglePin?: (post: Post, scope?: 'feed' | 'profile', unpin?: boolean) => Promise<void>;
+  pinContext?: 'feed' | 'profile';
 }
 
 export const PostCard: React.FC<PostCardProps> = ({
@@ -88,6 +89,7 @@ export const PostCard: React.FC<PostCardProps> = ({
   onDeletePost,
   onBlockUser,
   onTogglePin,
+  pinContext = 'feed',
 }) => {
   const [menuOpen, setMenuOpen] = useState(false);
   const [repostOpen, setRepostOpen] = useState(false);
@@ -192,13 +194,13 @@ export const PostCard: React.FC<PostCardProps> = ({
       style={{ background: 'var(--nz-card)', borderColor: 'var(--nz-border)' }}
     >
       {/* Pinned Indicator */}
-      {post.is_pinned && (
+      {post.is_pinned && (pinContext === 'profile' || post.pinned_scope === 'feed') && (
         <div
           className="px-4 pt-2.5 pb-0.5 flex items-center gap-1.5 text-[11px] font-semibold"
           style={{ color: 'var(--nz-accent-text)' }}
         >
           <Pin className="w-3.5 h-3.5 shrink-0" strokeWidth={2} />
-          <span>{post.pinned_scope === 'feed' ? 'Disematkan di Beranda' : 'Disematkan'}</span>
+          <span>{post.pinned_scope === 'feed' ? 'Disematkan di Beranda' : 'Disematkan di Profil'}</span>
         </div>
       )}
 
@@ -331,33 +333,113 @@ export const PostCard: React.FC<PostCardProps> = ({
                 )}
 
                 {canPin && (
-                  <button
-                    type="button"
-                    disabled={pinning}
-                    onClick={async () => {
-                      if (pinning) return;
-                      setPinning(true);
-                      setMenuOpen(false);
-                      try {
-                        if (onTogglePin) {
-                          await onTogglePin(post);
-                        } else {
-                          await api.pinPost(post.id);
+                  currentUser.is_owner ? (
+                    <>
+                      {(!post.is_pinned || post.pinned_scope === 'feed') && (
+                        <button
+                          type="button"
+                          disabled={pinning}
+                          onClick={async () => {
+                            if (pinning) return;
+                            setPinning(true);
+                            setMenuOpen(false);
+                            try {
+                              if (onTogglePin) {
+                                await onTogglePin(post, 'profile', false);
+                              } else {
+                                await api.pinPost(post.id, 'profile', false);
+                              }
+                            } finally {
+                              setPinning(false);
+                            }
+                          }}
+                          className="w-full px-3.5 py-2.5 text-left text-[13px] flex items-center gap-2.5 hover:opacity-80 disabled:opacity-50"
+                          style={{ color: 'var(--nz-text)' }}
+                        >
+                          <Pin className="w-4 h-4 shrink-0" style={{ color: 'var(--nz-text-muted)' }} strokeWidth={1.6} />
+                          <span>{post.is_pinned ? 'Sematkan di Profil Saja' : 'Sematkan di Profil'}</span>
+                        </button>
+                      )}
+                      {(!post.is_pinned || post.pinned_scope !== 'feed') && (
+                        <button
+                          type="button"
+                          disabled={pinning}
+                          onClick={async () => {
+                            if (pinning) return;
+                            setPinning(true);
+                            setMenuOpen(false);
+                            try {
+                              if (onTogglePin) {
+                                await onTogglePin(post, 'feed', false);
+                              } else {
+                                await api.pinPost(post.id, 'feed', false);
+                              }
+                            } finally {
+                              setPinning(false);
+                            }
+                          }}
+                          className="w-full px-3.5 py-2.5 text-left text-[13px] flex items-center gap-2.5 hover:opacity-80 disabled:opacity-50"
+                          style={{ color: 'var(--nz-accent-text)' }}
+                        >
+                          <Pin className="w-4 h-4 shrink-0" style={{ color: 'var(--nz-accent-text)' }} strokeWidth={1.6} />
+                          <span>{post.is_pinned ? 'Sematkan di Beranda Juga' : 'Sematkan di Beranda'}</span>
+                        </button>
+                      )}
+                      {post.is_pinned && (
+                        <button
+                          type="button"
+                          disabled={pinning}
+                          onClick={async () => {
+                            if (pinning) return;
+                            setPinning(true);
+                            setMenuOpen(false);
+                            try {
+                              if (onTogglePin) {
+                                await onTogglePin(post, post.pinned_scope || 'profile', true);
+                              } else {
+                                await api.pinPost(post.id, post.pinned_scope || 'profile', true);
+                              }
+                            } finally {
+                              setPinning(false);
+                            }
+                          }}
+                          className="w-full px-3.5 py-2.5 text-left text-[13px] flex items-center gap-2.5 hover:opacity-80 disabled:opacity-50"
+                          style={{ color: 'var(--nz-accent-text)' }}
+                        >
+                          <Pin className="w-4 h-4 shrink-0 fill-current" style={{ color: 'var(--nz-accent-text)' }} strokeWidth={1.6} />
+                          <span>Lepas Sematan</span>
+                        </button>
+                      )}
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={pinning}
+                      onClick={async () => {
+                        if (pinning) return;
+                        setPinning(true);
+                        setMenuOpen(false);
+                        try {
+                          if (onTogglePin) {
+                            await onTogglePin(post, 'profile', Boolean(post.is_pinned));
+                          } else {
+                            await api.pinPost(post.id, 'profile', Boolean(post.is_pinned));
+                          }
+                        } finally {
+                          setPinning(false);
                         }
-                      } finally {
-                        setPinning(false);
-                      }
-                    }}
-                    className="w-full px-3.5 py-2.5 text-left text-[13px] flex items-center gap-2.5 hover:opacity-80 disabled:opacity-50"
-                    style={{ color: post.is_pinned ? 'var(--nz-accent-text)' : 'var(--nz-text)' }}
-                  >
-                    <Pin
-                      className="w-4 h-4 shrink-0"
-                      style={{ color: post.is_pinned ? 'var(--nz-accent-text)' : 'var(--nz-text-muted)' }}
-                      strokeWidth={1.6}
-                    />
-                    <span>{post.is_pinned ? 'Lepas Sematan' : 'Sematkan Postingan'}</span>
-                  </button>
+                      }}
+                      className="w-full px-3.5 py-2.5 text-left text-[13px] flex items-center gap-2.5 hover:opacity-80 disabled:opacity-50"
+                      style={{ color: post.is_pinned ? 'var(--nz-accent-text)' : 'var(--nz-text)' }}
+                    >
+                      <Pin
+                        className="w-4 h-4 shrink-0"
+                        style={{ color: post.is_pinned ? 'var(--nz-accent-text)' : 'var(--nz-text-muted)' }}
+                        strokeWidth={1.6}
+                      />
+                      <span>{post.is_pinned ? 'Lepas Sematan' : 'Sematkan di Profil'}</span>
+                    </button>
+                  )
                 )}
 
                 {canDelete && (

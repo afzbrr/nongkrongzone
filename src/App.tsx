@@ -1197,12 +1197,12 @@ export default function App() {
     []
   );
 
-  const handleTogglePin = async (post: Post) => {
+  const handleTogglePin = async (post: Post, scope?: 'feed' | 'profile', unpin?: boolean) => {
     if (currentUser?.is_guest) {
       requireTelegramToast();
       return;
     }
-    const res = await api.pinPost(post.id);
+    const res = await api.pinPost(post.id, scope, unpin);
     const pinPatch = {
       is_pinned: res.is_pinned,
       pinned_at: res.pinned_at,
@@ -1770,8 +1770,8 @@ export default function App() {
                     onRepost={handleRepost}
                     onDeletePost={handleDeletePost}
                     onBlockUser={handleBlockUser}
-                    onTogglePin={async (p) => {
-                      await handleTogglePin(p);
+                    onTogglePin={async (p, scope, unpin) => {
+                      await handleTogglePin(p, scope, unpin);
                     }}
                   />
                 ))

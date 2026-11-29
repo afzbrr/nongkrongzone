@@ -1,16 +1,18 @@
 import React from 'react';
+import { User } from 'lucide-react';
 import type { BorderItem, Player } from '../types';
 import { useBorders } from '../context/BordersContext';
 import { resolveBorderVisual } from '../utils/borderStyles';
 import { getInitials, sanitizeMediaUrl } from '../utils/format';
 
 interface AvatarProps {
-  player?: Pick<Player, 'name' | 'username' | 'avatar_url' | 'is_owner' | 'border_id'> | null;
+  player?: Pick<Player, 'name' | 'username' | 'avatar_url' | 'is_owner' | 'border_id' | 'has_blocked_me'> | null;
   size?: 28 | 32 | 36 | 44 | 56 | 64 | 72 | 80;
   storyRing?: 'unseen' | 'seen' | 'none';
   overrideBorder?: BorderItem | null;
   use3dFloat?: boolean;
   paused?: boolean;
+  blankSilhouette?: boolean;
   onClick?: () => void;
   className?: string;
 }
@@ -22,22 +24,25 @@ const AvatarComponent: React.FC<AvatarProps> = ({
   overrideBorder,
   use3dFloat = false,
   paused = false,
+  blankSilhouette = false,
   onClick,
   className = '',
 }) => {
   const { bordersById } = useBorders();
-  const safeSrc = sanitizeMediaUrl(player?.avatar_url);
+  const isMaskedBlocked = Boolean(blankSilhouette || player?.has_blocked_me);
+  const safeSrc = isMaskedBlocked ? null : sanitizeMediaUrl(player?.avatar_url);
   const [imgError, setImgError] = React.useState(false);
 
   React.useEffect(() => {
     setImgError(false);
   }, [safeSrc]);
 
-  const showImg = Boolean(safeSrc && !imgError);
-  const isOwner = Boolean(player?.is_owner);
-  const playerBorderId = player?.border_id;
+  const showImg = Boolean(!isMaskedBlocked && safeSrc && !imgError);
+  const isOwner = Boolean(!isMaskedBlocked && player?.is_owner);
+  const playerBorderId = isMaskedBlocked ? null : player?.border_id;
 
   const activeBorder = React.useMemo(() => {
+    if (isMaskedBlocked) return null;
     if (overrideBorder !== undefined) return overrideBorder;
     if (playerBorderId) {
       return (
@@ -139,6 +144,12 @@ const AvatarComponent: React.FC<AvatarProps> = ({
           referrerPolicy="no-referrer"
           onError={() => setImgError(true)}
           className="w-full h-full object-cover"
+        />
+      ) : isMaskedBlocked ? (
+        <User
+          className="text-[#71717A]"
+          style={{ width: Math.round(size * 0.48), height: Math.round(size * 0.48) }}
+          strokeWidth={1.6}
         />
       ) : (
         <span className={`font-display font-bold tracking-[-0.5px] text-[#F4F4F5] ${fontSize}`}>

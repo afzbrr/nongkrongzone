@@ -1,11 +1,15 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  Ban,
+  Camera,
   Check,
   CheckCheck,
   ImagePlus,
+  LogOut,
   MessageSquarePlus,
   Mic,
+  MoreVertical,
   Pin,
   Reply,
   Send,
@@ -63,6 +67,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const [loadingList, setLoadingList] = useState(true);
   const [filterTab, setFilterTab] = useState<'all' | 'dm' | 'group'>('all');
   const [togglingPinKey, setTogglingPinKey] = useState<string | null>(null);
+  const [openInboxMenuKey, setOpenInboxMenuKey] = useState<string | null>(null);
+  const [confirmDeleteChatKey, setConfirmDeleteChatKey] = useState<string | null>(null);
+  const [deletingChatKey, setDeletingChatKey] = useState<string | null>(null);
+  const [threadMenuOpen, setThreadMenuOpen] = useState(false);
 
   // Active thread
   const [activeDmPeer, setActiveDmPeer] = useState<Player | null>(initialDmPeer || null);
@@ -74,9 +82,12 @@ export const ChatView: React.FC<ChatViewProps> = ({
   // Composer
   const [text, setText] = useState('');
   const [replyTarget, setReplyTarget] = useState<Message | null>(null);
-  const [pendingMedia, setPendingMedia] = useState<{ url: string; type: 'image' | 'video' } | null>(
-    null
-  );
+  const [pendingMedia, setPendingMedia] = useState<{
+    url: string;
+    type: 'image' | 'video';
+    uploadPromise?: Promise<string> | null;
+    isObjectUrl?: boolean;
+  } | null>(null);
   const [pendingAudio, setPendingAudio] = useState<{
     blob: Blob;
     url: string;
@@ -107,6 +118,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const recordingCancelRef = useRef(false);
   const recordingAutoSendRef = useRef(false);
   const pendingAudioUrlRef = useRef<string | null>(null);
+  const activeThreadKeyRef = useRef<string>('');
 
   const loadConversations = async () => {
     try {
@@ -128,10 +140,13 @@ export const ChatView: React.FC<ChatViewProps> = ({
   }, [initialDmPeer?.id]);
 
   const openDm = async (peer: Player) => {
+    activeThreadKeyRef.current = `dm:${peer.id}`;
     setActiveGroup(null);
     setActiveDmPeer(peer);
     setReplyTarget(null);
     setSelectedMsgId(null);
+    setThreadMenuOpen(false);
+    setConfirmDeleteChatKey(null);
     setLoadingThread(true);
     try {
       const res = await api.getDmMessages(peer.id);
@@ -145,11 +160,14 @@ export const ChatView: React.FC<ChatViewProps> = ({
   };
 
   const openGroup = async (group: ChatGroup) => {
+    activeThreadKeyRef.current = `group:${group.id}`;
     setActiveDmPeer(null);
     setActiveGroup(group);
     setThreadBlocked(false);
     setReplyTarget(null);
     setSelectedMsgId(null);
+    setThreadMenuOpen(false);
+    setConfirmDeleteChatKey(null);
     setLoadingThread(true);
     try {
       const res = await api.getGroupMessages(group.id);
@@ -161,6 +179,11 @@ export const ChatView: React.FC<ChatViewProps> = ({
   };
 
   useEffect(() => {
+    activeThreadKeyRef.current = activeDmPeer
+      ? `dm:${activeDmPeer.id}`
+      : activeGroup
+        ? `group:${activeGroup.id}`
+        : '';
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages.length, activeDmPeer?.id, activeGroup?.id]);
 
@@ -209,18 +232,54 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
   const handleUploadChatMedia = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
+
+    setMicError(null);
+    clearPendingAudio();
+
+    const lowerName = file.name.toLowerCase();
+    const isVideo =
+      file.type.startsWith('video/') || /\.(mp4|mov|m4v|webm|3gp)$/i.test(lowerName);
+    const detectedType: 'image' | 'video' = isVideo ? 'video' : 'image';
+
+    if (!isVideo) {
+      // Show instant local preview immediately so user can type text & press Send right away
+      const localPreviewUrl = URL.createObjectURL(file);
+      const uploadPromise = uploadMediaFile(file).then((res) => {
+        setPendingMedia((curr) =>
+          curr && curr.url === localPreviewUrl
+            ? { url: res.url, type: 'image', uploadPromise: null, isObjectUrl: false }
+            : curr
+        );
+        URL.revokeObjectURL(localPreviewUrl);
+        return res.url;
+      });
+      uploadPromise.catch((err: any) => {
+        setPendingMedia((curr) => (curr && curr.url === localPreviewUrl ? null : curr));
+        URL.revokeObjectURL(localPreviewUrl);
+        setMicError(err?.message || 'Gagal mengunggah foto. Coba foto lain.');
+      });
+      setPendingMedia({
+        url: localPreviewUrl,
+        type: 'image',
+        uploadPromise,
+        isObjectUrl: true,
+      });
+      return;
+    }
+
     setUploading(true);
     try {
       const res = await uploadMediaFile(file);
-      clearPendingAudio();
       setPendingMedia({
         url: res.url,
-        type: res.mediaType === 'video' ? 'video' : 'image',
+        type: res.mediaType === 'video' ? 'video' : detectedType,
       });
+    } catch (err: any) {
+      setMicError(err?.message || 'Gagal mengunggah media. Pastikan ukuran file di bawah 50MB.');
     } finally {
       setUploading(false);
-      e.target.value = '';
     }
   };
 
@@ -280,8 +339,41 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
   const sendAudioBlob = async (blob: Blob, mimeType: string) => {
     if (!activeDmPeer && !activeGroup) return;
-    setSending(true);
+    const targetReceiverId = activeDmPeer?.id || null;
+    const targetGroupId = activeGroup?.id || null;
+    const targetThreadKey = targetGroupId ? `group:${targetGroupId}` : `dm:${targetReceiverId}`;
+    const draftText = text.trim() || null;
+    const draftReply = replyTarget;
+    const optimisticPreviewUrl = URL.createObjectURL(blob);
+    const tempId = `temp-vn-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+
+    const optimisticMsg: Message = {
+      id: tempId,
+      sender_id: currentUser.id,
+      receiver_id: targetReceiverId,
+      group_id: targetGroupId,
+      reply_to_id: draftReply?.id || null,
+      reply_to: draftReply ? { ...draftReply } : null,
+      text: draftText,
+      media_url: optimisticPreviewUrl,
+      media_type: 'audio',
+      react_emoji: null,
+      react_by: null,
+      is_deleted_for_all: false,
+      deleted_for_user_ids: null,
+      is_read: false,
+      read_at: null,
+      delivered: false,
+      created_at: new Date().toISOString(),
+      sender: currentUser,
+    };
+
     setMicError(null);
+    setText('');
+    clearPendingAudio();
+    setReplyTarget(null);
+    setMessages((prev) => [...prev, optimisticMsg]);
+
     try {
       const baseMime = (mimeType || 'audio/webm').split(';')[0].trim().toLowerCase();
       const extMap: Record<string, string> = {
@@ -319,25 +411,26 @@ export const ChatView: React.FC<ChatViewProps> = ({
       }
 
       const res = await api.sendMessage({
-        receiver_id: activeDmPeer?.id || null,
-        group_id: activeGroup?.id || null,
-        reply_to_id: replyTarget?.id || null,
-        text: text.trim() || null,
+        receiver_id: targetReceiverId,
+        group_id: targetGroupId,
+        reply_to_id: draftReply?.id || null,
+        text: draftText,
         media_url: audioUrl,
         media_type: 'audio',
       });
-      setMessages((prev) => {
-        if (prev.some((m) => m.id === res.message.id)) return prev;
-        return [...prev, res.message];
-      });
-      setText('');
-      clearPendingAudio();
-      setReplyTarget(null);
+      if (activeThreadKeyRef.current === targetThreadKey) {
+        setMessages((prev) => {
+          const withoutTemp = prev.filter((m) => m.id !== tempId);
+          if (withoutTemp.some((m) => m.id === res.message.id)) return withoutTemp;
+          return [...withoutTemp, res.message];
+        });
+      }
       loadConversations();
     } catch (err: any) {
+      setMessages((prev) => prev.filter((m) => m.id !== tempId));
       setMicError(err?.message || 'Gagal mengirim pesan suara');
     } finally {
-      setSending(false);
+      URL.revokeObjectURL(optimisticPreviewUrl);
     }
   };
 
@@ -471,7 +564,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (sending || uploading) return;
+    if (uploading) return;
     if (!activeDmPeer && !activeGroup) return;
 
     if (pendingAudio) {
@@ -479,28 +572,73 @@ export const ChatView: React.FC<ChatViewProps> = ({
       return;
     }
 
-    if (!text.trim() && !pendingMedia) return;
+    const draftText = text.trim();
+    const draftMedia = pendingMedia;
+    if (!draftText && !draftMedia) return;
 
-    setSending(true);
+    const targetReceiverId = activeDmPeer?.id || null;
+    const targetGroupId = activeGroup?.id || null;
+    const targetThreadKey = targetGroupId ? `group:${targetGroupId}` : `dm:${targetReceiverId}`;
+    const draftReply = replyTarget;
+    const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+
+    const optimisticMsg: Message = {
+      id: tempId,
+      sender_id: currentUser.id,
+      receiver_id: targetReceiverId,
+      group_id: targetGroupId,
+      reply_to_id: draftReply?.id || null,
+      reply_to: draftReply ? { ...draftReply } : null,
+      text: draftText || null,
+      media_url: draftMedia?.url || null,
+      media_type: draftMedia?.type || 'text',
+      react_emoji: null,
+      react_by: null,
+      is_deleted_for_all: false,
+      deleted_for_user_ids: null,
+      is_read: false,
+      read_at: null,
+      delivered: false,
+      created_at: new Date().toISOString(),
+      sender: currentUser,
+    };
+
+    // Instant UI update: clear composer and render message bubble right away
+    setMicError(null);
+    setText('');
+    setPendingMedia(null);
+    setReplyTarget(null);
+    setMessages((prev) => [...prev, optimisticMsg]);
+
     try {
+      let resolvedMediaUrl: string | null = draftMedia?.url || null;
+      if (draftMedia?.uploadPromise) {
+        resolvedMediaUrl = await draftMedia.uploadPromise;
+      }
+
       const res = await api.sendMessage({
-        receiver_id: activeDmPeer?.id || null,
-        group_id: activeGroup?.id || null,
-        reply_to_id: replyTarget?.id || null,
-        text: text.trim() || null,
-        media_url: pendingMedia?.url || null,
-        media_type: pendingMedia?.type || 'text',
+        receiver_id: targetReceiverId,
+        group_id: targetGroupId,
+        reply_to_id: draftReply?.id || null,
+        text: draftText || null,
+        media_url: resolvedMediaUrl,
+        media_type: draftMedia?.type || 'text',
       });
-      setMessages((prev) => {
-        if (prev.some((m) => m.id === res.message.id)) return prev;
-        return [...prev, res.message];
-      });
-      setText('');
-      setPendingMedia(null);
-      setReplyTarget(null);
+
+      if (activeThreadKeyRef.current === targetThreadKey) {
+        setMessages((prev) => {
+          const withoutTemp = prev.filter((m) => m.id !== tempId);
+          if (withoutTemp.some((m) => m.id === res.message.id)) return withoutTemp;
+          return [...withoutTemp, res.message];
+        });
+      }
       loadConversations();
-    } finally {
-      setSending(false);
+    } catch (err: any) {
+      setMessages((prev) => prev.filter((m) => m.id !== tempId));
+      setMicError(err?.message || 'Gagal mengirim pesan. Coba lagi.');
+      if (draftText) {
+        setText((prev) => prev || draftText);
+      }
     }
   };
 
@@ -565,6 +703,62 @@ export const ChatView: React.FC<ChatViewProps> = ({
     }
   };
 
+  const handleDeleteConversation = async (targetType: 'dm' | 'group', targetId: string) => {
+    const key = `${targetType}:${targetId}`;
+    if (deletingChatKey === key) return;
+    setDeletingChatKey(key);
+    try {
+      await api.deleteConversation(targetType, targetId);
+      setConversations((prev) => prev.filter((c) => !(c.type === targetType && c.id === targetId)));
+      setOpenInboxMenuKey(null);
+      setConfirmDeleteChatKey(null);
+      setThreadMenuOpen(false);
+      if (
+        (targetType === 'dm' && activeDmPeer?.id === targetId) ||
+        (targetType === 'group' && activeGroup?.id === targetId)
+      ) {
+        setActiveDmPeer(null);
+        setActiveGroup(null);
+        setMessages([]);
+      }
+    } finally {
+      setDeletingChatKey(null);
+    }
+  };
+
+  const handleLeaveGroup = async (groupId: string) => {
+    const key = `group:${groupId}`;
+    if (deletingChatKey === key) return;
+    setDeletingChatKey(key);
+    try {
+      await api.leaveGroup(groupId);
+      setConversations((prev) => prev.filter((c) => !(c.type === 'group' && c.id === groupId)));
+      setOpenInboxMenuKey(null);
+      setConfirmDeleteChatKey(null);
+      setThreadMenuOpen(false);
+      if (activeGroup?.id === groupId) {
+        setActiveGroup(null);
+        setMessages([]);
+      }
+    } finally {
+      setDeletingChatKey(null);
+    }
+  };
+
+  const handleToggleBlockPeer = async (peer: Player) => {
+    if (peer.is_blocked_by_me) {
+      await api.unblock(peer.id);
+    } else {
+      await api.block(peer.id);
+    }
+    setOpenInboxMenuKey(null);
+    setThreadMenuOpen(false);
+    await loadConversations();
+    if (activeDmPeer?.id === peer.id) {
+      await openDm({ ...peer, is_blocked_by_me: !peer.is_blocked_by_me });
+    }
+  };
+
   const filteredConversations = useMemo(() => {
     if (filterTab === 'all') return conversations;
     return conversations.filter((c) => c.type === filterTab);
@@ -615,30 +809,44 @@ export const ChatView: React.FC<ChatViewProps> = ({
               </button>
 
               {activeDmPeer ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    onClose();
-                    onOpenProfile(activeDmPeer.username);
-                  }}
-                  className="flex items-center gap-2.5 min-w-0 text-left"
-                >
-                  <Avatar player={activeDmPeer} size={32} />
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5 min-w-0">
+                activeDmPeer.has_blocked_me ? (
+                  <div className="flex items-center gap-2.5 min-w-0 text-left">
+                    <Avatar player={activeDmPeer} size={32} blankSilhouette />
+                    <div className="min-w-0">
                       <span
-                        className="font-display text-[14px] font-bold truncate"
+                        className="font-display text-[14px] font-bold truncate block"
                         style={{ color: 'var(--nz-text)' }}
                       >
-                        {activeDmPeer.name}
+                        Pengguna tidak ditemukan
                       </span>
-                      {activeDmPeer.is_owner && <OwnerBadge compact />}
-                    </div>
-                    <div className="text-[11px] truncate" style={{ color: 'var(--nz-text-muted)' }}>
-                      @{activeDmPeer.username}
                     </div>
                   </div>
-                </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onOpenProfile(activeDmPeer.username);
+                    }}
+                    className="flex items-center gap-2.5 min-w-0 text-left"
+                  >
+                    <Avatar player={activeDmPeer} size={32} />
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span
+                          className="font-display text-[14px] font-bold truncate"
+                          style={{ color: 'var(--nz-text)' }}
+                        >
+                          {activeDmPeer.name}
+                        </span>
+                        {activeDmPeer.is_owner && <OwnerBadge compact />}
+                      </div>
+                      <div className="text-[11px] truncate" style={{ color: 'var(--nz-text-muted)' }}>
+                        @{activeDmPeer.username}
+                      </div>
+                    </div>
+                  </button>
+                )
               ) : activeGroup ? (
                 <div className="flex items-center gap-2.5 min-w-0">
                   <div
@@ -662,26 +870,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
               ) : null}
             </div>
 
-            <div className="flex items-center gap-0.5 shrink-0">
-              {activeTargetId && (
-                <button
-                  type="button"
-                  disabled={togglingPinKey === activePinKey}
-                  onClick={() => handleTogglePin(activeTargetType, activeTargetId)}
-                  className="min-w-[40px] min-h-[40px] flex items-center justify-center disabled:opacity-50"
-                  style={{
-                    color: isActivePinned ? 'var(--nz-accent-text)' : 'var(--nz-text-muted)',
-                  }}
-                  aria-label={isActivePinned ? 'Lepas sematan obrolan' : 'Sematkan obrolan'}
-                  title={isActivePinned ? 'Lepas sematan' : 'Sematkan obrolan'}
-                >
-                  <Pin
-                    className={`w-[18px] h-[18px] ${isActivePinned ? 'fill-current' : ''}`}
-                    strokeWidth={1.6}
-                  />
-                </button>
-              )}
-
+            <div className="flex items-center gap-0.5 shrink-0 relative">
               {activeGroup && (
                 <button
                   type="button"
@@ -692,6 +881,101 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 >
                   <UserPlus className="w-[18px] h-[18px]" strokeWidth={1.5} />
                 </button>
+              )}
+
+              {activeTargetId && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setConfirmDeleteChatKey(null);
+                      setThreadMenuOpen((v) => !v);
+                    }}
+                    className="min-w-[40px] min-h-[40px] flex items-center justify-center"
+                    style={{ color: 'var(--nz-text-muted)' }}
+                    aria-label="Opsi obrolan"
+                  >
+                    <MoreVertical className="w-[18px] h-[18px]" strokeWidth={1.75} />
+                  </button>
+
+                  {threadMenuOpen && (
+                    <>
+                      <div
+                        className="fixed inset-0 z-20"
+                        onClick={() => {
+                          setThreadMenuOpen(false);
+                          setConfirmDeleteChatKey(null);
+                        }}
+                      />
+                      <div
+                        className="absolute right-1 top-10 z-30 w-48 border rounded-[12px] overflow-hidden py-1 shadow-lg"
+                        style={{ background: 'var(--nz-modal-bg)', borderColor: 'var(--nz-border)' }}
+                      >
+                        <button
+                          type="button"
+                          disabled={togglingPinKey === activePinKey}
+                          onClick={async () => {
+                            await handleTogglePin(activeTargetType, activeTargetId);
+                            setThreadMenuOpen(false);
+                          }}
+                          className="w-full px-3.5 py-2.5 text-left text-[13px] flex items-center gap-2.5 hover:opacity-80 disabled:opacity-50"
+                          style={{ color: isActivePinned ? 'var(--nz-accent-text)' : 'var(--nz-text)' }}
+                        >
+                          <Pin
+                            className={`w-4 h-4 shrink-0 ${isActivePinned ? 'fill-current' : ''}`}
+                            strokeWidth={1.6}
+                          />
+                          <span>{isActivePinned ? 'Lepas Sematan' : 'Sematkan Obrolan'}</span>
+                        </button>
+
+                        {activeDmPeer && !activeDmPeer.has_blocked_me && (
+                          <button
+                            type="button"
+                            onClick={() => handleToggleBlockPeer(activeDmPeer)}
+                            className="w-full px-3.5 py-2.5 text-left text-[13px] flex items-center gap-2.5 hover:opacity-80"
+                            style={{ color: activeDmPeer.is_blocked_by_me ? 'var(--nz-text)' : '#FF453A' }}
+                          >
+                            <Ban className="w-4 h-4 shrink-0" strokeWidth={1.6} />
+                            <span>{activeDmPeer.is_blocked_by_me ? 'Buka Blokir' : 'Blokir Pengguna'}</span>
+                          </button>
+                        )}
+
+                        {confirmDeleteChatKey === activePinKey ? (
+                          <button
+                            type="button"
+                            disabled={deletingChatKey === activePinKey}
+                            onClick={() => handleDeleteConversation(activeTargetType, activeTargetId)}
+                            className="w-full px-3.5 py-2.5 text-left text-[13px] text-[#FF453A] font-semibold flex items-center gap-2.5 disabled:opacity-50"
+                          >
+                            <Trash2 className="w-4 h-4 shrink-0" strokeWidth={1.6} />
+                            <span>Konfirmasi Hapus Chat</span>
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteChatKey(activePinKey)}
+                            className="w-full px-3.5 py-2.5 text-left text-[13px] text-[#FF453A] flex items-center gap-2.5"
+                          >
+                            <Trash2 className="w-4 h-4 shrink-0" strokeWidth={1.6} />
+                            <span>Hapus Chat</span>
+                          </button>
+                        )}
+
+                        {activeGroup && (
+                          <button
+                            type="button"
+                            disabled={deletingChatKey === activePinKey}
+                            onClick={() => handleLeaveGroup(activeGroup.id)}
+                            className="w-full px-3.5 py-2.5 text-left text-[13px] text-[#FF453A] flex items-center gap-2.5 disabled:opacity-50"
+                          >
+                            <LogOut className="w-4 h-4 shrink-0" strokeWidth={1.6} />
+                            <span>Keluar Grup</span>
+                          </button>
+                        )}
+                      </div>
+                    </>
+                  )}
+                </>
               )}
             </div>
           </div>
@@ -958,25 +1242,43 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
               {pendingMedia && (
                 <div
-                  className="relative w-28 rounded-[10px] overflow-hidden border bg-black"
-                  style={{ borderColor: 'var(--nz-border)' }}
+                  className="px-2.5 py-2 rounded-[12px] border flex items-center gap-2.5"
+                  style={{ background: 'var(--nz-card)', borderColor: 'var(--nz-border)' }}
                 >
-                  {pendingMedia.type === 'video' ? (
-                    <video src={pendingMedia.url} className="w-full h-20 object-contain bg-black" />
-                  ) : (
-                    <img
-                      src={pendingMedia.url}
-                      alt="Lampiran"
-                      referrerPolicy="no-referrer"
-                      className="w-full h-20 object-contain bg-black"
-                    />
-                  )}
+                  <div
+                    className="relative w-16 h-16 rounded-[8px] overflow-hidden border bg-black shrink-0"
+                    style={{ borderColor: 'var(--nz-border)' }}
+                  >
+                    {pendingMedia.type === 'video' ? (
+                      <video src={pendingMedia.url} className="w-full h-full object-cover bg-black" />
+                    ) : (
+                      <img
+                        src={pendingMedia.url}
+                        alt="Lampiran"
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover bg-black"
+                      />
+                    )}
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <div className="text-[12px] font-semibold" style={{ color: 'var(--nz-text)' }}>
+                      {pendingMedia.type === 'video' ? 'Video siap dikirim' : 'Foto siap dikirim'}
+                    </div>
+                    <div className="text-[11px] truncate" style={{ color: 'var(--nz-text-muted)' }}>
+                      Tulis teks di bawah jika ingin tambah keterangan
+                    </div>
+                  </div>
                   <button
                     type="button"
-                    onClick={() => setPendingMedia(null)}
-                    className="absolute top-1 right-1 w-5 h-5 rounded-full bg-black/80 text-white flex items-center justify-center"
+                    onClick={() => {
+                      if (pendingMedia.isObjectUrl) URL.revokeObjectURL(pendingMedia.url);
+                      setPendingMedia(null);
+                    }}
+                    className="w-7 h-7 rounded-full flex items-center justify-center shrink-0 hover:opacity-80"
+                    style={{ color: 'var(--nz-text-muted)' }}
+                    aria-label="Hapus lampiran"
                   >
-                    <X className="w-3 h-3" />
+                    <X className="w-4 h-4" />
                   </button>
                 </div>
               )}
@@ -1094,9 +1396,11 @@ export const ChatView: React.FC<ChatViewProps> = ({
                     placeholder={
                       uploading
                         ? 'Mengunggah media...'
-                        : pendingAudio
-                          ? 'Tambah catatan (opsional)...'
-                          : 'Tulis pesan...'
+                        : pendingMedia
+                          ? 'Tambah teks / keterangan (opsional)...'
+                          : pendingAudio
+                            ? 'Tambah catatan (opsional)...'
+                            : 'Tulis pesan...'
                     }
                     className="flex-1 min-w-0 border rounded-full px-3.5 py-2 text-[13.5px] focus:outline-none"
                     style={{
@@ -1108,7 +1412,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   <button
                     type="button"
                     onClick={startRecording}
-                    disabled={uploading || sending}
+                    disabled={uploading}
                     className="min-w-[38px] min-h-[38px] rounded-full border flex items-center justify-center shrink-0 hover:opacity-85 disabled:opacity-40"
                     style={{
                       background: 'var(--nz-card)',
@@ -1122,7 +1426,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   </button>
                   <button
                     type="submit"
-                    disabled={(!text.trim() && !pendingMedia && !pendingAudio) || sending || uploading}
+                    disabled={(!text.trim() && !pendingMedia && !pendingAudio) || uploading}
                     className="min-w-[38px] min-h-[38px] rounded-full flex items-center justify-center shrink-0 disabled:opacity-40"
                     style={{ background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }}
                     aria-label="Kirim pesan"
@@ -1289,11 +1593,18 @@ export const ChatView: React.FC<ChatViewProps> = ({
             </div>
           ) : (
             filteredConversations.map((item) => {
-              const title = item.type === 'dm' ? item.peer?.name : item.group?.name;
+              const isMaskedBlockedPeer = item.type === 'dm' && Boolean(item.peer?.has_blocked_me);
+              const title =
+                item.type === 'dm'
+                  ? isMaskedBlockedPeer
+                    ? 'Pengguna tidak ditemukan'
+                    : item.peer?.name
+                  : item.group?.name;
               const last = item.last_message;
               const isMineLast = last?.sender_id === currentUser.id;
               const pinKey = `${item.type}:${item.id}`;
               const isPinned = Boolean(item.is_pinned);
+              const menuOpen = openInboxMenuKey === pinKey;
 
               return (
                 <div
@@ -1311,14 +1622,14 @@ export const ChatView: React.FC<ChatViewProps> = ({
                       else if (item.type === 'group' && item.group) openGroup(item.group);
                     }
                   }}
-                  className="w-full px-4 py-3 flex items-center gap-3 text-left border-b transition-opacity hover:opacity-90 cursor-pointer"
+                  className="relative w-full px-4 py-3 flex items-center gap-3 text-left border-b transition-opacity hover:opacity-90 cursor-pointer"
                   style={{
                     borderColor: 'var(--nz-border)',
                     background: isPinned ? 'var(--nz-card)' : 'transparent',
                   }}
                 >
                   {item.type === 'dm' ? (
-                    <Avatar player={item.peer} size={44} />
+                    <Avatar player={item.peer} size={44} blankSilhouette={isMaskedBlockedPeer} />
                   ) : (
                     <div
                       className="w-[44px] h-[44px] rounded-full border flex items-center justify-center shrink-0"
@@ -1344,7 +1655,9 @@ export const ChatView: React.FC<ChatViewProps> = ({
                         >
                           {title || 'Obrolan'}
                         </span>
-                        {item.type === 'dm' && item.peer?.is_owner && <OwnerBadge compact />}
+                        {item.type === 'dm' && !isMaskedBlockedPeer && item.peer?.is_owner && (
+                          <OwnerBadge compact />
+                        )}
                       </div>
                       {last && (
                         <span className="text-[11px] shrink-0" style={{ color: 'var(--nz-text-muted)' }}>
@@ -1369,17 +1682,22 @@ export const ChatView: React.FC<ChatViewProps> = ({
                         )}
                         <span className="truncate inline-flex items-center gap-1">
                           {last ? (
-                            last.text ? (
-                              last.text
+                            last.is_deleted_for_all ? (
+                              'Pesan ini dihapus'
                             ) : last.media_type === 'audio' ? (
                               <>
                                 <Mic className="w-3 h-3 shrink-0" strokeWidth={1.8} />
-                                <span>Pesan suara</span>
+                                <span>{last.text || 'Pesan suara'}</span>
                               </>
                             ) : last.media_url ? (
-                              'Media'
+                              <>
+                                <Camera className="w-3 h-3 shrink-0" strokeWidth={1.8} />
+                                <span>
+                                  {last.text || (last.media_type === 'video' ? 'Video' : 'Foto')}
+                                </span>
+                              </>
                             ) : (
-                              'Pesan'
+                              last.text || 'Pesan'
                             )
                           ) : (
                             'Belum ada pesan'
@@ -1398,26 +1716,104 @@ export const ChatView: React.FC<ChatViewProps> = ({
                         )}
                         <button
                           type="button"
-                          disabled={togglingPinKey === pinKey}
                           onClick={(e) => {
                             e.stopPropagation();
-                            handleTogglePin(item.type, item.id);
+                            setConfirmDeleteChatKey(null);
+                            setOpenInboxMenuKey(menuOpen ? null : pinKey);
                           }}
-                          className="w-7 h-7 rounded-full flex items-center justify-center hover:opacity-80 disabled:opacity-50"
-                          style={{
-                            color: isPinned ? 'var(--nz-accent-text)' : 'var(--nz-text-muted)',
-                          }}
-                          aria-label={isPinned ? 'Lepas sematan obrolan' : 'Sematkan obrolan'}
-                          title={isPinned ? 'Lepas sematan' : 'Sematkan obrolan'}
+                          className="w-7 h-7 rounded-full flex items-center justify-center hover:opacity-80"
+                          style={{ color: 'var(--nz-text-muted)' }}
+                          aria-label="Opsi chat"
                         >
-                          <Pin
-                            className={`w-3.5 h-3.5 ${isPinned ? 'fill-current' : ''}`}
-                            strokeWidth={1.75}
-                          />
+                          <MoreVertical className="w-4 h-4" strokeWidth={1.75} />
                         </button>
                       </div>
                     </div>
                   </div>
+
+                  {menuOpen && (
+                    <>
+                      <div
+                        className="fixed inset-0 z-20"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setOpenInboxMenuKey(null);
+                          setConfirmDeleteChatKey(null);
+                        }}
+                      />
+                      <div
+                        onClick={(e) => e.stopPropagation()}
+                        className="absolute right-3 top-12 z-30 w-48 border rounded-[12px] overflow-hidden py-1 shadow-lg"
+                        style={{ background: 'var(--nz-modal-bg)', borderColor: 'var(--nz-border)' }}
+                      >
+                        <button
+                          type="button"
+                          disabled={togglingPinKey === pinKey}
+                          onClick={async () => {
+                            await handleTogglePin(item.type, item.id);
+                            setOpenInboxMenuKey(null);
+                          }}
+                          className="w-full px-3.5 py-2.5 text-left text-[13px] flex items-center gap-2.5 hover:opacity-80 disabled:opacity-50"
+                          style={{ color: isPinned ? 'var(--nz-accent-text)' : 'var(--nz-text)' }}
+                        >
+                          <Pin
+                            className={`w-4 h-4 shrink-0 ${isPinned ? 'fill-current' : ''}`}
+                            strokeWidth={1.6}
+                          />
+                          <span>{isPinned ? 'Lepas Sematan' : 'Sematkan Obrolan'}</span>
+                        </button>
+
+                        {item.type === 'dm' && item.peer && !isMaskedBlockedPeer && (
+                          <button
+                            type="button"
+                            onClick={() => handleToggleBlockPeer(item.peer!)}
+                            className="w-full px-3.5 py-2.5 text-left text-[13px] flex items-center gap-2.5 hover:opacity-80"
+                            style={{
+                              color: item.peer.is_blocked_by_me ? 'var(--nz-text)' : '#FF453A',
+                            }}
+                          >
+                            <Ban className="w-4 h-4 shrink-0" strokeWidth={1.6} />
+                            <span>
+                              {item.peer.is_blocked_by_me ? 'Buka Blokir' : 'Blokir Pengguna'}
+                            </span>
+                          </button>
+                        )}
+
+                        {confirmDeleteChatKey === pinKey ? (
+                          <button
+                            type="button"
+                            disabled={deletingChatKey === pinKey}
+                            onClick={() => handleDeleteConversation(item.type, item.id)}
+                            className="w-full px-3.5 py-2.5 text-left text-[13px] text-[#FF453A] font-semibold flex items-center gap-2.5 disabled:opacity-50"
+                          >
+                            <Trash2 className="w-4 h-4 shrink-0" strokeWidth={1.6} />
+                            <span>Konfirmasi Hapus</span>
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteChatKey(pinKey)}
+                            className="w-full px-3.5 py-2.5 text-left text-[13px] text-[#FF453A] flex items-center gap-2.5"
+                          >
+                            <Trash2 className="w-4 h-4 shrink-0" strokeWidth={1.6} />
+                            <span>Hapus Chat</span>
+                          </button>
+                        )}
+
+                        {item.type === 'group' && (
+                          <button
+                            type="button"
+                            disabled={deletingChatKey === pinKey}
+                            onClick={() => handleLeaveGroup(item.id)}
+                            className="w-full px-3.5 py-2.5 text-left text-[13px] text-[#FF453A] flex items-center gap-2.5 disabled:opacity-50"
+                          >
+                            <LogOut className="w-4 h-4 shrink-0" strokeWidth={1.6} />
+                            <span>Keluar Grup</span>
+                          </button>
+                        )}
+                      </div>
+                    </>
+                  )}
                 </div>
               );
             })
