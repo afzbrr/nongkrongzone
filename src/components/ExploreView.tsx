@@ -12,6 +12,7 @@ interface ExploreViewProps {
   onOpenComments: (post: Post) => void;
   onRequireTelegram?: () => void;
   onReposted?: (repost: Post) => void;
+  onTogglePin?: (post: Post) => Promise<{ is_pinned: boolean; pinned_at: string | null; pinned_scope: 'feed' | 'profile' | null } | void>;
 }
 
 export const ExploreView: React.FC<ExploreViewProps> = ({
@@ -20,6 +21,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
   onOpenComments,
   onRequireTelegram,
   onReposted,
+  onTogglePin,
 }) => {
   const [query, setQuery] = useState('');
   const [peopleTab, setPeopleTab] = useState<'members' | 'leaderboard'>('members');
@@ -89,6 +91,28 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
         p.id === post.id ? { ...p, liked_by_me: res.liked, likes_count: res.likes_count } : p
       )
     );
+  };
+
+  const handleTogglePin = async (post: Post) => {
+    if (currentUser.is_guest) {
+      onRequireTelegram?.();
+      return;
+    }
+    const res = onTogglePin ? await onTogglePin(post) : await api.pinPost(post.id);
+    if (res && typeof res.is_pinned === 'boolean') {
+      setPosts((prev) =>
+        prev.map((p) =>
+          p.id === post.id
+            ? {
+                ...p,
+                is_pinned: res.is_pinned,
+                pinned_at: res.pinned_at,
+                pinned_scope: res.pinned_scope,
+              }
+            : p
+        )
+      );
+    }
   };
 
   return (
@@ -275,6 +299,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
               onOpenProfile={onOpenProfile}
               onToggleLike={handleToggleLike}
               onOpenComments={onOpenComments}
+              onTogglePin={handleTogglePin}
               onRepost={async (orig, cap) => {
                 if (currentUser.is_guest) {
                   onRequireTelegram?.();

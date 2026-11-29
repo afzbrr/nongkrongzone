@@ -86,7 +86,21 @@ export default function App() {
   const [loadingFeed, setLoadingFeed] = useState(false);
   const [storyGroups, setStoryGroups] = useState<StoryGroup[]>([]);
   const [storyViewerIndex, setStoryViewerIndex] = useState<number | null>(null);
-  const homePosts = useMemo(() => posts.filter((p) => !p.original_post_id), [posts]);
+  const homePosts = useMemo(() => {
+    const base = posts.filter((p) => !p.original_post_id);
+    return [...base].sort((a, b) => {
+      const ap = a.is_pinned && a.pinned_scope === 'feed' ? 1 : 0;
+      const bp = b.is_pinned && b.pinned_scope === 'feed' ? 1 : 0;
+      if (ap !== bp) return bp - ap;
+      if (ap && bp) {
+        return (
+          new Date(b.pinned_at || b.created_at).getTime() -
+          new Date(a.pinned_at || a.created_at).getTime()
+        );
+      }
+      return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
+    });
+  }, [posts]);
   const profileSeedPosts = useMemo(() => [...posts, ...repostCache], [posts, repostCache]);
 
   // Modals / Overlays
@@ -145,7 +159,12 @@ export default function App() {
 
   // Notifications & Real-Time WebSocket
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
-  const [unreadNotifs, setUnreadNotifs] = useState(0);
+  const unreadNotifs = useMemo(
+    () => notifications.filter((n) => !n.is_read).length,
+    [notifications]
+  );
+  const optimisticReadNotifIdsRef = useRef<Set<string>>(new Set());
+  const optimisticReadAllAtRef = useRef<number>(0);
   const [unreadChats, setUnreadChats] = useState(0);
   const [wsEvent, setWsEvent] = useState<{ event: string; payload: any; seq: number } | null>(null);
   const wsSeqRef = useRef(0);
@@ -207,19 +226,37 @@ export default function App() {
         api.getNotifications(),
         api.getConversations(),
       ]);
+      const internalTypes = new Set(['post_view', 'post_pin', 'chat_pin']);
+      const mergedNotifs = (notifRes.notifications || [])
+        .filter((n) => !internalTypes.has(String(n.type || '')))
+        .map((n) => {
+          if (n.is_read) {
+            optimisticReadNotifIdsRef.current.delete(n.id);
+            return n;
+          }
+          const createdMs = new Date(n.created_at || 0).getTime();
+          if (
+            optimisticReadNotifIdsRef.current.has(n.id) ||
+            (optimisticReadAllAtRef.current > 0 && createdMs <= optimisticReadAllAtRef.current)
+          ) {
+            return { ...n, is_read: true };
+          }
+          return n;
+        });
+
       const isCoinNotif = (n: NotificationItem) =>
         n.type === 'transfer' || n.type === 'coin_drop' || n.title === 'Terima Coin';
 
       if (!initialNotifLoadedRef.current) {
         initialNotifLoadedRef.current = true;
-        notifRes.notifications.forEach((n) => {
+        mergedNotifs.forEach((n) => {
           seenWsNotifIdsRef.current.add(n.id);
           if (isCoinNotif(n)) {
             shownTransferNotifIdsRef.current.add(n.id);
           }
         });
       } else {
-        const freshTransfer = notifRes.notifications.find(
+        const freshTransfer = mergedNotifs.find(
           (n) =>
             isCoinNotif(n) &&
             !n.is_read &&
@@ -253,10 +290,9 @@ export default function App() {
             })
             .catch(() => {});
         }
-        notifRes.notifications.forEach((n) => seenWsNotifIdsRef.current.add(n.id));
+        mergedNotifs.forEach((n) => seenWsNotifIdsRef.current.add(n.id));
       }
-      setNotifications(notifRes.notifications);
-      setUnreadNotifs(notifRes.unreadCount);
+      setNotifications(mergedNotifs);
       const totalUnreadChat = convRes.conversations.reduce(
         (sum, c) => sum + (c.unread_count || 0),
         0
@@ -742,12 +778,20 @@ export default function App() {
 
             if (parsed.event === 'notification:new' && parsed.payload) {
               const notif = parsed.payload as NotificationItem;
+              const internalTypes = new Set(['post_view', 'post_pin', 'chat_pin']);
+              if (internalTypes.has(String(notif.type || ''))) return;
               if (!seenWsNotifIdsRef.current.has(notif.id)) {
                 seenWsNotifIdsRef.current.add(notif.id);
                 setNotifications((prev) =>
-                  prev.some((n) => n.id === notif.id) ? prev : [notif, ...prev]
+                  prev.some((n) => n.id === notif.id)
+                    ? prev
+                    : [
+                        optimisticReadNotifIdsRef.current.has(notif.id)
+                          ? { ...notif, is_read: true }
+                          : notif,
+                        ...prev,
+                      ]
                 );
-                setUnreadNotifs((c) => c + 1);
               }
               if (
                 (notif.type === 'transfer' ||
@@ -815,20 +859,31 @@ export default function App() {
               setRepostCache((prev) => prev.filter((p) => p.id !== parsed.payload.id));
               setActivitySyncVersion((v) => v + 1);
             } else if (parsed.event === 'post:updated' && parsed.payload?.id) {
-              setPosts((prev) =>
-                prev.map((p) =>
-                  p.id === parsed.payload.id
-                    ? {
-                        ...p,
-                        ...(typeof parsed.payload.likes_count === 'number'
-                          ? { likes_count: parsed.payload.likes_count }
-                          : {}),
-                        ...(typeof parsed.payload.comments_count === 'number'
-                          ? { comments_count: parsed.payload.comments_count }
-                          : {}),
-                      }
-                    : p
-                )
+              const patchPost = (p: Post) => ({
+                ...p,
+                ...(typeof parsed.payload.likes_count === 'number'
+                  ? { likes_count: parsed.payload.likes_count }
+                  : {}),
+                ...(typeof parsed.payload.comments_count === 'number'
+                  ? { comments_count: parsed.payload.comments_count }
+                  : {}),
+                ...(typeof parsed.payload.views_count === 'number'
+                  ? { views_count: parsed.payload.views_count }
+                  : {}),
+                ...(typeof parsed.payload.is_pinned === 'boolean'
+                  ? {
+                      is_pinned: parsed.payload.is_pinned,
+                      pinned_at: parsed.payload.pinned_at ?? null,
+                      pinned_scope: parsed.payload.pinned_scope ?? null,
+                    }
+                  : {}),
+              });
+              setPosts((prev) => prev.map((p) => (p.id === parsed.payload.id ? patchPost(p) : p)));
+              setRepostCache((prev) =>
+                prev.map((p) => (p.id === parsed.payload.id ? patchPost(p) : p))
+              );
+              setFocusedPost((prev) =>
+                prev && prev.id === parsed.payload.id ? patchPost(prev) : prev
               );
               setActivitySyncVersion((v) => v + 1);
             } else if (parsed.event === 'player:updated') {
@@ -983,7 +1038,13 @@ export default function App() {
               },
               (payload: any) => {
                 const row = payload?.new;
-                if (row && !seenWsNotifIdsRef.current.has(row.id)) {
+                if (
+                  row &&
+                  row.type !== 'post_view' &&
+                  row.type !== 'post_pin' &&
+                  row.type !== 'chat_pin' &&
+                  !seenWsNotifIdsRef.current.has(row.id)
+                ) {
                   loadNotificationsAndChats();
                 }
               }
@@ -1124,6 +1185,34 @@ export default function App() {
     setRepostCache((prev) => prev.filter((p) => p.id !== postId));
   };
 
+  const applyPostPinPatch = useCallback(
+    (
+      postId: string,
+      pinPatch: { is_pinned: boolean; pinned_at: string | null; pinned_scope: 'feed' | 'profile' | null }
+    ) => {
+      setPosts((prev) => prev.map((p) => (p.id === postId ? { ...p, ...pinPatch } : p)));
+      setRepostCache((prev) => prev.map((p) => (p.id === postId ? { ...p, ...pinPatch } : p)));
+      setFocusedPost((prev) => (prev && prev.id === postId ? { ...prev, ...pinPatch } : prev));
+    },
+    []
+  );
+
+  const handleTogglePin = async (post: Post) => {
+    if (currentUser?.is_guest) {
+      requireTelegramToast();
+      return;
+    }
+    const res = await api.pinPost(post.id);
+    const pinPatch = {
+      is_pinned: res.is_pinned,
+      pinned_at: res.pinned_at,
+      pinned_scope: res.pinned_scope,
+    };
+    applyPostPinPatch(post.id, pinPatch);
+    setActivitySyncVersion((v) => v + 1);
+    return res;
+  };
+
   const handleBlockUser = async (target: Player) => {
     if (currentUser?.is_guest) {
       requireTelegramToast();
@@ -1140,15 +1229,23 @@ export default function App() {
     await loadFeedAndStories();
   };
 
-  const handleSelectNotification = async (notif: NotificationItem) => {
-    if (!notif.is_read) {
-      api.markNotificationRead(notif.id).catch(() => {});
-      setNotifications((prev) =>
-        prev.map((n) => (n.id === notif.id ? { ...n, is_read: true } : n))
-      );
-      setUnreadNotifs((c) => Math.max(0, c - 1));
+  const markSingleNotificationRead = useCallback(async (notif: NotificationItem) => {
+    if (notif.is_read) return;
+    optimisticReadNotifIdsRef.current.add(notif.id);
+    setNotifications((prev) =>
+      prev.map((n) => (n.id === notif.id ? { ...n, is_read: true } : n))
+    );
+    try {
+      await api.markNotificationRead(notif.id);
+    } catch {
+      // Keep optimistic read state on transient failure; will sync on next open if needed
     }
+  }, []);
+
+  const handleSelectNotification = async (notif: NotificationItem) => {
+    const markPromise = markSingleNotificationRead(notif);
     setNotifOpen(false);
+    await markPromise;
 
     if (notif.type === 'story_reply' && notif.from_player) {
       setChatInitialPeer(notif.from_player);
@@ -1534,6 +1631,7 @@ export default function App() {
                 setPosts((prev) => prev.filter((p) => p.id !== postId));
                 setRepostCache((prev) => prev.filter((p) => p.id !== postId));
               }}
+              onPostPinned={applyPostPinPatch}
               syncVersion={activitySyncVersion}
             />
           ) : activeTab === 'feed' ? (
@@ -1672,6 +1770,9 @@ export default function App() {
                     onRepost={handleRepost}
                     onDeletePost={handleDeletePost}
                     onBlockUser={handleBlockUser}
+                    onTogglePin={async (p) => {
+                      await handleTogglePin(p);
+                    }}
                   />
                 ))
               )}
@@ -1698,6 +1799,7 @@ export default function App() {
               onOpenProfile={handleOpenProfile}
               onOpenComments={setCommentsPost}
               onRequireTelegram={requireTelegramToast}
+              onTogglePin={handleTogglePin}
               onReposted={(repost) => {
                 if (repost) {
                   setRepostCache((prev) => (prev.some((p) => p.id === repost.id) ? prev : [repost, ...prev]));
@@ -1755,6 +1857,7 @@ export default function App() {
                 setPosts((prev) => prev.filter((p) => p.id !== postId));
                 setRepostCache((prev) => prev.filter((p) => p.id !== postId));
               }}
+              onPostPinned={applyPostPinPatch}
               syncVersion={activitySyncVersion}
             />
           )}
@@ -1860,6 +1963,22 @@ export default function App() {
               loadFeedAndStories();
             }}
             onStoryDeleted={loadFeedAndStories}
+            onStoryViewed={(storyId) => {
+              setStoryGroups((prev) =>
+                prev.map((g) => {
+                  const hasTarget = g.stories.some((s) => s.id === storyId);
+                  if (!hasTarget) return g;
+                  const nextStories = g.stories.map((s) =>
+                    s.id === storyId ? { ...s, viewed_by_me: true } : s
+                  );
+                  return {
+                    ...g,
+                    stories: nextStories,
+                    has_unseen: nextStories.some((s) => !s.viewed_by_me),
+                  };
+                })
+              );
+            }}
             onOpenProfile={handleOpenProfile}
             onOpenDmChat={(peer) => {
               setChatInitialPeer(peer);
@@ -1924,9 +2043,15 @@ export default function App() {
             notifications={notifications}
             onClose={() => setNotifOpen(false)}
             onMarkAllRead={async () => {
+              optimisticReadAllAtRef.current = Date.now();
+              setNotifications((prev) => {
+                prev.forEach((n) => optimisticReadNotifIdsRef.current.add(n.id));
+                return prev.map((n) => ({ ...n, is_read: true }));
+              });
               await api.markAllNotificationsRead();
-              setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
-              setUnreadNotifs(0);
+            }}
+            onMarkOneRead={(notif) => {
+              markSingleNotificationRead(notif).catch(() => {});
             }}
             onSelectNotification={handleSelectNotification}
           />
@@ -1976,6 +2101,9 @@ export default function App() {
                     setCommentsPost(p);
                   }}
                   onRepost={handleRepost}
+                  onTogglePin={async (p) => {
+                    await handleTogglePin(p);
+                  }}
                   onDeletePost={async (id) => {
                     await handleDeletePost(id);
                     setFocusedPost(null);

@@ -27,8 +27,48 @@ export const StoryBar: React.FC<StoryBarProps> = ({
 
   const myGroup = activeGroups.find((g) => g.player.id === currentUser.id) || null;
   const myOriginalIndex = storyGroups.findIndex((g) => g.player.id === currentUser.id);
-  const otherGroups = activeGroups.filter((g) => g.player.id !== currentUser.id);
+  const otherGroups = activeGroups
+    .filter((g) => g.player.id !== currentUser.id)
+    .sort((a, b) => {
+      if (a.has_unseen !== b.has_unseen) return a.has_unseen ? -1 : 1;
+      return 0;
+    });
   const myLatestStory = myGroup?.stories[myGroup.stories.length - 1];
+
+  const renderRingWrapper = (isOwner: boolean, hasUnseen: boolean, child: React.ReactNode) => {
+    if (hasUnseen) {
+      return (
+        <div
+          className={
+            isOwner
+              ? 'rounded-full p-[2.5px] bg-gradient-to-tr from-[#B45309] via-[#FFD60A] to-[#FEF08A] shadow-[0_0_12px_rgba(255,214,10,0.45)]'
+              : 'rounded-full p-[2.5px] bg-gradient-to-tr from-[#38BDF8] via-[#8B5CF6] to-[#EC4899]'
+          }
+        >
+          <div
+            className="rounded-full p-[2px]"
+            style={{ background: 'var(--nz-bg-solid)' }}
+          >
+            {child}
+          </div>
+        </div>
+      );
+    }
+
+    return (
+      <div
+        className="rounded-full p-[2px] border-2 opacity-65"
+        style={{ borderColor: 'var(--nz-border)' }}
+      >
+        <div
+          className="rounded-full p-[1.5px]"
+          style={{ background: 'var(--nz-bg-solid)' }}
+        >
+          {child}
+        </div>
+      </div>
+    );
+  };
 
   return (
     <div
@@ -39,25 +79,21 @@ export const StoryBar: React.FC<StoryBarProps> = ({
       <div className="flex flex-col items-center gap-1 shrink-0 w-[68px]">
         <div className="relative">
           {myGroup ? (
-            <div
-              className={
-                currentUser.is_owner
-                  ? 'rounded-full p-[2.5px] bg-gradient-to-tr from-[#B45309] via-[#FFD60A] to-[#FEF08A]'
-                  : ''
-              }
-            >
+            renderRingWrapper(
+              Boolean(currentUser.is_owner),
+              myGroup.has_unseen,
               <Avatar
                 player={currentUser}
                 size={56}
-                storyRing={currentUser.is_owner ? 'none' : myGroup.has_unseen ? 'unseen' : 'seen'}
+                storyRing="none"
                 onClick={() => myOriginalIndex >= 0 && onOpenStoryGroup(myOriginalIndex)}
               />
-            </div>
+            )
           ) : (
             <button
               type="button"
               onClick={onCreateStory}
-              className="w-[56px] h-[56px] rounded-full border flex items-center justify-center hover:opacity-90 transition-opacity"
+              className="w-[58px] h-[58px] rounded-full border flex items-center justify-center hover:opacity-90 transition-opacity"
               style={{
                 background: 'var(--nz-card)',
                 borderColor: 'var(--nz-border)',
@@ -72,7 +108,9 @@ export const StoryBar: React.FC<StoryBarProps> = ({
           {myGroup && currentUser.is_owner && (
             <span
               aria-hidden="true"
-              className="absolute -top-2 left-1/2 -translate-x-1/2 w-5 h-5 rounded-full bg-[#111111] border border-[#FFD60A] flex items-center justify-center shadow"
+              className={`absolute -top-2 left-1/2 -translate-x-1/2 w-5 h-5 rounded-full bg-[#111111] border border-[#FFD60A] flex items-center justify-center shadow ${
+                myGroup.has_unseen ? '' : 'opacity-70'
+              }`}
             >
               <Crown className="w-3 h-3 text-[#FFD60A] fill-[#FFD60A]" strokeWidth={1.8} />
             </span>
@@ -94,8 +132,15 @@ export const StoryBar: React.FC<StoryBarProps> = ({
         </div>
 
         <span
-          className="text-[11px] font-medium truncate w-full text-center"
-          style={{ color: 'var(--nz-text-body)' }}
+          className={`text-[11px] truncate w-full text-center ${
+            myGroup?.has_unseen ? 'font-semibold' : 'font-medium'
+          }`}
+          style={{
+            color:
+              myGroup && !myGroup.has_unseen
+                ? 'var(--nz-text-muted)'
+                : 'var(--nz-text-body)',
+          }}
         >
           Story Kamu +
         </span>
@@ -114,6 +159,7 @@ export const StoryBar: React.FC<StoryBarProps> = ({
         const realIndex = storyGroups.findIndex((g) => g.player.id === group.player.id);
         const latestStory = group.stories[group.stories.length - 1];
         const isOwner = Boolean(group.player.is_owner);
+        const hasUnseen = Boolean(group.has_unseen);
 
         return (
           <div
@@ -121,25 +167,23 @@ export const StoryBar: React.FC<StoryBarProps> = ({
             className="flex flex-col items-center gap-1 shrink-0 w-[68px]"
           >
             <div className="relative">
-              <div
-                className={
-                  isOwner
-                    ? 'rounded-full p-[2.5px] bg-gradient-to-tr from-[#B45309] via-[#FFD60A] to-[#FEF08A] shadow-[0_0_12px_rgba(255,214,10,0.45)]'
-                    : ''
-                }
-              >
+              {renderRingWrapper(
+                isOwner,
+                hasUnseen,
                 <Avatar
                   player={group.player}
                   size={56}
-                  storyRing={isOwner ? 'none' : group.has_unseen ? 'unseen' : 'seen'}
+                  storyRing="none"
                   onClick={() => realIndex >= 0 && onOpenStoryGroup(realIndex)}
                 />
-              </div>
+              )}
 
               {isOwner && (
                 <span
                   aria-hidden="true"
-                  className="absolute -top-2 left-1/2 -translate-x-1/2 w-5 h-5 rounded-full bg-[#111111] border border-[#FFD60A] flex items-center justify-center shadow"
+                  className={`absolute -top-2 left-1/2 -translate-x-1/2 w-5 h-5 rounded-full bg-[#111111] border border-[#FFD60A] flex items-center justify-center shadow ${
+                    hasUnseen ? '' : 'opacity-70'
+                  }`}
                 >
                   <Crown className="w-3 h-3 text-[#FFD60A] fill-[#FFD60A]" strokeWidth={1.8} />
                 </span>
@@ -147,15 +191,19 @@ export const StoryBar: React.FC<StoryBarProps> = ({
             </div>
 
             <span
-              className="text-[11px] font-medium truncate w-full text-center"
-              style={{ color: 'var(--nz-text-body)' }}
+              className={`text-[11px] truncate w-full text-center ${
+                hasUnseen ? 'font-semibold' : 'font-normal'
+              }`}
+              style={{ color: hasUnseen ? 'var(--nz-text)' : 'var(--nz-text-muted)' }}
             >
               {group.player.name || group.player.username}
             </span>
             {latestStory && (
               <span
                 className="text-[10px] leading-none truncate w-full text-center"
-                style={{ color: isOwner ? '#FACC15' : 'var(--nz-text-muted)' }}
+                style={{
+                  color: isOwner && hasUnseen ? '#FACC15' : 'var(--nz-text-muted)',
+                }}
               >
                 {formatRemainingTime(latestStory.expires_at)}
               </span>

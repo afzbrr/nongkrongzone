@@ -1,5 +1,5 @@
 import React from 'react';
-import { ArrowLeft, Bell, CheckCheck, Coins } from 'lucide-react';
+import { ArrowLeft, Bell, Check, CheckCheck, Coins } from 'lucide-react';
 import type { NotificationItem } from '../types';
 import { formatRelativeTime } from '../utils/format';
 import { Avatar } from './Avatar';
@@ -8,6 +8,7 @@ interface NotificationsViewProps {
   notifications: NotificationItem[];
   onClose: () => void;
   onMarkAllRead: () => void;
+  onMarkOneRead?: (notif: NotificationItem) => void;
   onSelectNotification: (notif: NotificationItem) => void;
 }
 
@@ -15,8 +16,11 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
   notifications,
   onClose,
   onMarkAllRead,
+  onMarkOneRead,
   onSelectNotification,
 }) => {
+  const unreadCount = notifications.filter((n) => !n.is_read).length;
+
   return (
     <div className="fixed inset-0 z-40 flex justify-center" style={{ background: 'var(--nz-bg)' }}>
       <div
@@ -47,9 +51,17 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
             >
               Notifikasi
             </h2>
+            {unreadCount > 0 && (
+              <span
+                className="min-w-[20px] h-[20px] px-1.5 rounded-full text-[11px] font-semibold flex items-center justify-center tabular-nums"
+                style={{ background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }}
+              >
+                {unreadCount > 99 ? '99+' : unreadCount}
+              </span>
+            )}
           </div>
 
-          {notifications.some((n) => !n.is_read) && (
+          {unreadCount > 0 && (
             <button
               type="button"
               onClick={onMarkAllRead}
@@ -72,11 +84,18 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
             </div>
           ) : (
             notifications.map((n) => (
-              <button
+              <div
                 key={n.id}
-                type="button"
+                role="button"
+                tabIndex={0}
                 onClick={() => onSelectNotification(n)}
-                className="w-full px-4 py-3 flex items-start gap-3 text-left border-b transition-opacity hover:opacity-90"
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    onSelectNotification(n);
+                  }
+                }}
+                className="w-full px-4 py-3 flex items-start gap-3 text-left border-b transition-opacity hover:opacity-90 cursor-pointer"
                 style={{
                   borderColor: 'var(--nz-border)',
                   background: !n.is_read ? 'var(--nz-card)' : 'transparent',
@@ -124,12 +143,33 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
                   </span>
                 </div>
                 {!n.is_read && (
-                  <span
-                    className="w-2 h-2 rounded-full mt-2 shrink-0"
-                    style={{ background: 'var(--nz-accent)' }}
-                  />
+                  <div className="flex items-center gap-1.5 shrink-0 mt-1">
+                    {onMarkOneRead && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onMarkOneRead(n);
+                        }}
+                        className="w-7 h-7 rounded-full border flex items-center justify-center hover:opacity-80"
+                        style={{
+                          background: 'var(--nz-elevated)',
+                          borderColor: 'var(--nz-border)',
+                          color: 'var(--nz-accent-text)',
+                        }}
+                        aria-label="Tandai sudah dibaca"
+                        title="Tandai sudah dibaca"
+                      >
+                        <Check className="w-3.5 h-3.5" strokeWidth={2} />
+                      </button>
+                    )}
+                    <span
+                      className="w-2 h-2 rounded-full shrink-0"
+                      style={{ background: 'var(--nz-accent)' }}
+                    />
+                  </div>
                 )}
-              </button>
+              </div>
             ))
           )}
         </div>

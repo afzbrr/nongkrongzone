@@ -8,6 +8,7 @@ import {
   Coins,
   Crown,
   Edit3,
+  Image as ImageIcon,
   ImagePlus,
   LayoutGrid,
   Lock,
@@ -32,6 +33,12 @@ import { PostCard } from './PostCard';
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const profileCache = new Map<string, Player>();
 const profilePostsCache = new Map<string, Post[]>();
+
+function isMediaPost(post: Post): boolean {
+  if (post.original_post_id) return false;
+  if (Array.isArray(post.media_urls) && post.media_urls.length > 0) return true;
+  return post.media_type === 'image' || post.media_type === 'video' || post.media_type === 'carousel';
+}
 
 function mergePostsUnique(primary: Post[], secondary: Post[]): Post[] {
   const byId = new Map<string, Post>();
@@ -63,6 +70,10 @@ interface ProfileViewProps {
   onRequireTelegram?: () => void;
   onPostCreatedOrReposted?: (post: Post) => void;
   onPostDeleted?: (postId: string) => void;
+  onPostPinned?: (
+    postId: string,
+    pinData: { is_pinned: boolean; pinned_at: string | null; pinned_scope: 'feed' | 'profile' | null }
+  ) => void;
   syncVersion?: number;
 }
 
@@ -83,6 +94,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   onRequireTelegram,
   onPostCreatedOrReposted,
   onPostDeleted,
+  onPostPinned,
   syncVersion,
 }) => {
   const { bordersById } = useBorders();
@@ -138,7 +150,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const [blockedList, setBlockedList] = useState<Player[]>([]);
 
   const [themeSheetOpen, setThemeSheetOpen] = useState(false);
-  const [profileContentTab, setProfileContentTab] = useState<'posts' | 'reposts'>('posts');
+  const [profileContentTab, setProfileContentTab] = useState<'posts' | 'media' | 'reposts'>('posts');
   const [sheetDragY, setSheetDragY] = useState(0);
   const dragStartYRef = useRef<number | null>(null);
 
@@ -429,6 +441,25 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     setProfile((prev) =>
       prev ? { ...prev, posts_count: Math.max(0, (prev.posts_count || 1) - 1) } : prev
     );
+  };
+
+  const handleTogglePin = async (post: Post) => {
+    if (currentUser.is_guest) {
+      onRequireTelegram?.();
+      return;
+    }
+    const res = await api.pinPost(post.id);
+    const pinPatch = {
+      is_pinned: res.is_pinned,
+      pinned_at: res.pinned_at,
+      pinned_scope: res.pinned_scope,
+    };
+    setPosts((prev) => {
+      const next = prev.map((p) => (p.id === post.id ? { ...p, ...pinPatch } : p));
+      profilePostsCache.set(cacheKey, next);
+      return next;
+    });
+    onPostPinned?.(post.id, pinPatch);
   };
 
   const handleAvatarFileSelected = async (
@@ -951,59 +982,100 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         </div>
       </div>
 
-      {/* Tabs: Postingan & Repost */}
-      {!displayProfile.is_blocked_by_me && !displayProfile.has_blocked_me && (
-        <div className="grid grid-cols-2 border-b" style={{ borderColor: 'var(--nz-border)' }}>
-          <button
-            type="button"
-            onClick={() => setProfileContentTab('posts')}
-            className="h-11 flex items-center justify-center gap-1.5 text-[12.5px] font-semibold relative transition-colors"
-            style={{
-              color: profileContentTab === 'posts' ? 'var(--nz-text)' : 'var(--nz-text-muted)',
-            }}
-          >
-            <LayoutGrid className="w-4 h-4" strokeWidth={1.75} />
-            <span>Postingan</span>
-            <span className="text-[11px] opacity-75 tabular-nums">
-              ({formatNumber(posts.filter((p) => !p.original_post_id).length)})
-            </span>
-            {profileContentTab === 'posts' && (
-              <span
-                className="absolute bottom-0 left-4 right-4 h-[2px] rounded-full"
-                style={{ background: 'var(--nz-btn-bg)' }}
-              />
-            )}
-          </button>
+      {/* Tabs: Postingan (Teks), Foto & Video, Repost */}
+      {!displayProfile.is_blocked_by_me && !displayProfile.has_blocked_me && (() => {
+        const textPostsCount = posts.filter((p) => !p.original_post_id && !isMediaPost(p)).length;
+        const mediaPostsCount = posts.filter((p) => !p.original_post_id && isMediaPost(p)).length;
+        const repostsCount = posts.filter((p) => Boolean(p.original_post_id)).length;
+        return (
+          <div className="grid grid-cols-3 border-b" style={{ borderColor: 'var(--nz-border)' }}>
+            <button
+              type="button"
+              onClick={() => setProfileContentTab('posts')}
+              className="h-11 flex items-center justify-center gap-1 text-[12px] font-semibold relative transition-colors px-1"
+              style={{
+                color: profileContentTab === 'posts' ? 'var(--nz-text)' : 'var(--nz-text-muted)',
+              }}
+            >
+              <LayoutGrid className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
+              <span className="truncate">Postingan</span>
+              <span className="text-[10.5px] opacity-75 tabular-nums shrink-0">
+                ({formatNumber(textPostsCount)})
+              </span>
+              {profileContentTab === 'posts' && (
+                <span
+                  className="absolute bottom-0 left-3 right-3 h-[2px] rounded-full"
+                  style={{ background: 'var(--nz-btn-bg)' }}
+                />
+              )}
+            </button>
 
-          <button
-            type="button"
-            onClick={() => setProfileContentTab('reposts')}
-            className="h-11 flex items-center justify-center gap-1.5 text-[12.5px] font-semibold relative transition-colors"
-            style={{
-              color: profileContentTab === 'reposts' ? 'var(--nz-text)' : 'var(--nz-text-muted)',
-            }}
-          >
-            <Repeat2 className="w-4 h-4" strokeWidth={1.75} />
-            <span>Repost</span>
-            <span className="text-[11px] opacity-75 tabular-nums">
-              ({formatNumber(posts.filter((p) => Boolean(p.original_post_id)).length)})
-            </span>
-            {profileContentTab === 'reposts' && (
-              <span
-                className="absolute bottom-0 left-4 right-4 h-[2px] rounded-full"
-                style={{ background: 'var(--nz-btn-bg)' }}
-              />
-            )}
-          </button>
-        </div>
-      )}
+            <button
+              type="button"
+              onClick={() => setProfileContentTab('media')}
+              className="h-11 flex items-center justify-center gap-1 text-[12px] font-semibold relative transition-colors px-1"
+              style={{
+                color: profileContentTab === 'media' ? 'var(--nz-text)' : 'var(--nz-text-muted)',
+              }}
+            >
+              <ImageIcon className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
+              <span className="truncate">Foto/Video</span>
+              <span className="text-[10.5px] opacity-75 tabular-nums shrink-0">
+                ({formatNumber(mediaPostsCount)})
+              </span>
+              {profileContentTab === 'media' && (
+                <span
+                  className="absolute bottom-0 left-3 right-3 h-[2px] rounded-full"
+                  style={{ background: 'var(--nz-btn-bg)' }}
+                />
+              )}
+            </button>
 
-      {/* Posts / Reposts Feed of this user */}
+            <button
+              type="button"
+              onClick={() => setProfileContentTab('reposts')}
+              className="h-11 flex items-center justify-center gap-1 text-[12px] font-semibold relative transition-colors px-1"
+              style={{
+                color: profileContentTab === 'reposts' ? 'var(--nz-text)' : 'var(--nz-text-muted)',
+              }}
+            >
+              <Repeat2 className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
+              <span className="truncate">Repost</span>
+              <span className="text-[10.5px] opacity-75 tabular-nums shrink-0">
+                ({formatNumber(repostsCount)})
+              </span>
+              {profileContentTab === 'reposts' && (
+                <span
+                  className="absolute bottom-0 left-3 right-3 h-[2px] rounded-full"
+                  style={{ background: 'var(--nz-btn-bg)' }}
+                />
+              )}
+            </button>
+          </div>
+        );
+      })()}
+
+      {/* Posts / Foto & Video / Reposts Feed of this user */}
       {(() => {
-        const displayedPosts =
+        const filteredPosts =
           profileContentTab === 'reposts'
             ? posts.filter((p) => Boolean(p.original_post_id))
-            : posts.filter((p) => !p.original_post_id);
+            : profileContentTab === 'media'
+              ? posts.filter((p) => !p.original_post_id && isMediaPost(p))
+              : posts.filter((p) => !p.original_post_id && !isMediaPost(p));
+
+        const displayedPosts = [...filteredPosts].sort((a, b) => {
+          const ap = a.is_pinned ? 1 : 0;
+          const bp = b.is_pinned ? 1 : 0;
+          if (ap !== bp) return bp - ap;
+          if (ap && bp) {
+            return (
+              new Date(b.pinned_at || b.created_at).getTime() -
+              new Date(a.pinned_at || a.created_at).getTime()
+            );
+          }
+          return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
+        });
 
         if (displayProfile.is_blocked_by_me || displayProfile.has_blocked_me) {
           return (
@@ -1017,7 +1089,11 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           if (loadingPosts) {
             return (
               <div className="py-16 text-center text-[13px]" style={{ color: 'var(--nz-text-muted)' }}>
-                {profileContentTab === 'reposts' ? 'Memuat repost...' : 'Memuat postingan...'}
+                {profileContentTab === 'reposts'
+                  ? 'Memuat repost...'
+                  : profileContentTab === 'media'
+                    ? 'Memuat foto & video...'
+                    : 'Memuat postingan...'}
               </div>
             );
           }
@@ -1031,8 +1107,13 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   <Repeat2 className="w-5 h-5 opacity-70" strokeWidth={1.6} />
                   <span>Belum ada repost</span>
                 </>
+              ) : profileContentTab === 'media' ? (
+                <>
+                  <ImageIcon className="w-5 h-5 opacity-70" strokeWidth={1.6} />
+                  <span>Belum ada foto atau video</span>
+                </>
               ) : (
-                <span>Belum ada postingan</span>
+                <span>Belum ada postingan teks</span>
               )}
             </div>
           );
@@ -1048,6 +1129,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             onOpenComments={onOpenComments}
             onRepost={handleRepost}
             onDeletePost={handleDeletePost}
+            onTogglePin={handleTogglePin}
             onBlockUser={async (target) => {
               const res = await api.block(target.id);
               if (

@@ -10,6 +10,7 @@ import type {
   Player,
   Post,
   PostComment,
+  PostView,
   Story,
   StoryGroup,
   StoryReact,
@@ -310,9 +311,33 @@ export const api = {
   deletePost: (postId: string) =>
     apiFetch<{ ok: boolean }>(`/api/posts/${postId}`, { method: 'DELETE' }),
 
+  pinPost: (postId: string) =>
+    apiFetch<{
+      ok: boolean;
+      is_pinned: boolean;
+      pinned_at: string | null;
+      pinned_scope: 'feed' | 'profile' | null;
+    }>(`/api/posts/${postId}/pin`, { method: 'POST' }),
+
   togglePostLike: (postId: string) =>
     apiFetch<{ liked: boolean; likes_count: number }>(`/api/posts/${postId}/like`, {
       method: 'POST',
+    }),
+
+  viewPost: (postId: string) =>
+    apiFetch<{ ok: boolean; views_count: number }>(`/api/posts/${postId}/view`, {
+      method: 'POST',
+    }),
+
+  viewPostsBatch: (postIds: string[]) =>
+    apiFetch<{ views: Record<string, number> }>('/api/posts/views/batch', {
+      method: 'POST',
+      body: JSON.stringify({ post_ids: postIds }),
+    }),
+
+  getPostViews: (postId: string) =>
+    apiFetch<{ viewers: PostView[]; views_count: number }>(`/api/posts/${postId}/views`, {
+      cache: 'no-store',
     }),
 
   getComments: (postId: string) =>
@@ -373,6 +398,12 @@ export const api = {
 
   getConversations: () =>
     apiFetch<{ conversations: ConversationItem[] }>('/api/chat/conversations'),
+
+  pinConversation: (target_type: 'dm' | 'group', target_id: string) =>
+    apiFetch<{ ok: boolean; is_pinned: boolean; pinned_at: string | null }>('/api/chat/pin', {
+      method: 'POST',
+      body: JSON.stringify({ target_type, target_id }),
+    }),
 
   getDmMessages: (peerId: string) =>
     apiFetch<{ peer: Player; messages: Message[]; blocked: boolean }>(`/api/chat/dm/${peerId}`),

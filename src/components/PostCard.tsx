@@ -1,19 +1,70 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
+  Eye,
   Heart,
   MessageCircle,
   MoreHorizontal,
+  Pin,
   Repeat2,
   Trash2,
   User,
   Ban,
+  X,
 } from 'lucide-react';
-import type { Player, Post } from '../types';
+import type { Player, Post, PostView } from '../types';
+import { api } from '../services/api';
 import { formatNumber, formatRelativeTime } from '../utils/format';
 import { Avatar } from './Avatar';
 import { PostMedia } from './PostMedia';
 import { RichCaption } from './RichCaption';
 import { OwnerBadge } from './PlayerBadges';
+
+// Batched viewport post-view queue (prevents burst HTTP requests when scrolling feed)
+const sentViewKeys = new Set<string>();
+const pendingViewCallbacks = new Map<string, Array<(count: number) => void>>();
+let pendingViewPostIds = new Set<string>();
+let batchTimer: ReturnType<typeof setTimeout> | null = null;
+
+function queuePostView(
+  postId: string,
+  viewerId: string,
+  onCountUpdated: (count: number) => void
+) {
+  const dedupeKey = `${viewerId}:${postId}`;
+  if (sentViewKeys.has(dedupeKey)) return;
+  sentViewKeys.add(dedupeKey);
+
+  const cbs = pendingViewCallbacks.get(postId) || [];
+  cbs.push(onCountUpdated);
+  pendingViewCallbacks.set(postId, cbs);
+  pendingViewPostIds.add(postId);
+
+  if (batchTimer) return;
+  batchTimer = setTimeout(async () => {
+    batchTimer = null;
+    const ids = Array.from(pendingViewPostIds);
+    pendingViewPostIds = new Set<string>();
+    const callbacksSnapshot = new Map(pendingViewCallbacks);
+    pendingViewCallbacks.clear();
+
+    if (ids.length === 0) return;
+    try {
+      const res = await api.viewPostsBatch(ids);
+      const viewsMap = res.views || {};
+      for (const [pid, count] of Object.entries(viewsMap)) {
+        const list = callbacksSnapshot.get(pid) || [];
+        for (const cb of list) {
+          cb(Number(count || 0));
+        }
+      }
+    } catch {
+      // Allow retry if transient error
+      for (const pid of ids) {
+        sentViewKeys.delete(`${viewerId}:${pid}`);
+      }
+    }
+  }, 350);
+}
 
 interface PostCardProps {
   post: Post;
@@ -24,6 +75,7 @@ interface PostCardProps {
   onRepost: (post: Post, repostCaption: string) => Promise<void>;
   onDeletePost: (postId: string) => Promise<void>;
   onBlockUser: (player: Player) => Promise<void>;
+  onTogglePin?: (post: Post) => Promise<void>;
 }
 
 export const PostCard: React.FC<PostCardProps> = ({
@@ -35,16 +87,31 @@ export const PostCard: React.FC<PostCardProps> = ({
   onRepost,
   onDeletePost,
   onBlockUser,
+  onTogglePin,
 }) => {
   const [menuOpen, setMenuOpen] = useState(false);
   const [repostOpen, setRepostOpen] = useState(false);
   const [repostCaption, setRepostCaption] = useState('');
   const [submittingRepost, setSubmittingRepost] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [pinning, setPinning] = useState(false);
+
+  const [viewsCount, setViewsCount] = useState<number>(() => Number(post.views_count || 0));
+  const [viewersOpen, setViewersOpen] = useState(false);
+  const [viewersList, setViewersList] = useState<PostView[]>([]);
+  const [viewersLoading, setViewersLoading] = useState(false);
+  const [viewersNotice, setViewersNotice] = useState<string | null>(null);
+  const articleRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    setViewsCount((prev) => Math.max(prev, Number(post.views_count || 0)));
+  }, [post.id, post.views_count]);
 
   const author = post.player;
   const isMine = post.player_id === currentUser.id;
+  const canInspectViewers = isMine || Boolean(currentUser.is_owner);
   const canDelete = isMine || Boolean(currentUser.is_owner);
+  const canPin = (isMine || Boolean(currentUser.is_owner)) && !currentUser.is_guest;
   const isRepost = Boolean(post.original_post_id);
   const orig = post.original_post;
   const isPureRepost = Boolean(isRepost && !post.repost_caption && orig);
@@ -55,6 +122,55 @@ export const PostCard: React.FC<PostCardProps> = ({
       (orig.player_id === post.player_id ||
         (orig.player?.username && author?.username && orig.player.username === author.username))
   );
+
+  useEffect(() => {
+    if (currentUser.is_guest || !currentUser.id || post.viewed_by_me) return;
+    const el = articleRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') {
+      queuePostView(post.id, currentUser.id, (nextCount) => {
+        setViewsCount((prev) => Math.max(prev, nextCount));
+      });
+      return;
+    }
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) {
+            queuePostView(post.id, currentUser.id, (nextCount) => {
+              setViewsCount((prev) => Math.max(prev, nextCount));
+            });
+            observer.disconnect();
+            break;
+          }
+        }
+      },
+      { threshold: 0.35 }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [post.id, post.viewed_by_me, currentUser.id, currentUser.is_guest]);
+
+  const handleOpenViewers = async () => {
+    setViewersOpen(true);
+    if (!canInspectViewers) {
+      setViewersNotice('Daftar nama penonton hanya bisa dilihat oleh pemilik postingan.');
+      return;
+    }
+    setViewersNotice(null);
+    setViewersLoading(true);
+    try {
+      const res = await api.getPostViews(post.id);
+      setViewersList(res.viewers || []);
+      if (typeof res.views_count === 'number') {
+        setViewsCount((prev) => Math.max(prev, res.views_count));
+      }
+    } catch (err: any) {
+      setViewersNotice(err?.message || 'Gagal memuat daftar penonton');
+    } finally {
+      setViewersLoading(false);
+    }
+  };
 
   const handleRepostSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -71,9 +187,21 @@ export const PostCard: React.FC<PostCardProps> = ({
 
   return (
     <article
+      ref={articleRef}
       className="w-full border-b"
       style={{ background: 'var(--nz-card)', borderColor: 'var(--nz-border)' }}
     >
+      {/* Pinned Indicator */}
+      {post.is_pinned && (
+        <div
+          className="px-4 pt-2.5 pb-0.5 flex items-center gap-1.5 text-[11px] font-semibold"
+          style={{ color: 'var(--nz-accent-text)' }}
+        >
+          <Pin className="w-3.5 h-3.5 shrink-0" strokeWidth={2} />
+          <span>{post.pinned_scope === 'feed' ? 'Disematkan di Beranda' : 'Disematkan'}</span>
+        </div>
+      )}
+
       {/* Repost Indicator */}
       {isRepost && (
         <div
@@ -199,6 +327,36 @@ export const PostCard: React.FC<PostCardProps> = ({
                   >
                     <User className="w-4 h-4" style={{ color: 'var(--nz-text-muted)' }} strokeWidth={1.5} />
                     <span>Lihat Profil</span>
+                  </button>
+                )}
+
+                {canPin && (
+                  <button
+                    type="button"
+                    disabled={pinning}
+                    onClick={async () => {
+                      if (pinning) return;
+                      setPinning(true);
+                      setMenuOpen(false);
+                      try {
+                        if (onTogglePin) {
+                          await onTogglePin(post);
+                        } else {
+                          await api.pinPost(post.id);
+                        }
+                      } finally {
+                        setPinning(false);
+                      }
+                    }}
+                    className="w-full px-3.5 py-2.5 text-left text-[13px] flex items-center gap-2.5 hover:opacity-80 disabled:opacity-50"
+                    style={{ color: post.is_pinned ? 'var(--nz-accent-text)' : 'var(--nz-text)' }}
+                  >
+                    <Pin
+                      className="w-4 h-4 shrink-0"
+                      style={{ color: post.is_pinned ? 'var(--nz-accent-text)' : 'var(--nz-text-muted)' }}
+                      strokeWidth={1.6}
+                    />
+                    <span>{post.is_pinned ? 'Lepas Sematan' : 'Sematkan Postingan'}</span>
                   </button>
                 )}
 
@@ -385,25 +543,41 @@ export const PostCard: React.FC<PostCardProps> = ({
           </button>
         </div>
 
-        {canDelete && (
+        <div className="flex items-center gap-0.5 shrink-0">
           <button
             type="button"
-            onClick={async () => {
-              if (!confirmDelete) {
-                setConfirmDelete(true);
-                return;
-              }
-              setConfirmDelete(false);
-              await onDeletePost(post.id);
-            }}
-            onBlur={() => setConfirmDelete(false)}
-            className="min-h-[44px] px-2.5 flex items-center gap-1 text-[12px] font-medium text-[#FF453A] active:scale-[0.96] transition-all"
-            aria-label="Hapus postingan"
+            onClick={handleOpenViewers}
+            className="min-h-[44px] px-2.5 flex items-center gap-1 active:scale-[0.96] transition-all duration-150 hover:opacity-85"
+            style={{ color: 'var(--nz-text-muted)' }}
+            aria-label={`Dilihat ${formatNumber(viewsCount)} kali`}
+            title={canInspectViewers ? 'Lihat siapa saja yang melihat postingan' : 'Jumlah tayangan'}
           >
-            <Trash2 className="w-[16px] h-[16px]" strokeWidth={1.6} />
-            <span>{confirmDelete ? 'Yakin?' : 'Hapus'}</span>
+            <Eye className="w-[17px] h-[17px]" strokeWidth={1.6} />
+            <span className="text-[12px] font-medium tabular-nums">
+              {formatNumber(viewsCount)}
+            </span>
           </button>
-        )}
+
+          {canDelete && (
+            <button
+              type="button"
+              onClick={async () => {
+                if (!confirmDelete) {
+                  setConfirmDelete(true);
+                  return;
+                }
+                setConfirmDelete(false);
+                await onDeletePost(post.id);
+              }}
+              onBlur={() => setConfirmDelete(false)}
+              className="min-h-[44px] px-2.5 flex items-center gap-1 text-[12px] font-medium text-[#FF453A] active:scale-[0.96] transition-all"
+              aria-label="Hapus postingan"
+            >
+              <Trash2 className="w-[16px] h-[16px]" strokeWidth={1.6} />
+              <span>{confirmDelete ? 'Yakin?' : 'Hapus'}</span>
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Inline Repost Drawer */}
@@ -444,6 +618,102 @@ export const PostCard: React.FC<PostCardProps> = ({
             </button>
           </div>
         </form>
+      )}
+
+      {/* Post Viewers Bottom Sheet (Channel-style Eye Viewers) */}
+      {viewersOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/75 flex items-end sm:items-center justify-center p-0 sm:p-4"
+          onClick={() => setViewersOpen(false)}
+        >
+          <div
+            className="w-full max-w-[420px] max-h-[70dvh] border rounded-t-2xl sm:rounded-2xl flex flex-col overflow-hidden shadow-2xl"
+            style={{
+              background: 'var(--nz-modal-bg)',
+              borderColor: 'var(--nz-border)',
+              color: 'var(--nz-text)',
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div
+              className="px-4 h-12 border-b flex items-center justify-between shrink-0"
+              style={{ borderColor: 'var(--nz-border)' }}
+            >
+              <div className="flex items-center gap-2">
+                <Eye className="w-4 h-4" style={{ color: 'var(--nz-accent-text)' }} strokeWidth={1.8} />
+                <span className="font-display text-[14px] font-bold tabular-nums">
+                  Dilihat oleh {formatNumber(viewsCount)}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setViewersOpen(false)}
+                className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-full hover:opacity-80"
+                style={{ color: 'var(--nz-text-muted)' }}
+                aria-label="Tutup daftar penonton"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-3 overflow-y-auto flex-1 flex flex-col gap-1.5">
+              {viewersNotice ? (
+                <div
+                  className="py-8 px-4 text-center text-[13px]"
+                  style={{ color: 'var(--nz-text-muted)' }}
+                >
+                  {viewersNotice}
+                </div>
+              ) : viewersLoading ? (
+                <div className="py-8 text-center text-[13px]" style={{ color: 'var(--nz-text-muted)' }}>
+                  Memuat penonton...
+                </div>
+              ) : viewersList.length === 0 ? (
+                <div className="py-8 text-center text-[13px]" style={{ color: 'var(--nz-text-muted)' }}>
+                  Belum ada yang melihat postingan ini
+                </div>
+              ) : (
+                viewersList.map((v) => (
+                  <button
+                    key={v.id}
+                    type="button"
+                    onClick={() => {
+                      if (!v.player?.username) return;
+                      setViewersOpen(false);
+                      onOpenProfile(v.player.username);
+                    }}
+                    className="w-full p-2 rounded-xl flex items-center justify-between gap-2.5 text-left hover:opacity-90"
+                    style={{ background: 'var(--nz-card)' }}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <Avatar player={v.player} size={36} />
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span className="font-display text-[13px] font-bold truncate">
+                            {v.player?.full_name || v.player?.name || 'Pengguna'}
+                          </span>
+                          {v.player?.is_owner && <OwnerBadge compact />}
+                        </div>
+                        <span
+                          className="text-[11.5px] block truncate"
+                          style={{ color: 'var(--nz-text-muted)' }}
+                        >
+                          @{v.player?.username || 'user'}
+                        </span>
+                      </div>
+                    </div>
+                    <span
+                      className="text-[10.5px] shrink-0 uppercase tracking-wide"
+                      style={{ color: 'var(--nz-text-muted)' }}
+                    >
+                      {formatRelativeTime(v.created_at)}
+                    </span>
+                  </button>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
       )}
     </article>
   );

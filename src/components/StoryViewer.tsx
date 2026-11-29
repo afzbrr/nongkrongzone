@@ -24,6 +24,7 @@ interface StoryViewerProps {
   currentUser: Player;
   onClose: () => void;
   onStoryDeleted: () => void;
+  onStoryViewed?: (storyId: string) => void;
   onOpenProfile: (username: string) => void;
   onOpenDmChat: (peer: Player) => void;
 }
@@ -38,17 +39,26 @@ function isLightBackground(bg?: string | null): boolean {
   return Boolean(matchedTheme?.isLight);
 }
 
+function getFirstUnseenStoryIndex(group: StoryGroup | undefined): number {
+  if (!group || !group.stories || group.stories.length === 0) return 0;
+  const idx = group.stories.findIndex((s) => !s.viewed_by_me);
+  return idx >= 0 ? idx : 0;
+}
+
 export const StoryViewer: React.FC<StoryViewerProps> = ({
   storyGroups,
   initialGroupIndex,
   currentUser,
   onClose,
   onStoryDeleted,
+  onStoryViewed,
   onOpenProfile,
   onOpenDmChat,
 }) => {
   const [groupIdx, setGroupIdx] = useState(initialGroupIndex);
-  const [storyIdx, setStoryIdx] = useState(0);
+  const [storyIdx, setStoryIdx] = useState(() =>
+    getFirstUnseenStoryIndex(storyGroups[initialGroupIndex])
+  );
   const [replyText, setReplyText] = useState('');
   const [sendingReply, setSendingReply] = useState(false);
   const [replySentPeer, setReplySentPeer] = useState<Player | null>(null);
@@ -66,6 +76,7 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
     setReacts(currentStory.reacts || []);
     setReplySentPeer(null);
     setViewersOpen(false);
+    onStoryViewed?.(currentStory.id);
     api.viewStory(currentStory.id).catch(() => {});
     api
       .getStoryViews(currentStory.id)
@@ -99,8 +110,9 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
     if (storyIdx < currentGroup.stories.length - 1) {
       setStoryIdx(storyIdx + 1);
     } else if (groupIdx < storyGroups.length - 1) {
+      const nextGroup = storyGroups[groupIdx + 1];
       setGroupIdx(groupIdx + 1);
-      setStoryIdx(0);
+      setStoryIdx(getFirstUnseenStoryIndex(nextGroup));
     } else {
       onClose();
     }

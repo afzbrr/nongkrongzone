@@ -38,6 +38,7 @@ const schemaCaps = {
   checked: false,
   hasTelegramAvatarCol: false,
   hasProfilesTable: false,
+  hasPostViewsTable: false,
   // posts columns
   postsPlayerId: true,
   postsTelegramId: false,
@@ -49,6 +50,7 @@ const schemaCaps = {
   postsLikes: false,
   postsLikesCount: true,
   postsCommentsCount: true,
+  postsViewsCount: false,
   postsIsDeleted: true,
   postsTaggedUsernames: true,
   postsOriginalPostId: true,
@@ -140,16 +142,18 @@ async function detectSchemaCaps(sb: SupabaseClient) {
           new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 1200)),
         ]);
 
-      const [playersRow, profilesRow, postsRow, likesRow, commentsRow, storiesRow] = await Promise.all([
+      const [playersRow, profilesRow, postsRow, likesRow, commentsRow, storiesRow, postViewsRow] = await Promise.all([
         fetchRowKeys('players'),
         fetchRowKeys('profiles'),
         fetchRowKeys('posts'),
         fetchRowKeys('post_likes'),
         fetchRowKeys('post_comments'),
         fetchRowKeys('stories'),
+        fetchRowKeys('post_views'),
       ]);
 
       schemaCaps.hasProfilesTable = profilesRow.ok;
+      schemaCaps.hasPostViewsTable = postViewsRow.ok;
       if (playersRow.keys) {
         schemaCaps.hasTelegramAvatarCol = playersRow.keys.has('telegram_avatar_url');
       } else {
@@ -168,15 +172,17 @@ async function detectSchemaCaps(sb: SupabaseClient) {
         schemaCaps.postsLikes = k.has('likes');
         schemaCaps.postsLikesCount = k.has('likes_count');
         schemaCaps.postsCommentsCount = k.has('comments_count');
+        schemaCaps.postsViewsCount = k.has('views_count');
         schemaCaps.postsIsDeleted = k.has('is_deleted');
         schemaCaps.postsTaggedUsernames = k.has('tagged_usernames');
         schemaCaps.postsOriginalPostId = k.has('original_post_id');
       } else {
-        const [pPid, pMUrls, pLikesC, pCommsC, pIsDel, pTag, pOrig] = await Promise.all([
+        const [pPid, pMUrls, pLikesC, pCommsC, pViewsC, pIsDel, pTag, pOrig] = await Promise.all([
           colProbe('posts', 'player_id'),
           colProbe('posts', 'media_urls'),
           colProbe('posts', 'likes_count'),
           colProbe('posts', 'comments_count'),
+          colProbe('posts', 'views_count'),
           colProbe('posts', 'is_deleted'),
           colProbe('posts', 'tagged_usernames'),
           colProbe('posts', 'original_post_id'),
@@ -185,6 +191,7 @@ async function detectSchemaCaps(sb: SupabaseClient) {
         schemaCaps.postsMediaUrls = pMUrls;
         schemaCaps.postsLikesCount = pLikesC;
         schemaCaps.postsCommentsCount = pCommsC;
+        schemaCaps.postsViewsCount = pViewsC;
         schemaCaps.postsIsDeleted = pIsDel;
         schemaCaps.postsTaggedUsernames = pTag;
         schemaCaps.postsOriginalPostId = pOrig;
@@ -829,8 +836,10 @@ function sanitizeUrl(val: unknown): string | null {
     return trimmed;
   }
   if (
-    trimmed.length <= 600_000 &&
-    /^data:image\/(png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(trimmed)
+    trimmed.length <= 1_400_000 &&
+    /^data:(image\/(png|jpe?g|webp|gif)|audio\/(webm|ogg|mp4|mpeg|mp3|wav|aac|x-m4a|flac)(;[^;,]+)?);base64,[A-Za-z0-9+/=]+$/i.test(
+      trimmed
+    )
   ) {
     return trimmed;
   }
@@ -1373,14 +1382,20 @@ export async function createApp(): Promise<express.Express> {
         'audio/mpeg': 'mp3',
         'audio/mp3': 'mp3',
         'audio/mp4': 'm4a',
+        'audio/x-m4a': 'm4a',
+        'audio/aac': 'aac',
         'audio/wav': 'wav',
         'audio/ogg': 'ogg',
+        'audio/opus': 'ogg',
+        'audio/webm': 'webm',
+        'audio/flac': 'flac',
       };
-      const ext = allowedMimes[mimeType.toLowerCase()];
+      const baseMime = mimeType.split(';')[0].trim().toLowerCase();
+      const ext = allowedMimes[baseMime];
       if (!ext) {
         return res.status(400).json({ error: 'Tipe file tidak didukung' });
       }
-      const cleaned = dataBase64.replace(/^data:[^;]+;base64,/, '');
+      const cleaned = dataBase64.replace(/^data:[^;]+(?:;[^;,]+)*;base64,/i, '');
       const buffer = Buffer.from(cleaned, 'base64');
       if (buffer.byteLength === 0 || buffer.byteLength > 50 * 1024 * 1024) {
         return res.status(400).json({ error: 'Ukuran file maksimal 50MB' });
@@ -1394,13 +1409,13 @@ export async function createApp(): Promise<express.Express> {
       if (sb) {
         for (const bucket of ['media', 'uploads', 'public']) {
           const { error: upErr } = await sb.storage.from(bucket).upload(fileName, buffer, {
-            contentType: mimeType,
+            contentType: baseMime,
             upsert: false,
           });
           if (!upErr) {
             const { data: pub } = sb.storage.from(bucket).getPublicUrl(fileName);
             if (pub?.publicUrl) {
-              return res.json({ url: pub.publicUrl, mediaType: mimeType.split('/')[0], bucket });
+              return res.json({ url: pub.publicUrl, mediaType: baseMime.split('/')[0], bucket });
             }
           } else if (bucket === 'media') {
             storageErrorMsg = upErr.message;
@@ -1425,7 +1440,7 @@ export async function createApp(): Promise<express.Express> {
       fs.writeFileSync(targetPath, buffer);
       return res.json({
         url: `/uploads/${fileName}`,
-        mediaType: mimeType.split('/')[0],
+        mediaType: baseMime.split('/')[0],
         storageFallback: true,
         ...(storageErrorMsg ? { storageHint: storageErrorMsg } : {}),
       });
@@ -3265,7 +3280,88 @@ export async function createApp(): Promise<express.Express> {
     }
   });
 
-  // Helper to hydrate posts with players, original_post, liked_by_me, and normalized media_urls / likes_count / comments_count
+  type PostViewRecordMap = Record<string, string>;
+
+  async function getPostViewsMergedByPost(
+    sb: SupabaseClient,
+    postIds: string[],
+    caps: typeof schemaCaps,
+    postCreatedAtMap?: Map<string, string>
+  ): Promise<Map<string, PostViewRecordMap>> {
+    const result = new Map<string, PostViewRecordMap>();
+    for (const id of postIds) {
+      result.set(id, {});
+    }
+    if (postIds.length === 0) return result;
+
+    // Fetch stored views PLUS historical likes/comments/reposts/notifications so previous viewers are always counted cumulatively
+    const postViewsTablePromise = caps.hasPostViewsTable
+      ? sb.from('post_views').select('post_id, player_id, created_at').in('post_id', postIds)
+      : Promise.resolve({ data: [] as any[] });
+
+    const notifViewsPromise = sb
+      .from('notifications')
+      .select('post_id, from_player_id, type, created_at')
+      .in('post_id', postIds);
+
+    const likesPromise = caps.likesPlayerId
+      ? sb.from('post_likes').select('post_id, player_id').in('post_id', postIds)
+      : Promise.resolve({ data: [] as any[] });
+
+    const commentsPromise = caps.commentsPlayerId
+      ? sb
+          .from('post_comments')
+          .select('post_id, player_id, created_at')
+          .in('post_id', postIds)
+      : Promise.resolve({ data: [] as any[] });
+
+    const repostsPromise =
+      caps.postsOriginalPostId && caps.postsPlayerId
+        ? sb
+            .from('posts')
+            .select('original_post_id, player_id, created_at')
+            .in('original_post_id', postIds)
+        : Promise.resolve({ data: [] as any[] });
+
+    const [postViewsRes, notifRes, likesRes, commentsRes, repostsRes] = await Promise.all([
+      postViewsTablePromise,
+      notifViewsPromise,
+      likesPromise,
+      commentsPromise,
+      repostsPromise,
+    ]);
+
+    const addViewer = (postId: string | null | undefined, playerId: string | null | undefined, ts?: string | null) => {
+      if (!postId || !playerId) return;
+      const m = result.get(postId);
+      if (!m) return;
+      if (!m[playerId]) {
+        m[playerId] = ts || postCreatedAtMap?.get(postId) || new Date().toISOString();
+      }
+    };
+
+    for (const r of postViewsRes?.data || []) {
+      addViewer(r.post_id, r.player_id, r.created_at);
+    }
+    for (const r of notifRes?.data || []) {
+      if (r.type === 'post_pin' || r.type === 'chat_pin') continue;
+      addViewer(r.post_id, r.from_player_id, r.created_at);
+    }
+    for (const r of commentsRes?.data || []) {
+      addViewer(r.post_id, r.player_id, r.created_at);
+    }
+    for (const r of repostsRes?.data || []) {
+      addViewer(r.original_post_id, r.player_id, r.created_at);
+    }
+    // Merge historical likes after timestamped records so likers without view rows keep post created_at
+    for (const r of likesRes?.data || []) {
+      addViewer(r.post_id, r.player_id, r.created_at || postCreatedAtMap?.get(r.post_id) || '2026-11-28T00:00:00.000Z');
+    }
+
+    return result;
+  }
+
+  // Helper to hydrate posts with players, original_post, liked_by_me, views_count, viewed_by_me, and normalized media_urls / likes_count / comments_count
   async function hydratePosts(sb: SupabaseClient, rawPosts: any[], viewer: any, blockedSet: Set<string>) {
     const caps = await detectSchemaCaps(sb);
     const visible = rawPosts.filter((p) => {
@@ -3300,6 +3396,9 @@ export async function createApp(): Promise<express.Express> {
     }
 
     const postIds = visible.map((p) => p.id);
+    const postCreatedAtMap = new Map<string, string>(
+      visible.map((p) => [p.id, p.created_at || new Date().toISOString()])
+    );
     const likesPromise = !viewer
       ? Promise.resolve({ data: [] as any[] })
       : caps.likesPlayerId
@@ -3312,11 +3411,36 @@ export async function createApp(): Promise<express.Express> {
       ? sb.from('post_comments').select('post_id').in('post_id', postIds)
       : Promise.resolve({ data: null as any[] | null });
 
-    const [playersMap, { data: myLikes }, commentsRowsRes] = await Promise.all([
+    const allHydratedPostIds = Array.from(new Set([...postIds, ...Array.from(origMap.keys())]));
+    const pinsPromise =
+      allHydratedPostIds.length > 0
+        ? sb
+            .from('notifications')
+            .select('post_id, title, created_at')
+            .eq('type', 'post_pin')
+            .in('post_id', allHydratedPostIds)
+        : Promise.resolve({ data: [] as any[] });
+
+    const [playersMap, { data: myLikes }, commentsRowsRes, mergedViewsByPost, pinsRes] = await Promise.all([
       getPlayersMap(sb, playerIds, tgIds),
       likesPromise,
       commentsCountPromise,
+      getPostViewsMergedByPost(sb, postIds, caps, postCreatedAtMap),
+      pinsPromise,
     ]);
+
+    const pinMap = new Map<string, { pinned_at: string; pinned_scope: 'feed' | 'profile' }>();
+    for (const pr of pinsRes?.data || []) {
+      if (!pr.post_id) continue;
+      const scope = pr.title === 'feed' ? 'feed' : 'profile';
+      const existing = pinMap.get(pr.post_id);
+      if (!existing || (scope === 'feed' && existing.pinned_scope !== 'feed')) {
+        pinMap.set(pr.post_id, {
+          pinned_at: pr.created_at || new Date().toISOString(),
+          pinned_scope: scope,
+        });
+      }
+    }
 
     const likedSet = new Set((myLikes || []).map((l: any) => l.post_id));
     const commentCountsMap = new Map<string, number>();
@@ -3334,6 +3458,10 @@ export async function createApp(): Promise<express.Express> {
             ? [p.media_url]
             : [];
       const author = resolveAuthorFromRow(p, playersMap);
+      const viewMap = mergedViewsByPost.get(p.id);
+      const trackedViews = viewMap ? Object.keys(viewMap).length : 0;
+      const colViews = Number(p.views_count ?? 0);
+      const pinInfo = pinMap.get(p.id) || null;
       return {
         ...p,
         player_id: p.player_id || author?.id || '',
@@ -3341,6 +3469,11 @@ export async function createApp(): Promise<express.Express> {
         tagged_usernames: Array.isArray(p.tagged_usernames) ? p.tagged_usernames : [],
         likes_count: Number(p.likes_count ?? p.likes ?? 0),
         comments_count: Number(p.comments_count ?? commentCountsMap.get(p.id) ?? 0),
+        views_count: Math.max(trackedViews, colViews),
+        viewed_by_me: Boolean(viewer?.id && viewMap && viewMap[viewer.id]),
+        is_pinned: Boolean(pinInfo),
+        pinned_at: pinInfo?.pinned_at || null,
+        pinned_scope: pinInfo?.pinned_scope || null,
         player: author,
       };
     };
@@ -3414,6 +3547,27 @@ export async function createApp(): Promise<express.Express> {
       const { data: rawPosts, error } = await query;
       if (error) throw error;
       const posts = await hydratePosts(sb, rawPosts || [], me, blocks.anyBlocked);
+      if (playerIdFilter) {
+        posts.sort((a: any, b: any) => {
+          const ap = a.is_pinned ? 1 : 0;
+          const bp = b.is_pinned ? 1 : 0;
+          if (ap !== bp) return bp - ap;
+          if (ap && bp) {
+            return new Date(b.pinned_at || 0).getTime() - new Date(a.pinned_at || 0).getTime();
+          }
+          return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
+        });
+      } else if (!q) {
+        posts.sort((a: any, b: any) => {
+          const ap = a.is_pinned && a.pinned_scope === 'feed' ? 1 : 0;
+          const bp = b.is_pinned && b.pinned_scope === 'feed' ? 1 : 0;
+          if (ap !== bp) return bp - ap;
+          if (ap && bp) {
+            return new Date(b.pinned_at || 0).getTime() - new Date(a.pinned_at || 0).getTime();
+          }
+          return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
+        });
+      }
       return res.json({ posts });
     } catch (err: any) {
       return res.status(500).json({ error: err?.message || 'Gagal memuat postingan' });
@@ -3602,6 +3756,90 @@ export async function createApp(): Promise<express.Express> {
     }
   });
 
+  // Pin / Unpin Post (post author pins to their profile; Owner pins to Home feed + profile)
+  app.post('/api/posts/:id/pin', async (req: Request, res: Response) => {
+    const sb = getSupabase();
+    if (!sb) return res.status(503).json({ error: 'SUPABASE_NOT_CONFIGURED' });
+    try {
+      const caps = await detectSchemaCaps(sb);
+      const me = await ensureOwnerAndResolvePlayer(sb, req);
+      const postId = req.params.id;
+      if (!isUuid(postId)) return res.status(400).json({ error: 'ID tidak valid' });
+
+      let postQ = sb.from('posts').select('id, player_id, is_deleted').eq('id', postId);
+      if (caps.postsIsDeleted) postQ = postQ.eq('is_deleted', false);
+      const { data: post } = await postQ.maybeSingle();
+      if (!post) return res.status(404).json({ error: 'Postingan tidak ditemukan' });
+
+      if (post.player_id !== me.id && !isUnlimitedOwner(me)) {
+        return res.status(403).json({
+          error: 'Kamu hanya bisa menyematkan postinganmu sendiri',
+        });
+      }
+
+      const desiredScope: 'feed' | 'profile' = isUnlimitedOwner(me) ? 'feed' : 'profile';
+      const { data: existingPins } = await sb
+        .from('notifications')
+        .select('id, title, created_at')
+        .eq('type', 'post_pin')
+        .eq('post_id', postId);
+
+      const existing = existingPins && existingPins.length > 0 ? existingPins[0] : null;
+      let isPinned = false;
+      let pinnedAt: string | null = null;
+      let pinnedScope: 'feed' | 'profile' | null = null;
+
+      if (existing) {
+        if (isUnlimitedOwner(me) && existing.title !== 'feed') {
+          await sb.from('notifications').update({ title: 'feed' }).eq('id', existing.id);
+          isPinned = true;
+          pinnedAt = existing.created_at || new Date().toISOString();
+          pinnedScope = 'feed';
+        } else {
+          await sb.from('notifications').delete().eq('type', 'post_pin').eq('post_id', postId);
+          isPinned = false;
+          pinnedAt = null;
+          pinnedScope = null;
+        }
+      } else {
+        const { data: insertedPin, error: pinErr } = await sb
+          .from('notifications')
+          .insert({
+            user_id: null,
+            to_player_id: null,
+            from_player_id: me.id,
+            type: 'post_pin',
+            title: desiredScope,
+            message: 'post_pin',
+            post_id: postId,
+            is_read: true,
+          })
+          .select('created_at')
+          .single();
+        if (pinErr) throw pinErr;
+        isPinned = true;
+        pinnedAt = insertedPin?.created_at || new Date().toISOString();
+        pinnedScope = desiredScope;
+      }
+
+      broadcastToAll('post:updated', {
+        id: postId,
+        is_pinned: isPinned,
+        pinned_at: pinnedAt,
+        pinned_scope: pinnedScope,
+      });
+      return res.json({
+        ok: true,
+        is_pinned: isPinned,
+        pinned_at: pinnedAt,
+        pinned_scope: pinnedScope,
+      });
+    } catch (err: any) {
+      if (err?.status === 401) return res.status(401).json({ error: err.message });
+      return res.status(500).json({ error: err?.message || 'Gagal menyematkan postingan' });
+    }
+  });
+
   // Like / Unlike Post
   app.post('/api/posts/:id/like', async (req: Request, res: Response) => {
     const sb = getSupabase();
@@ -3678,6 +3916,184 @@ export async function createApp(): Promise<express.Express> {
       return res.json({ liked, likes_count: likesCount });
     } catch (err: any) {
       return res.status(500).json({ error: err?.message || 'Gagal like postingan' });
+    }
+  });
+
+  async function recordPostViewsForViewer(
+    sb: SupabaseClient,
+    rawPostIds: string[],
+    viewerId: string
+  ): Promise<Record<string, number>> {
+    const caps = await detectSchemaCaps(sb);
+    const validIds = Array.from(new Set(rawPostIds.filter((id) => isUuid(id)))).slice(0, 50);
+    if (validIds.length === 0) return {};
+
+    let postQ = sb.from('posts').select('id, player_id, created_at').in('id', validIds);
+    if (caps.postsIsDeleted) postQ = postQ.eq('is_deleted', false);
+    const { data: existingPosts } = await postQ;
+    const activePosts = existingPosts || [];
+    const activeIds = activePosts.map((p: any) => p.id);
+    if (activeIds.length === 0) return {};
+
+    const postCreatedAtMap = new Map<string, string>(
+      activePosts.map((p: any) => [p.id, p.created_at || new Date().toISOString()])
+    );
+    const resultCounts: Record<string, number> = {};
+
+    if (caps.hasPostViewsTable) {
+      const { data: alreadyRows } = await sb
+        .from('post_views')
+        .select('post_id')
+        .eq('player_id', viewerId)
+        .in('post_id', activeIds);
+      const alreadySet = new Set((alreadyRows || []).map((r: any) => r.post_id));
+      const toInsert = activeIds
+        .filter((id) => !alreadySet.has(id))
+        .map((id) => ({ post_id: id, player_id: viewerId }));
+
+      if (toInsert.length > 0) {
+        await sb
+          .from('post_views')
+          .upsert(toInsert, { onConflict: 'post_id,player_id' });
+      }
+
+      const merged = await getPostViewsMergedByPost(sb, activeIds, caps, postCreatedAtMap);
+      for (const postId of activeIds) {
+        const nextCount = Object.keys(merged.get(postId) || {}).length;
+        resultCounts[postId] = nextCount;
+        if (toInsert.some((ins) => ins.post_id === postId)) {
+          if (caps.postsViewsCount) {
+            await sb.from('posts').update({ views_count: nextCount }).eq('id', postId);
+          }
+          broadcastToAll('post:updated', { id: postId, views_count: nextCount });
+        }
+      }
+      return resultCounts;
+    }
+
+    // Store persistent per-viewer rows in Supabase Postgres `notifications` (`type = 'post_view'`)
+    const { data: existingViewRows } = await sb
+      .from('notifications')
+      .select('post_id')
+      .eq('type', 'post_view')
+      .eq('from_player_id', viewerId)
+      .in('post_id', activeIds);
+    const alreadyViewedSet = new Set((existingViewRows || []).map((r: any) => r.post_id));
+    const missingIds = activeIds.filter((id) => !alreadyViewedSet.has(id));
+
+    if (missingIds.length > 0) {
+      const rowsToInsert = missingIds.map((postId) => ({
+        user_id: null,
+        to_player_id: null,
+        from_player_id: viewerId,
+        type: 'post_view',
+        title: 'post_view',
+        message: 'post_view',
+        post_id: postId,
+        is_read: true,
+      }));
+      const { error: batchErr } = await sb.from('notifications').insert(rowsToInsert);
+      if (batchErr) {
+        console.warn('[post-views insert]', batchErr.message);
+      }
+    }
+
+    // Recompute cumulative counts (all `post_view` rows + historical likes/comments/reposts)
+    const merged = await getPostViewsMergedByPost(sb, activeIds, caps, postCreatedAtMap);
+    for (const postId of activeIds) {
+      const nextCount = Object.keys(merged.get(postId) || {}).length;
+      resultCounts[postId] = nextCount;
+      if (missingIds.includes(postId)) {
+        if (caps.postsViewsCount) {
+          await sb.from('posts').update({ views_count: nextCount }).eq('id', postId);
+        }
+        broadcastToAll('post:updated', { id: postId, views_count: nextCount });
+      }
+    }
+    return resultCounts;
+  }
+
+  // Record batch post views (cumulative, keeps all previous viewers)
+  app.post('/api/posts/views/batch', async (req: Request, res: Response) => {
+    const sb = getSupabase();
+    if (!sb) return res.status(503).json({ error: 'SUPABASE_NOT_CONFIGURED' });
+    try {
+      const me = await ensureOwnerAndResolvePlayer(sb, req);
+      const rawIds = Array.isArray(req.body?.post_ids) ? req.body.post_ids.map(String) : [];
+      const views = await recordPostViewsForViewer(sb, rawIds, me.id);
+      return res.json({ views });
+    } catch (err: any) {
+      if (err?.status === 401) return res.status(401).json({ error: err.message });
+      return res.status(500).json({ error: err?.message || 'Gagal mencatat view postingan' });
+    }
+  });
+
+  // Record single post view
+  app.post('/api/posts/:id/view', async (req: Request, res: Response) => {
+    const sb = getSupabase();
+    if (!sb) return res.status(503).json({ error: 'SUPABASE_NOT_CONFIGURED' });
+    try {
+      const me = await ensureOwnerAndResolvePlayer(sb, req);
+      const postId = req.params.id;
+      if (!isUuid(postId)) return res.status(400).json({ error: 'ID tidak valid' });
+      const views = await recordPostViewsForViewer(sb, [postId], me.id);
+      return res.json({ ok: true, views_count: views[postId] ?? 0 });
+    } catch (err: any) {
+      if (err?.status === 401) return res.status(401).json({ error: err.message });
+      return res.status(500).json({ error: err?.message || 'Gagal mencatat view postingan' });
+    }
+  });
+
+  // Get list of all viewers for a post (post author or Owner only, cumulative with prior interactions)
+  app.get('/api/posts/:id/views', async (req: Request, res: Response) => {
+    const sb = getSupabase();
+    if (!sb) return res.status(503).json({ error: 'SUPABASE_NOT_CONFIGURED' });
+    try {
+      const caps = await detectSchemaCaps(sb);
+      const me = await ensureOwnerAndResolvePlayer(sb, req);
+      const postId = req.params.id;
+      if (!isUuid(postId)) return res.status(400).json({ error: 'ID tidak valid' });
+
+      let postQ = sb.from('posts').select('id, player_id, created_at, is_deleted').eq('id', postId);
+      if (caps.postsIsDeleted) postQ = postQ.eq('is_deleted', false);
+      const { data: post } = await postQ.maybeSingle();
+      if (!post) return res.status(404).json({ error: 'Postingan tidak ditemukan' });
+
+      if (post.player_id !== me.id && !isUnlimitedOwner(me)) {
+        return res.status(403).json({
+          error: 'Hanya pemilik postingan yang dapat melihat daftar penonton',
+        });
+      }
+
+      const postCreatedAtMap = new Map<string, string>([
+        [postId, post.created_at || new Date().toISOString()],
+      ]);
+      const mergedByPost = await getPostViewsMergedByPost(sb, [postId], caps, postCreatedAtMap);
+      const mergedMap = mergedByPost.get(postId) || {};
+      const rawViewers = Object.entries(mergedMap)
+        .map(([playerId, createdAt]) => ({
+          id: `${postId}:${playerId}`,
+          post_id: postId,
+          player_id: playerId,
+          created_at: createdAt,
+        }))
+        .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+
+      const pMap = await getPlayersMap(
+        sb,
+        rawViewers.map((v) => v.player_id)
+      );
+      const viewers = rawViewers
+        .map((v) => ({
+          ...v,
+          player: pMap.get(v.player_id) || null,
+        }))
+        .filter((v) => !isLegacyDuplicateOwnerRow(v.player));
+
+      return res.json({ viewers, views_count: viewers.length });
+    } catch (err: any) {
+      if (err?.status === 401) return res.status(401).json({ error: err.message });
+      return res.status(500).json({ error: err?.message || 'Gagal memuat penonton postingan' });
     }
   });
 
@@ -4212,9 +4628,21 @@ export async function createApp(): Promise<express.Express> {
       const storyId = req.params.id;
       if (!isUuid(storyId)) return res.status(400).json({ error: 'ID tidak valid' });
 
-      await sb
+      const { data: existingView } = await sb
         .from('story_views')
-        .upsert({ story_id: storyId, player_id: me.id }, { onConflict: 'story_id,player_id' });
+        .select('id')
+        .eq('story_id', storyId)
+        .eq('player_id', me.id)
+        .maybeSingle();
+
+      if (!existingView) {
+        const { error: insErr } = await sb
+          .from('story_views')
+          .insert({ story_id: storyId, player_id: me.id });
+        if (insErr && !String(insErr.code || '')?.includes('23505')) {
+          console.warn('[story_views insert]', insErr.message);
+        }
+      }
       return res.json({ ok: true });
     } catch (err: any) {
       return res.status(500).json({ error: err?.message || 'Gagal mencatat view story' });
@@ -4370,7 +4798,7 @@ export async function createApp(): Promise<express.Express> {
       const me = await ensureOwnerAndResolvePlayer(sb, req);
       const blocks = await getBlockedSet(sb, me.id);
 
-      const [{ data: dmRows }, { data: myGroupRows }] = await Promise.all([
+      const [{ data: dmRows }, { data: myGroupRows }, { data: pinRows }] = await Promise.all([
         sb
           .from('messages')
           .select('*')
@@ -4379,7 +4807,19 @@ export async function createApp(): Promise<express.Express> {
           .order('created_at', { ascending: false })
           .limit(300),
         sb.from('group_members').select('group_id').eq('player_id', me.id),
+        sb
+          .from('notifications')
+          .select('message, created_at')
+          .eq('type', 'chat_pin')
+          .eq('from_player_id', me.id),
       ]);
+
+      const chatPinMap = new Map<string, string>();
+      for (const pr of pinRows || []) {
+        if (typeof pr.message === 'string' && pr.message) {
+          chatPinMap.set(pr.message, pr.created_at || new Date().toISOString());
+        }
+      }
 
       // Group DMs by peer
       const dmByPeer = new Map<string, { lastMessage: any; unreadCount: number }>();
@@ -4427,6 +4867,7 @@ export async function createApp(): Promise<express.Express> {
       for (const [peerId, info] of dmByPeer.entries()) {
         const peer = playersMap.get(peerId);
         if (!peer) continue;
+        const pinnedAt = chatPinMap.get(`dm:${peerId}`) || null;
         conversations.push({
           type: 'dm',
           id: peerId,
@@ -4437,6 +4878,8 @@ export async function createApp(): Promise<express.Express> {
             delivered: isPlayerOnline(peerId) || info.lastMessage.is_read,
           },
           unread_count: info.unreadCount,
+          is_pinned: Boolean(pinnedAt),
+          pinned_at: pinnedAt,
         });
       }
 
@@ -4450,6 +4893,7 @@ export async function createApp(): Promise<express.Express> {
           const deletedFor = Array.isArray(m.deleted_for_user_ids) ? m.deleted_for_user_ids : [];
           return !deletedFor.includes(me.id);
         });
+        const pinnedAt = chatPinMap.get(`group:${g.id}`) || null;
         conversations.push({
           type: 'group',
           id: g.id,
@@ -4461,10 +4905,22 @@ export async function createApp(): Promise<express.Express> {
               }
             : null,
           unread_count: 0,
+          is_pinned: Boolean(pinnedAt),
+          pinned_at: pinnedAt,
         });
       }
 
       conversations.sort((a, b) => {
+        const ap = a.is_pinned ? 1 : 0;
+        const bp = b.is_pinned ? 1 : 0;
+        if (ap !== bp) return bp - ap;
+        if (ap && bp) {
+          const pa = new Date(a.pinned_at || 0).getTime();
+          const pb = new Date(b.pinned_at || 0).getTime();
+          const ma = new Date(a.last_message?.created_at || a.group?.created_at || 0).getTime();
+          const mb = new Date(b.last_message?.created_at || b.group?.created_at || 0).getTime();
+          return Math.max(mb, pb) - Math.max(ma, pa);
+        }
         const ta = a.last_message?.created_at || a.group?.created_at || '';
         const tb = b.last_message?.created_at || b.group?.created_at || '';
         return tb.localeCompare(ta);
@@ -4473,6 +4929,62 @@ export async function createApp(): Promise<express.Express> {
       return res.json({ conversations });
     } catch (err: any) {
       return res.status(500).json({ error: err?.message || 'Gagal memuat obrolan' });
+    }
+  });
+
+  // Pin / Unpin Conversation (DM or Group, per user)
+  app.post('/api/chat/pin', async (req: Request, res: Response) => {
+    const sb = getSupabase();
+    if (!sb) return res.status(503).json({ error: 'SUPABASE_NOT_CONFIGURED' });
+    try {
+      const me = await ensureOwnerAndResolvePlayer(sb, req);
+      const targetType = req.body?.target_type === 'group' ? 'group' : req.body?.target_type === 'dm' ? 'dm' : null;
+      const targetId = typeof req.body?.target_id === 'string' ? req.body.target_id.trim() : '';
+      if (!targetType || !isUuid(targetId)) {
+        return res.status(400).json({ error: 'Target obrolan tidak valid' });
+      }
+      const key = `${targetType}:${targetId}`;
+      const { data: existingPins } = await sb
+        .from('notifications')
+        .select('id')
+        .eq('type', 'chat_pin')
+        .eq('from_player_id', me.id)
+        .eq('message', key);
+
+      if (existingPins && existingPins.length > 0) {
+        await sb
+          .from('notifications')
+          .delete()
+          .eq('type', 'chat_pin')
+          .eq('from_player_id', me.id)
+          .eq('message', key);
+        return res.json({ ok: true, is_pinned: false, pinned_at: null });
+      }
+
+      const { data: inserted, error: insErr } = await sb
+        .from('notifications')
+        .insert({
+          user_id: null,
+          to_player_id: null,
+          from_player_id: me.id,
+          type: 'chat_pin',
+          title: targetType,
+          message: key,
+          post_id: null,
+          is_read: true,
+        })
+        .select('created_at')
+        .single();
+      if (insErr) throw insErr;
+
+      return res.json({
+        ok: true,
+        is_pinned: true,
+        pinned_at: inserted?.created_at || new Date().toISOString(),
+      });
+    } catch (err: any) {
+      if (err?.status === 401) return res.status(401).json({ error: err.message });
+      return res.status(500).json({ error: err?.message || 'Gagal menyematkan obrolan' });
     }
   });
 
@@ -4690,6 +5202,31 @@ export async function createApp(): Promise<express.Express> {
     }
   });
 
+  // Leave group (and clean up empty group)
+  app.delete('/api/chat/groups/:groupId/leave', async (req: Request, res: Response) => {
+    const sb = getSupabase();
+    if (!sb) return res.status(503).json({ error: 'SUPABASE_NOT_CONFIGURED' });
+    try {
+      const me = await ensureOwnerAndResolvePlayer(sb, req);
+      const groupId = req.params.groupId;
+      if (!isUuid(groupId)) return res.status(400).json({ error: 'ID grup tidak valid' });
+
+      await sb.from('group_members').delete().eq('group_id', groupId).eq('player_id', me.id);
+      const { data: remaining } = await sb
+        .from('group_members')
+        .select('id')
+        .eq('group_id', groupId)
+        .limit(1);
+      if (!remaining || remaining.length === 0) {
+        await sb.from('messages').delete().eq('group_id', groupId);
+        await sb.from('chat_groups').delete().eq('id', groupId);
+      }
+      return res.json({ ok: true });
+    } catch (err: any) {
+      return res.status(500).json({ error: err?.message || 'Gagal keluar grup' });
+    }
+  });
+
   // Send message (DM or Group)
   app.post('/api/chat/messages', async (req: Request, res: Response) => {
     const sb = getSupabase();
@@ -4705,9 +5242,11 @@ export async function createApp(): Promise<express.Express> {
         typeof req.body?.media_type === 'string'
           ? req.body.media_type
           : mediaUrl
-            ? /\.(mp4|webm|mov)(\?|$)/i.test(mediaUrl)
-              ? 'video'
-              : 'image'
+            ? /^data:audio\/|\.(mp3|m4a|wav|ogg|webm|aac|flac)(\?|$)/i.test(mediaUrl)
+              ? 'audio'
+              : /\.(mp4|mov|m4v)(\?|$)/i.test(mediaUrl)
+                ? 'video'
+                : 'image'
             : 'text';
 
       if (!receiverId && !groupId) {
@@ -4888,7 +5427,9 @@ export async function createApp(): Promise<express.Express> {
     }
   });
 
-  // Notifications (supports both user_id & to_player_id + title & message columns)
+  // Notifications (supports both user_id & to_player_id + title & message columns; excludes internal post_view/post_pin/chat_pin records)
+  const INTERNAL_NOTIF_TYPES = new Set(['post_view', 'post_pin', 'chat_pin']);
+
   app.get('/api/notifications', async (req: Request, res: Response) => {
     const sb = getSupabase();
     if (!sb) return res.status(503).json({ error: 'SUPABASE_NOT_CONFIGURED' });
@@ -4898,6 +5439,7 @@ export async function createApp(): Promise<express.Express> {
         .from('notifications')
         .select('*')
         .or(`user_id.eq.${me.id},to_player_id.eq.${me.id}`)
+        .or('type.is.null,type.not.in.(post_view,post_pin,chat_pin)')
         .order('created_at', { ascending: false })
         .limit(80);
       if (error && /column|schema cache|PGRST204/i.test(String(error.message || ''))) {
@@ -4905,6 +5447,7 @@ export async function createApp(): Promise<express.Express> {
           .from('notifications')
           .select('*')
           .eq('to_player_id', me.id)
+          .or('type.is.null,type.not.in.(post_view,post_pin,chat_pin)')
           .order('created_at', { ascending: false })
           .limit(80);
         rows = retry.data;
@@ -4912,9 +5455,10 @@ export async function createApp(): Promise<express.Express> {
       }
       if (error) throw error;
 
-      const fromIds = (rows || []).map((n: any) => n.from_player_id).filter(Boolean);
+      const visibleRows = (rows || []).filter((n: any) => !INTERNAL_NOTIF_TYPES.has(String(n.type || '')));
+      const fromIds = visibleRows.map((n: any) => n.from_player_id).filter(Boolean);
       const pMap = await getPlayersMap(sb, fromIds);
-      const notifications = (rows || []).map((n: any) => ({
+      const notifications = visibleRows.map((n: any) => ({
         ...n,
         from_player: n.from_player_id ? pMap.get(n.from_player_id) || null : null,
       }));
@@ -4934,12 +5478,14 @@ export async function createApp(): Promise<express.Express> {
         .from('notifications')
         .update({ is_read: true })
         .or(`user_id.eq.${me.id},to_player_id.eq.${me.id}`)
+        .or('type.is.null,type.not.in.(post_view,post_pin,chat_pin)')
         .eq('is_read', false);
       if (error && /column|schema cache|PGRST204/i.test(String(error.message || ''))) {
         await sb
           .from('notifications')
           .update({ is_read: true })
           .eq('to_player_id', me.id)
+          .or('type.is.null,type.not.in.(post_view,post_pin,chat_pin)')
           .eq('is_read', false);
       }
       return res.json({ ok: true });
@@ -4967,7 +5513,7 @@ export async function createApp(): Promise<express.Express> {
           .eq('id', notifId)
           .eq('to_player_id', me.id);
       }
-      return res.json({ ok: true });
+      return res.json({ ok: true, id: notifId, is_read: true });
     } catch (err: any) {
       return res.status(500).json({ error: err?.message || 'Gagal menandai notifikasi' });
     }

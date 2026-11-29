@@ -5,8 +5,11 @@ import {
   CheckCheck,
   ImagePlus,
   MessageSquarePlus,
+  Mic,
+  Pin,
   Reply,
   Send,
+  Square,
   Trash2,
   UserPlus,
   Users,
@@ -17,6 +20,7 @@ import { api, uploadMediaFile } from '../services/api';
 import { formatClockTime, formatRelativeTime, sanitizeMediaUrl } from '../utils/format';
 import { Avatar } from './Avatar';
 import { OwnerBadge } from './PlayerBadges';
+import { VoiceNotePlayer } from './VoiceNotePlayer';
 
 interface ChatViewProps {
   currentUser: Player;
@@ -29,6 +33,24 @@ interface ChatViewProps {
 
 const CHAT_REACTION_EMOJIS = ['❤️', '👍', '😂', '😮', '😢', '🙏'];
 
+function sortConversations(list: ConversationItem[]): ConversationItem[] {
+  return [...list].sort((a, b) => {
+    const ap = a.is_pinned ? 1 : 0;
+    const bp = b.is_pinned ? 1 : 0;
+    if (ap !== bp) return bp - ap;
+    if (ap && bp) {
+      const pa = new Date(a.pinned_at || 0).getTime();
+      const pb = new Date(b.pinned_at || 0).getTime();
+      const ma = new Date(a.last_message?.created_at || a.group?.created_at || 0).getTime();
+      const mb = new Date(b.last_message?.created_at || b.group?.created_at || 0).getTime();
+      return Math.max(mb, pb) - Math.max(ma, pa);
+    }
+    const ta = a.last_message?.created_at || a.group?.created_at || '';
+    const tb = b.last_message?.created_at || b.group?.created_at || '';
+    return tb.localeCompare(ta);
+  });
+}
+
 export const ChatView: React.FC<ChatViewProps> = ({
   currentUser,
   allPlayers,
@@ -40,6 +62,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const [conversations, setConversations] = useState<ConversationItem[]>([]);
   const [loadingList, setLoadingList] = useState(true);
   const [filterTab, setFilterTab] = useState<'all' | 'dm' | 'group'>('all');
+  const [togglingPinKey, setTogglingPinKey] = useState<string | null>(null);
 
   // Active thread
   const [activeDmPeer, setActiveDmPeer] = useState<Player | null>(initialDmPeer || null);
@@ -54,6 +77,15 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const [pendingMedia, setPendingMedia] = useState<{ url: string; type: 'image' | 'video' } | null>(
     null
   );
+  const [pendingAudio, setPendingAudio] = useState<{
+    blob: Blob;
+    url: string;
+    mimeType: string;
+    durationSec: number;
+  } | null>(null);
+  const [isRecording, setIsRecording] = useState(false);
+  const [recordSeconds, setRecordSeconds] = useState(0);
+  const [micError, setMicError] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [sending, setSending] = useState(false);
   const [selectedMsgId, setSelectedMsgId] = useState<string | null>(null);
@@ -67,6 +99,14 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const mediaStreamRef = useRef<MediaStream | null>(null);
+  const audioChunksRef = useRef<Blob[]>([]);
+  const recordTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const recordStartMsRef = useRef<number>(0);
+  const recordingCancelRef = useRef(false);
+  const recordingAutoSendRef = useRef(false);
+  const pendingAudioUrlRef = useRef<string | null>(null);
 
   const loadConversations = async () => {
     try {
@@ -173,6 +213,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
     setUploading(true);
     try {
       const res = await uploadMediaFile(file);
+      clearPendingAudio();
       setPendingMedia({
         url: res.url,
         type: res.mediaType === 'video' ? 'video' : 'image',
@@ -183,10 +224,262 @@ export const ChatView: React.FC<ChatViewProps> = ({
     }
   };
 
+  const cleanupRecordingHandles = () => {
+    if (recordTimerRef.current) {
+      clearInterval(recordTimerRef.current);
+      recordTimerRef.current = null;
+    }
+    if (mediaStreamRef.current) {
+      mediaStreamRef.current.getTracks().forEach((t) => t.stop());
+      mediaStreamRef.current = null;
+    }
+    mediaRecorderRef.current = null;
+  };
+
+  const clearPendingAudio = () => {
+    if (pendingAudioUrlRef.current) {
+      URL.revokeObjectURL(pendingAudioUrlRef.current);
+      pendingAudioUrlRef.current = null;
+    }
+    setPendingAudio(null);
+  };
+
+  useEffect(() => {
+    return () => {
+      recordingCancelRef.current = true;
+      try {
+        if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+          mediaRecorderRef.current.stop();
+        }
+      } catch {
+        // ignore stop errors on unmount
+      }
+      cleanupRecordingHandles();
+      if (pendingAudioUrlRef.current) {
+        URL.revokeObjectURL(pendingAudioUrlRef.current);
+        pendingAudioUrlRef.current = null;
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    recordingCancelRef.current = true;
+    try {
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+        mediaRecorderRef.current.stop();
+      }
+    } catch {
+      // ignore
+    }
+    cleanupRecordingHandles();
+    setIsRecording(false);
+    setRecordSeconds(0);
+    setMicError(null);
+    clearPendingAudio();
+  }, [activeDmPeer?.id, activeGroup?.id]);
+
+  const sendAudioBlob = async (blob: Blob, mimeType: string) => {
+    if (!activeDmPeer && !activeGroup) return;
+    setSending(true);
+    setMicError(null);
+    try {
+      const baseMime = (mimeType || 'audio/webm').split(';')[0].trim().toLowerCase();
+      const extMap: Record<string, string> = {
+        'audio/mp4': 'm4a',
+        'audio/x-m4a': 'm4a',
+        'audio/ogg': 'ogg',
+        'audio/opus': 'ogg',
+        'audio/mpeg': 'mp3',
+        'audio/mp3': 'mp3',
+        'audio/wav': 'wav',
+        'audio/aac': 'aac',
+        'audio/flac': 'flac',
+        'audio/webm': 'webm',
+      };
+      const ext = extMap[baseMime] || 'webm';
+      const audioFile = new File([blob], `voice-note-${Date.now()}.${ext}`, {
+        type: baseMime || 'audio/webm',
+      });
+
+      let audioUrl = '';
+      try {
+        const upRes = await uploadMediaFile(audioFile);
+        audioUrl = upRes.url;
+      } catch (uploadErr: any) {
+        if (blob.size <= 950_000) {
+          audioUrl = await new Promise<string>((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(String(reader.result || ''));
+            reader.onerror = () => reject(new Error('Gagal memproses pesan suara'));
+            reader.readAsDataURL(blob);
+          });
+        } else {
+          throw uploadErr;
+        }
+      }
+
+      const res = await api.sendMessage({
+        receiver_id: activeDmPeer?.id || null,
+        group_id: activeGroup?.id || null,
+        reply_to_id: replyTarget?.id || null,
+        text: text.trim() || null,
+        media_url: audioUrl,
+        media_type: 'audio',
+      });
+      setMessages((prev) => {
+        if (prev.some((m) => m.id === res.message.id)) return prev;
+        return [...prev, res.message];
+      });
+      setText('');
+      clearPendingAudio();
+      setReplyTarget(null);
+      loadConversations();
+    } catch (err: any) {
+      setMicError(err?.message || 'Gagal mengirim pesan suara');
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const startRecording = async () => {
+    if (isRecording || sending || uploading) return;
+    setMicError(null);
+    if (
+      typeof navigator === 'undefined' ||
+      !navigator.mediaDevices?.getUserMedia ||
+      typeof MediaRecorder === 'undefined'
+    ) {
+      setMicError('Perangkat atau browser ini belum mendukung perekam suara.');
+      return;
+    }
+    try {
+      clearPendingAudio();
+      setPendingMedia(null);
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      mediaStreamRef.current = stream;
+
+      const preferredMimes = [
+        'audio/webm;codecs=opus',
+        'audio/webm',
+        'audio/mp4',
+        'audio/ogg;codecs=opus',
+        'audio/ogg',
+      ];
+      const chosenMime =
+        typeof MediaRecorder.isTypeSupported === 'function'
+          ? preferredMimes.find((m) => MediaRecorder.isTypeSupported(m))
+          : undefined;
+
+      const recorder = chosenMime
+        ? new MediaRecorder(stream, { mimeType: chosenMime })
+        : new MediaRecorder(stream);
+
+      mediaRecorderRef.current = recorder;
+      audioChunksRef.current = [];
+      recordingCancelRef.current = false;
+      recordingAutoSendRef.current = false;
+      recordStartMsRef.current = Date.now();
+
+      recorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) {
+          audioChunksRef.current.push(ev.data);
+        }
+      };
+
+      recorder.onstop = async () => {
+        const mime = recorder.mimeType || chosenMime || 'audio/webm';
+        const durationSec = Math.max(1, Math.round((Date.now() - recordStartMsRef.current) / 1000));
+        const chunks = [...audioChunksRef.current];
+        audioChunksRef.current = [];
+        cleanupRecordingHandles();
+        setIsRecording(false);
+        setRecordSeconds(0);
+
+        if (recordingCancelRef.current || chunks.length === 0) return;
+
+        const blob = new Blob(chunks, { type: mime });
+        if (blob.size === 0) return;
+
+        if (recordingAutoSendRef.current) {
+          await sendAudioBlob(blob, mime);
+        } else {
+          const previewUrl = URL.createObjectURL(blob);
+          pendingAudioUrlRef.current = previewUrl;
+          setPendingAudio({
+            blob,
+            url: previewUrl,
+            mimeType: mime,
+            durationSec,
+          });
+        }
+      };
+
+      recorder.start(250);
+      setIsRecording(true);
+      setRecordSeconds(0);
+      recordTimerRef.current = setInterval(() => {
+        const elapsed = Math.floor((Date.now() - recordStartMsRef.current) / 1000);
+        setRecordSeconds(elapsed);
+        if (elapsed >= 120) {
+          stopRecording(false);
+        }
+      }, 250);
+    } catch (err: any) {
+      cleanupRecordingHandles();
+      setIsRecording(false);
+      if (err?.name === 'NotAllowedError' || err?.name === 'PermissionDeniedError') {
+        setMicError('Izin mikrofon ditolak. Aktifkan izin mikrofon untuk kirim pesan suara.');
+      } else {
+        setMicError('Mikrofon tidak tersedia di perangkat ini.');
+      }
+    }
+  };
+
+  const stopRecording = (autoSend: boolean) => {
+    recordingCancelRef.current = false;
+    recordingAutoSendRef.current = autoSend;
+    try {
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+        mediaRecorderRef.current.stop();
+      } else {
+        cleanupRecordingHandles();
+        setIsRecording(false);
+      }
+    } catch {
+      cleanupRecordingHandles();
+      setIsRecording(false);
+    }
+  };
+
+  const cancelRecording = () => {
+    recordingCancelRef.current = true;
+    recordingAutoSendRef.current = false;
+    try {
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+        mediaRecorderRef.current.stop();
+      } else {
+        cleanupRecordingHandles();
+        setIsRecording(false);
+        setRecordSeconds(0);
+      }
+    } catch {
+      cleanupRecordingHandles();
+      setIsRecording(false);
+      setRecordSeconds(0);
+    }
+  };
+
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
-    if ((!text.trim() && !pendingMedia) || sending || uploading) return;
+    if (sending || uploading) return;
     if (!activeDmPeer && !activeGroup) return;
+
+    if (pendingAudio) {
+      await sendAudioBlob(pendingAudio.blob, pendingAudio.mimeType);
+      return;
+    }
+
+    if (!text.trim() && !pendingMedia) return;
 
     setSending(true);
     try {
@@ -250,6 +543,28 @@ export const ChatView: React.FC<ChatViewProps> = ({
     setAddMemberOpen(false);
   };
 
+  const handleTogglePin = async (targetType: 'dm' | 'group', targetId: string) => {
+    const pinKey = `${targetType}:${targetId}`;
+    if (togglingPinKey === pinKey) return;
+    setTogglingPinKey(pinKey);
+    try {
+      const res = await api.pinConversation(targetType, targetId);
+      setConversations((prev) => {
+        const exists = prev.some((c) => c.type === targetType && c.id === targetId);
+        if (!exists) return prev;
+        return sortConversations(
+          prev.map((c) =>
+            c.type === targetType && c.id === targetId
+              ? { ...c, is_pinned: res.is_pinned, pinned_at: res.pinned_at }
+              : c
+          )
+        );
+      });
+    } finally {
+      setTogglingPinKey(null);
+    }
+  };
+
   const filteredConversations = useMemo(() => {
     if (filterTab === 'all') return conversations;
     return conversations.filter((c) => c.type === filterTab);
@@ -262,6 +577,13 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
   // THREAD VIEW
   if (activeDmPeer || activeGroup) {
+    const activeTargetType: 'dm' | 'group' = activeDmPeer ? 'dm' : 'group';
+    const activeTargetId = activeDmPeer ? activeDmPeer.id : activeGroup?.id || '';
+    const isActivePinned = conversations.some(
+      (c) => c.type === activeTargetType && c.id === activeTargetId && c.is_pinned
+    );
+    const activePinKey = `${activeTargetType}:${activeTargetId}`;
+
     return (
       <div className="fixed inset-0 z-40 flex justify-center" style={{ background: 'var(--nz-bg)' }}>
         <div
@@ -340,17 +662,38 @@ export const ChatView: React.FC<ChatViewProps> = ({
               ) : null}
             </div>
 
-            {activeGroup && (
-              <button
-                type="button"
-                onClick={() => setAddMemberOpen(true)}
-                className="min-w-[40px] min-h-[40px] flex items-center justify-center"
-                style={{ color: 'var(--nz-text-muted)' }}
-                aria-label="Tambah anggota grup"
-              >
-                <UserPlus className="w-[18px] h-[18px]" strokeWidth={1.5} />
-              </button>
-            )}
+            <div className="flex items-center gap-0.5 shrink-0">
+              {activeTargetId && (
+                <button
+                  type="button"
+                  disabled={togglingPinKey === activePinKey}
+                  onClick={() => handleTogglePin(activeTargetType, activeTargetId)}
+                  className="min-w-[40px] min-h-[40px] flex items-center justify-center disabled:opacity-50"
+                  style={{
+                    color: isActivePinned ? 'var(--nz-accent-text)' : 'var(--nz-text-muted)',
+                  }}
+                  aria-label={isActivePinned ? 'Lepas sematan obrolan' : 'Sematkan obrolan'}
+                  title={isActivePinned ? 'Lepas sematan' : 'Sematkan obrolan'}
+                >
+                  <Pin
+                    className={`w-[18px] h-[18px] ${isActivePinned ? 'fill-current' : ''}`}
+                    strokeWidth={1.6}
+                  />
+                </button>
+              )}
+
+              {activeGroup && (
+                <button
+                  type="button"
+                  onClick={() => setAddMemberOpen(true)}
+                  className="min-w-[40px] min-h-[40px] flex items-center justify-center"
+                  style={{ color: 'var(--nz-text-muted)' }}
+                  aria-label="Tambah anggota grup"
+                >
+                  <UserPlus className="w-[18px] h-[18px]" strokeWidth={1.5} />
+                </button>
+              )}
+            </div>
           </div>
 
           {/* Messages Feed */}
@@ -439,7 +782,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
                             <div className="truncate">
                               {msg.reply_to.is_deleted_for_all
                                 ? 'Pesan ini dihapus'
-                                : msg.reply_to.text || 'Media'}
+                                : msg.reply_to.text ||
+                                  (msg.reply_to.media_type === 'audio' ? 'Pesan suara' : 'Media')}
                             </div>
                           </div>
                         )}
@@ -448,7 +792,11 @@ export const ChatView: React.FC<ChatViewProps> = ({
                           <p className="text-[13px] italic opacity-65">Pesan ini dihapus</p>
                         ) : (
                           <>
-                            {mediaUrl && (
+                            {mediaUrl && msg.media_type === 'audio' ? (
+                              <div className="mb-1">
+                                <VoiceNotePlayer src={mediaUrl} isMine={isMine} />
+                              </div>
+                            ) : mediaUrl ? (
                               <div className="mb-1.5 rounded-[10px] overflow-hidden bg-black">
                                 {msg.media_type === 'video' ? (
                                   <video
@@ -465,7 +813,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                                   />
                                 )}
                               </div>
-                            )}
+                            ) : null}
 
                             {msg.text && (
                               <p className="text-[13.5px] leading-[1.45] whitespace-pre-wrap break-words">
@@ -578,7 +926,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
                       Membalas @{replyTarget.sender?.username}
                     </span>
                     <p className="truncate" style={{ color: 'var(--nz-text-muted)' }}>
-                      {replyTarget.text || 'Media'}
+                      {replyTarget.text ||
+                        (replyTarget.media_type === 'audio' ? 'Pesan suara' : 'Media')}
                     </p>
                   </div>
                   <button
@@ -587,6 +936,22 @@ export const ChatView: React.FC<ChatViewProps> = ({
                     style={{ color: 'var(--nz-text-muted)' }}
                   >
                     <X className="w-4 h-4" />
+                  </button>
+                </div>
+              )}
+
+              {micError && (
+                <div
+                  className="px-3 py-2 rounded-[10px] border flex items-center justify-between gap-2 text-[12px]"
+                  style={{
+                    background: 'var(--nz-card)',
+                    borderColor: '#FF453A',
+                    color: '#FF453A',
+                  }}
+                >
+                  <span>{micError}</span>
+                  <button type="button" onClick={() => setMicError(null)} aria-label="Tutup error mikrofon">
+                    <X className="w-3.5 h-3.5" />
                   </button>
                 </div>
               )}
@@ -616,50 +981,156 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 </div>
               )}
 
-              <div className="flex items-center gap-2">
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept="image/*,video/*"
-                  onChange={handleUploadChatMedia}
-                  className="hidden"
-                />
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  disabled={uploading}
-                  className="min-w-[40px] min-h-[40px] rounded-full border flex items-center justify-center"
-                  style={{
-                    background: 'var(--nz-card)',
-                    borderColor: 'var(--nz-border)',
-                    color: 'var(--nz-text-muted)',
-                  }}
-                  aria-label="Lampirkan foto atau video"
+              {pendingAudio && !isRecording && (
+                <div
+                  className="px-3 py-2 rounded-[12px] border flex items-center justify-between gap-2"
+                  style={{ background: 'var(--nz-card)', borderColor: 'var(--nz-border)' }}
                 >
-                  <ImagePlus className="w-[18px] h-[18px]" strokeWidth={1.5} />
-                </button>
-                <input
-                  type="text"
-                  value={text}
-                  onChange={(e) => setText(e.target.value)}
-                  placeholder={uploading ? 'Mengunggah media...' : 'Tulis pesan...'}
-                  className="flex-1 border rounded-full px-4 py-2 text-[13.5px] focus:outline-none"
-                  style={{
-                    background: 'var(--nz-card)',
-                    borderColor: 'var(--nz-border)',
-                    color: 'var(--nz-text)',
-                  }}
-                />
-                <button
-                  type="submit"
-                  disabled={(!text.trim() && !pendingMedia) || sending || uploading}
-                  className="min-w-[40px] min-h-[40px] rounded-full flex items-center justify-center disabled:opacity-40"
-                  style={{ background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }}
-                  aria-label="Kirim pesan"
+                  <VoiceNotePlayer
+                    src={pendingAudio.url}
+                    initialDurationSec={pendingAudio.durationSec}
+                  />
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={clearPendingAudio}
+                      className="w-8 h-8 rounded-full flex items-center justify-center text-[#FF453A] hover:bg-[#FF453A]/10"
+                      aria-label="Hapus rekaman suara"
+                    >
+                      <Trash2 className="w-4 h-4" strokeWidth={1.75} />
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={sending}
+                      className="h-8 px-3 rounded-full text-[12px] font-semibold flex items-center gap-1 disabled:opacity-50"
+                      style={{ background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }}
+                    >
+                      <Send className="w-3.5 h-3.5" strokeWidth={2} />
+                      <span>{sending ? 'Mengirim...' : 'Kirim'}</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {isRecording ? (
+                <div
+                  className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-full border"
+                  style={{ background: 'var(--nz-card)', borderColor: 'var(--nz-accent)' }}
                 >
-                  <Send className="w-4 h-4" strokeWidth={1.75} />
-                </button>
-              </div>
+                  <button
+                    type="button"
+                    onClick={cancelRecording}
+                    className="min-w-[36px] min-h-[36px] rounded-full flex items-center justify-center text-[#FF453A] hover:bg-[#FF453A]/10"
+                    aria-label="Batal rekam suara"
+                    title="Batal"
+                  >
+                    <Trash2 className="w-4 h-4" strokeWidth={1.8} />
+                  </button>
+
+                  <div className="flex items-center gap-2 flex-1 min-w-0">
+                    <span className="w-2.5 h-2.5 rounded-full bg-[#FF453A] animate-pulse shrink-0" />
+                    <span className="text-[13px] font-semibold tabular-nums" style={{ color: 'var(--nz-text)' }}>
+                      {`${Math.floor(recordSeconds / 60)}:${String(recordSeconds % 60).padStart(2, '0')}`}
+                    </span>
+                    <span className="text-[12px] truncate" style={{ color: 'var(--nz-text-muted)' }}>
+                      Merekam pesan suara...
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => stopRecording(false)}
+                      className="min-w-[36px] min-h-[36px] rounded-full border flex items-center justify-center"
+                      style={{
+                        background: 'var(--nz-elevated)',
+                        borderColor: 'var(--nz-border)',
+                        color: 'var(--nz-text)',
+                      }}
+                      aria-label="Berhenti merekam untuk pratinjau"
+                      title="Berhenti & Pratinjau"
+                    >
+                      <Square className="w-3.5 h-3.5 fill-current" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => stopRecording(true)}
+                      className="min-w-[36px] min-h-[36px] rounded-full flex items-center justify-center"
+                      style={{ background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }}
+                      aria-label="Kirim pesan suara"
+                      title="Kirim langsung"
+                    >
+                      <Send className="w-4 h-4" strokeWidth={1.85} />
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex items-center gap-1.5">
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/*,video/*"
+                    onChange={handleUploadChatMedia}
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    disabled={uploading || sending}
+                    className="min-w-[38px] min-h-[38px] rounded-full border flex items-center justify-center shrink-0"
+                    style={{
+                      background: 'var(--nz-card)',
+                      borderColor: 'var(--nz-border)',
+                      color: 'var(--nz-text-muted)',
+                    }}
+                    aria-label="Lampirkan foto atau video"
+                  >
+                    <ImagePlus className="w-[18px] h-[18px]" strokeWidth={1.5} />
+                  </button>
+                  <input
+                    type="text"
+                    value={text}
+                    onChange={(e) => setText(e.target.value)}
+                    placeholder={
+                      uploading
+                        ? 'Mengunggah media...'
+                        : pendingAudio
+                          ? 'Tambah catatan (opsional)...'
+                          : 'Tulis pesan...'
+                    }
+                    className="flex-1 min-w-0 border rounded-full px-3.5 py-2 text-[13.5px] focus:outline-none"
+                    style={{
+                      background: 'var(--nz-card)',
+                      borderColor: 'var(--nz-border)',
+                      color: 'var(--nz-text)',
+                    }}
+                  />
+                  <button
+                    type="button"
+                    onClick={startRecording}
+                    disabled={uploading || sending}
+                    className="min-w-[38px] min-h-[38px] rounded-full border flex items-center justify-center shrink-0 hover:opacity-85 disabled:opacity-40"
+                    style={{
+                      background: 'var(--nz-card)',
+                      borderColor: 'var(--nz-border)',
+                      color: 'var(--nz-accent-text)',
+                    }}
+                    aria-label="Rekam pesan suara"
+                    title="Rekam pesan suara"
+                  >
+                    <Mic className="w-[18px] h-[18px]" strokeWidth={1.75} />
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={(!text.trim() && !pendingMedia && !pendingAudio) || sending || uploading}
+                    className="min-w-[38px] min-h-[38px] rounded-full flex items-center justify-center shrink-0 disabled:opacity-40"
+                    style={{ background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }}
+                    aria-label="Kirim pesan"
+                  >
+                    <Send className="w-4 h-4" strokeWidth={1.75} />
+                  </button>
+                </div>
+              )}
             </form>
           )}
 
@@ -821,17 +1292,30 @@ export const ChatView: React.FC<ChatViewProps> = ({
               const title = item.type === 'dm' ? item.peer?.name : item.group?.name;
               const last = item.last_message;
               const isMineLast = last?.sender_id === currentUser.id;
+              const pinKey = `${item.type}:${item.id}`;
+              const isPinned = Boolean(item.is_pinned);
 
               return (
-                <button
+                <div
                   key={`${item.type}-${item.id}`}
-                  type="button"
+                  role="button"
+                  tabIndex={0}
                   onClick={() => {
                     if (item.type === 'dm' && item.peer) openDm(item.peer);
                     else if (item.type === 'group' && item.group) openGroup(item.group);
                   }}
-                  className="w-full px-4 py-3 flex items-center gap-3 text-left border-b transition-opacity hover:opacity-85"
-                  style={{ borderColor: 'var(--nz-border)' }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      if (item.type === 'dm' && item.peer) openDm(item.peer);
+                      else if (item.type === 'group' && item.group) openGroup(item.group);
+                    }
+                  }}
+                  className="w-full px-4 py-3 flex items-center gap-3 text-left border-b transition-opacity hover:opacity-90 cursor-pointer"
+                  style={{
+                    borderColor: 'var(--nz-border)',
+                    background: isPinned ? 'var(--nz-card)' : 'transparent',
+                  }}
                 >
                   {item.type === 'dm' ? (
                     <Avatar player={item.peer} size={44} />
@@ -847,6 +1331,13 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-1.5 min-w-0">
+                        {isPinned && (
+                          <Pin
+                            className="w-3.5 h-3.5 shrink-0"
+                            style={{ color: 'var(--nz-accent-text)' }}
+                            strokeWidth={2}
+                          />
+                        )}
                         <span
                           className="font-display text-[14px] font-bold truncate"
                           style={{ color: 'var(--nz-text)' }}
@@ -876,24 +1367,58 @@ export const ChatView: React.FC<ChatViewProps> = ({
                             <Check className="w-3.5 h-3.5 opacity-75 shrink-0" strokeWidth={1.75} />
                           )
                         )}
-                        <span className="truncate">
-                          {last
-                            ? last.text || (last.media_url ? 'Media' : 'Pesan')
-                            : 'Belum ada pesan'}
+                        <span className="truncate inline-flex items-center gap-1">
+                          {last ? (
+                            last.text ? (
+                              last.text
+                            ) : last.media_type === 'audio' ? (
+                              <>
+                                <Mic className="w-3 h-3 shrink-0" strokeWidth={1.8} />
+                                <span>Pesan suara</span>
+                              </>
+                            ) : last.media_url ? (
+                              'Media'
+                            ) : (
+                              'Pesan'
+                            )
+                          ) : (
+                            'Belum ada pesan'
+                          )}
                         </span>
                       </div>
 
-                      {item.unread_count > 0 && (
-                        <span
-                          className="min-w-[18px] h-[18px] px-1.5 rounded-full text-[10px] font-semibold flex items-center justify-center tabular-nums shrink-0"
-                          style={{ background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }}
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {item.unread_count > 0 && (
+                          <span
+                            className="min-w-[18px] h-[18px] px-1.5 rounded-full text-[10px] font-semibold flex items-center justify-center tabular-nums shrink-0"
+                            style={{ background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }}
+                          >
+                            {item.unread_count}
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          disabled={togglingPinKey === pinKey}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleTogglePin(item.type, item.id);
+                          }}
+                          className="w-7 h-7 rounded-full flex items-center justify-center hover:opacity-80 disabled:opacity-50"
+                          style={{
+                            color: isPinned ? 'var(--nz-accent-text)' : 'var(--nz-text-muted)',
+                          }}
+                          aria-label={isPinned ? 'Lepas sematan obrolan' : 'Sematkan obrolan'}
+                          title={isPinned ? 'Lepas sematan' : 'Sematkan obrolan'}
                         >
-                          {item.unread_count}
-                        </span>
-                      )}
+                          <Pin
+                            className={`w-3.5 h-3.5 ${isPinned ? 'fill-current' : ''}`}
+                            strokeWidth={1.75}
+                          />
+                        </button>
+                      </div>
                     </div>
                   </div>
-                </button>
+                </div>
               );
             })
           )}

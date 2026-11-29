@@ -48,10 +48,23 @@ export interface Post {
   is_deleted: boolean;
   likes_count: number;
   comments_count: number;
+  views_count?: number;
+  viewed_by_me?: boolean;
+  is_pinned?: boolean;
+  pinned_at?: string | null;
+  pinned_scope?: 'feed' | 'profile' | null;
   created_at: string;
   player?: Player;
   original_post?: Post | null;
   liked_by_me?: boolean;
+}
+
+export interface PostView {
+  id: string;
+  post_id: string;
+  player_id: string;
+  created_at: string;
+  player?: Player | null;
 }
 
 export interface PostComment {
@@ -120,7 +133,7 @@ export interface Message {
   reply_to_id: string | null;
   text: string | null;
   media_url: string | null;
-  media_type: 'image' | 'video' | 'text' | string | null;
+  media_type: 'image' | 'video' | 'audio' | 'text' | string | null;
   react_emoji: string | null;
   react_by: string | null;
   is_deleted_for_all: boolean;
@@ -151,6 +164,8 @@ export interface ConversationItem {
   group?: ChatGroup;
   last_message: Message | null;
   unread_count: number;
+  is_pinned?: boolean;
+  pinned_at?: string | null;
 }
 
 export interface NotificationItem {
