@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bell,
   Crown,
@@ -14,7 +14,6 @@ import {
   User,
   X,
 } from 'lucide-react';
-import { createClient } from '@supabase/supabase-js';
 import type {
   Giveaway,
   NotificationItem,
@@ -33,6 +32,7 @@ import {
   setNoOwnerFallback,
 } from './services/api';
 import {
+  buildGuestPlayerFromLocal,
   buildTelegramPlayerFromClient,
   initTelegramWebAppSafe,
   persistProfileEditsLocally,
@@ -41,25 +41,34 @@ import {
 } from './services/telegramProfile';
 import { BordersProvider } from './context/BordersContext';
 import { StoryBar } from './components/StoryBar';
-import { StoryViewer } from './components/StoryViewer';
 import { PostCard } from './components/PostCard';
-import { CommentsSheet } from './components/CommentsSheet';
-import { CreateModal } from './components/CreateModal';
-import { ChatView } from './components/ChatView';
-import { ProfileView } from './components/ProfileView';
-import { ExploreView } from './components/ExploreView';
-import { NotificationsView } from './components/NotificationsView';
-import { BordersView } from './components/BordersView';
-import { ComingSoonView } from './components/ComingSoonView';
 import { BrandLogo } from './components/BrandLogo';
 import { SplashScreen } from './components/SplashScreen';
-import { FollowOwnerGate } from './components/FollowOwnerGate';
-import { TransferCoinModal } from './components/TransferCoinModal';
-import { OwnerPanelModal } from './components/OwnerPanelModal';
 import { HomeOwnerBanners } from './components/HomeOwnerBanners';
 import { CoinDisplay } from './components/PlayerBadges';
 import { Avatar } from './components/Avatar';
 import { formatNumber } from './utils/format';
+
+const StoryViewer = lazy(() => import('./components/StoryViewer').then((m) => ({ default: m.StoryViewer })));
+const CommentsSheet = lazy(() => import('./components/CommentsSheet').then((m) => ({ default: m.CommentsSheet })));
+const CreateModal = lazy(() => import('./components/CreateModal').then((m) => ({ default: m.CreateModal })));
+const ChatView = lazy(() => import('./components/ChatView').then((m) => ({ default: m.ChatView })));
+const ProfileView = lazy(() => import('./components/ProfileView').then((m) => ({ default: m.ProfileView })));
+const ExploreView = lazy(() => import('./components/ExploreView').then((m) => ({ default: m.ExploreView })));
+const NotificationsView = lazy(() =>
+  import('./components/NotificationsView').then((m) => ({ default: m.NotificationsView }))
+);
+const BordersView = lazy(() => import('./components/BordersView').then((m) => ({ default: m.BordersView })));
+const ComingSoonView = lazy(() => import('./components/ComingSoonView').then((m) => ({ default: m.ComingSoonView })));
+const FollowOwnerGate = lazy(() =>
+  import('./components/FollowOwnerGate').then((m) => ({ default: m.FollowOwnerGate }))
+);
+const TransferCoinModal = lazy(() =>
+  import('./components/TransferCoinModal').then((m) => ({ default: m.TransferCoinModal }))
+);
+const OwnerPanelModal = lazy(() =>
+  import('./components/OwnerPanelModal').then((m) => ({ default: m.OwnerPanelModal }))
+);
 
 type Tab = 'feed' | 'nobar' | 'game' | 'explore' | 'borders' | 'profile';
 type BootState = 'loading' | 'ready' | 'unconfigured' | 'telegram_required' | 'static_host' | 'error';
@@ -215,7 +224,7 @@ export default function App() {
   const feedInFlightRef = useRef(false);
 
   const loadFeedAndStories = useCallback(
-    async (silent = false) => {
+    async (silent = false, skipPlayers = false) => {
       if (silent && feedInFlightRef.current) return;
       feedInFlightRef.current = true;
       if (!silent) {
@@ -225,7 +234,7 @@ export default function App() {
         const [postsRes, storiesRes, playersRes] = await Promise.allSettled([
           api.getPosts(),
           api.getStories(),
-          api.getPlayers(),
+          skipPlayers ? Promise.resolve(null) : api.getPlayers(),
           loadOwnerPanelState(),
         ]);
         if (postsRes.status === 'fulfilled') {
@@ -234,7 +243,7 @@ export default function App() {
         if (storiesRes.status === 'fulfilled') {
           setStoryGroups(storiesRes.value.storyGroups);
         }
-        if (playersRes.status === 'fulfilled') {
+        if (playersRes.status === 'fulfilled' && playersRes.value?.players) {
           setAllPlayers(playersRes.value.players);
         }
       } catch {
@@ -342,6 +351,24 @@ export default function App() {
     return readTelegramClientAuthSafe({ debug });
   }, []);
 
+  const enterGuestPreview = useCallback(() => {
+    if (isTelegramMiniAppRef.current) return;
+    resolvedByServerRef.current = true;
+    autoRetryCountRef.current = 0;
+    setIsTelegramMiniApp(false);
+    setActivePlayerId(null);
+    setActiveSessionToken(null);
+    setNoOwnerFallback(true);
+    setGuestMode(true);
+    setOwnerPlayer(null);
+    setCurrentUser(buildGuestPlayerFromLocal());
+    setBootState('ready');
+    Promise.allSettled([
+      loadFeedAndStories(false),
+      loadOwnerPanelState(),
+    ]).catch(() => {});
+  }, [loadFeedAndStories, loadOwnerPanelState]);
+
   const enterTelegramRequired = useCallback((insideTelegram = false) => {
     resolvedByServerRef.current = true;
     autoRetryCountRef.current = 0;
@@ -382,10 +409,20 @@ export default function App() {
           setIsTelegramMiniApp(true);
         }
 
-        if (!auth.tgUser?.id && !auth.initData && !backgroundRefresh) {
-          for (const waitMs of [150, 350, 600]) {
+        const hostname = typeof window !== 'undefined' ? window.location.hostname : '';
+        const isLocalHost = hostname === 'localhost' || hostname === '127.0.0.1';
+        const isAiStudioDevHost = /^ais-dev-.*\.run\.app$/i.test(hostname);
+        const isPreviewHost = /^ais-(dev|pre)-.*\.run\.app$/i.test(hostname) || /usercontent\.goog$/i.test(hostname);
+        const isFramed = typeof window !== 'undefined' && window.self !== window.top;
+        const ref = typeof document !== 'undefined' ? document.referrer || '' : '';
+        const isStudioFrame =
+          isFramed &&
+          (!ref || /aistudio\.google|googleusercontent\.com|usercontent\.goog|google\.com|run\.app|localhost/i.test(ref));
+
+        if (!auth.tgUser?.id && !auth.initData && !backgroundRefresh && inTelegram) {
+          for (const waitMs of [40, 100, 180]) {
             await new Promise((r) => setTimeout(r, waitMs));
-            auth = extractTelegramAuth(true);
+            auth = extractTelegramAuth(false);
             if (auth.isTelegramEnv) {
               inTelegram = true;
               isTelegramMiniAppRef.current = true;
@@ -395,13 +432,7 @@ export default function App() {
           }
         }
 
-        const isLocalHost =
-          typeof window !== 'undefined' &&
-          (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
-        const isFramed = typeof window !== 'undefined' && window.self !== window.top;
-        const ref = typeof document !== 'undefined' ? document.referrer || '' : '';
-        const isStudioFrame = isFramed && (!ref || /aistudio\.google|googleusercontent\.com|localhost/i.test(ref));
-        const allowOwnerPreview = !inTelegram && (isLocalHost || isStudioFrame);
+        const allowOwnerPreview = !inTelegram && (isLocalHost || isStudioFrame || isAiStudioDevHost);
         setNoOwnerFallback(!allowOwnerPreview);
 
         const { initData, tgUser } = auth;
@@ -466,7 +497,21 @@ export default function App() {
             meRes = await tryLoginOnce();
           }
         } else if (allowOwnerPreview) {
-          meRes = await api.getMe();
+          try {
+            meRes = await api.getMe();
+          } catch (previewErr: any) {
+            if (
+              previewErr?.code === 'SUPABASE_NOT_CONFIGURED' ||
+              previewErr?.isSpaFallbackHtml
+            ) {
+              throw previewErr;
+            }
+            enterGuestPreview();
+            return;
+          }
+        } else if (!inTelegram || isPreviewHost) {
+          enterGuestPreview();
+          return;
         } else {
           enterTelegramRequired(inTelegram);
           return;
@@ -524,12 +569,16 @@ export default function App() {
         setAllPlayers(meRes.players || [resolvedPlayer]);
         setBootState('ready');
 
-        loadOwnerPanelState();
-        if (resolvedPlayer.is_owner || resolvedPlayer.follows_owner === true) {
+        if (
+          resolvedPlayer.is_owner ||
+          (resolvedPlayer.follows_owner === true && resolvedPlayer.joined_channel === true)
+        ) {
           Promise.allSettled([
-            loadFeedAndStories(backgroundRefresh),
+            loadFeedAndStories(backgroundRefresh, true),
             loadNotificationsAndChats(),
           ]).catch(() => {});
+        } else {
+          loadOwnerPanelState();
         }
       } catch (err: any) {
         const latestAuth = extractTelegramAuth(false);
@@ -576,7 +625,7 @@ export default function App() {
         bootstrapInFlightRef.current = false;
       }
     },
-    [enterTelegramRequired, extractTelegramAuth, loadFeedAndStories, loadNotificationsAndChats, loadOwnerPanelState]
+    [enterGuestPreview, enterTelegramRequired, extractTelegramAuth, loadFeedAndStories, loadNotificationsAndChats, loadOwnerPanelState]
   );
 
   // Map any direct/refreshed SPA path via JS state & normalize URL to "/" without page reload
@@ -604,8 +653,8 @@ export default function App() {
   useEffect(() => {
     document.title = 'NONGKRONG ZONE - Tempat Nongkrong Anak Muda';
     initTelegramWebAppSafe();
-    const maxFade = setTimeout(() => setSplashPhase((p) => (p === 'showing' ? 'fading' : p)), 1050);
-    const maxDone = setTimeout(() => setSplashPhase('done'), 1350);
+    const maxFade = setTimeout(() => setSplashPhase((p) => (p === 'showing' ? 'fading' : p)), 480);
+    const maxDone = setTimeout(() => setSplashPhase('done'), 680);
     return () => {
       clearTimeout(maxFade);
       clearTimeout(maxDone);
@@ -614,8 +663,8 @@ export default function App() {
 
   useEffect(() => {
     if (bootState === 'loading' || splashPhase !== 'showing') return;
-    const tFade = setTimeout(() => setSplashPhase('fading'), 450);
-    const tDone = setTimeout(() => setSplashPhase('done'), 720);
+    const tFade = setTimeout(() => setSplashPhase('fading'), 60);
+    const tDone = setTimeout(() => setSplashPhase('done'), 240);
     return () => {
       clearTimeout(tFade);
       clearTimeout(tDone);
@@ -648,7 +697,6 @@ export default function App() {
   // Universal background sync & foreground resume sync across all phones/devices (works on Node, Cloud Run, & Vercel)
   useEffect(() => {
     if (bootState !== 'ready' || !currentUser || isStaticSpaHost()) return;
-    loadOwnerPanelState();
     const runSync = (force = false) => {
       const now = Date.now();
       if (!force && now - lastBackgroundSyncRef.current < 3500) return;
@@ -671,7 +719,7 @@ export default function App() {
       window.removeEventListener('focus', onFocusOrVisible);
       document.removeEventListener('visibilitychange', onFocusOrVisible);
     };
-  }, [bootState, currentUser, loadFeedAndStories, loadNotificationsAndChats, loadOwnerPanelState]);
+  }, [bootState, currentUser, loadFeedAndStories, loadNotificationsAndChats]);
 
   const hasActiveGiveaways = useMemo(
     () =>
@@ -684,13 +732,13 @@ export default function App() {
     [giveaways]
   );
 
-  // Fast real-time giveaway remaining count sync while active giveaways exist on Beranda
+  // Fallback giveaway sync while active giveaways exist (WS + Supabase Realtime handle instant updates)
   useEffect(() => {
     if (bootState !== 'ready' || !currentUser || isStaticSpaHost() || !hasActiveGiveaways) return;
     const pollTimer = setInterval(() => {
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       loadOwnerPanelState();
-    }, 3500);
+    }, 15000);
     return () => clearInterval(pollTimer);
   }, [bootState, currentUser, hasActiveGiveaways, loadOwnerPanelState]);
 
@@ -942,8 +990,10 @@ export default function App() {
 
     api
       .getRealtimeConfig()
-      .then((cfg) => {
+      .then(async (cfg) => {
         if (cancelled || !cfg.enabled || !cfg.url || !cfg.anonKey) return;
+        const { createClient } = await import('@supabase/supabase-js');
+        if (cancelled) return;
         const sbClient = createClient(cfg.url, cfg.anonKey, {
           auth: { persistSession: false, autoRefreshToken: false },
         });
@@ -1125,6 +1175,7 @@ export default function App() {
       ...updated,
       has_telegram_username: updated.has_telegram_username ?? currentUser?.has_telegram_username,
       follows_owner: updated.follows_owner ?? currentUser?.follows_owner,
+      joined_channel: updated.joined_channel ?? currentUser?.joined_channel,
       is_guest: updated.is_guest ?? currentUser?.is_guest,
     };
     setCurrentUser(merged);
@@ -1412,11 +1463,29 @@ export default function App() {
                     : 'Akun tamu atau anonim tidak diizinkan. Buka NONGKRONG ZONE langsung lewat tombol Mini App di Bot Telegram menggunakan akun Telegram kamu.'}
                 </p>
                 <div className="mt-1 flex items-center justify-center gap-2 flex-wrap">
+                  {!isTelegramMiniApp && !isStatic && (
+                    <button
+                      type="button"
+                      onClick={() => enterGuestPreview()}
+                      className="h-9 px-4 rounded-full text-[12.5px] font-semibold inline-flex items-center justify-center gap-1.5 hover:opacity-90"
+                      style={{ background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }}
+                    >
+                      <span>Lihat sebagai Guest</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => bootstrap(false)}
-                    className="h-9 px-4 rounded-full text-[12.5px] font-semibold inline-flex items-center justify-center gap-1.5 hover:opacity-90"
-                    style={{ background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }}
+                    className="h-9 px-4 rounded-full border text-[12.5px] font-semibold inline-flex items-center justify-center gap-1.5 hover:opacity-90"
+                    style={
+                      !isTelegramMiniApp && !isStatic
+                        ? {
+                            background: 'var(--nz-elevated)',
+                            borderColor: 'var(--nz-border)',
+                            color: 'var(--nz-text)',
+                          }
+                        : { background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }
+                    }
                   >
                     <RefreshCw className="w-3.5 h-3.5" strokeWidth={1.75} />
                     <span>Coba Lagi</span>
@@ -1501,30 +1570,38 @@ export default function App() {
   );
 
   const mustFollowOwner = Boolean(
-    currentUser && !currentUser.is_guest && !isCurrentUserOwner && currentUser.follows_owner !== true
+    currentUser &&
+      !currentUser.is_guest &&
+      !isCurrentUserOwner &&
+      (currentUser.follows_owner !== true || currentUser.joined_channel !== true)
   );
 
   return (
     <BordersProvider playerId={currentUser.id}>
     {splashPhase !== 'done' && <SplashScreen fadingOut={splashPhase === 'fading'} />}
     {mustFollowOwner ? (
-      <FollowOwnerGate
-        currentUser={currentUser}
-        ownerPlayer={ownerPlayer}
-        onFollowedOwner={(resolvedOwner) => {
-          setOwnerPlayer(resolvedOwner);
-          setCurrentUser((prev) =>
-            prev
-              ? {
-                  ...prev,
-                  follows_owner: true,
-                  following_count: (prev.following_count || 0) + 1,
-                }
-              : prev
-          );
-          Promise.allSettled([loadFeedAndStories(), loadNotificationsAndChats()]).catch(() => {});
-        }}
-      />
+      <Suspense fallback={null}>
+        <FollowOwnerGate
+          currentUser={currentUser}
+          ownerPlayer={ownerPlayer}
+          onFollowedOwner={(resolvedOwner) => {
+            setOwnerPlayer(resolvedOwner);
+            setCurrentUser((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    follows_owner: true,
+                    joined_channel: true,
+                    following_count: prev.follows_owner
+                      ? prev.following_count || 0
+                      : (prev.following_count || 0) + 1,
+                  }
+                : prev
+            );
+            Promise.allSettled([loadFeedAndStories(false, true), loadNotificationsAndChats()]).catch(() => {});
+          }}
+        />
+      </Suspense>
     ) : (
     <div className="min-h-dvh flex justify-center" style={{ background: 'var(--nz-bg)', color: 'var(--nz-text)' }}>
       <div
@@ -1620,37 +1697,45 @@ export default function App() {
         {/* Main Scroll Content */}
         <main className="flex-1">
           {viewingUsername ? (
-            <ProfileView
-              username={viewingUsername}
-              currentUser={currentUser}
-              initialPosts={profileSeedPosts}
-              knownPlayers={allPlayers}
-              onBack={() => setViewingUsername(null)}
-              onOpenProfile={handleOpenProfile}
-              onOpenChatWith={(peer) => {
-                setChatInitialPeer(peer);
-                setChatOpen(true);
-              }}
-              onCurrentUserUpdated={handleCurrentUserUpdated}
-              onOwnerUnfollowed={handleOwnerUnfollowed}
-              onOpenComments={setCommentsPost}
-              onOpenTransferCoin={openTransferModal}
-              onRequireTelegram={requireTelegramToast}
-              onPostCreatedOrReposted={(newPost) => {
-                if (newPost?.original_post_id) {
-                  setRepostCache((prev) => (prev.some((p) => p.id === newPost.id) ? prev : [newPost, ...prev]));
-                } else if (newPost) {
-                  setPosts((prev) => (prev.some((p) => p.id === newPost.id) ? prev : [newPost, ...prev]));
-                }
-                setActivitySyncVersion((v) => v + 1);
-              }}
-              onPostDeleted={(postId) => {
-                setPosts((prev) => prev.filter((p) => p.id !== postId));
-                setRepostCache((prev) => prev.filter((p) => p.id !== postId));
-              }}
-              onPostPinned={applyPostPinPatch}
-              syncVersion={activitySyncVersion}
-            />
+            <Suspense
+              fallback={
+                <div className="py-16 text-center text-[13px]" style={{ color: 'var(--nz-text-muted)' }}>
+                  Memuat profil...
+                </div>
+              }
+            >
+              <ProfileView
+                username={viewingUsername}
+                currentUser={currentUser}
+                initialPosts={profileSeedPosts}
+                knownPlayers={allPlayers}
+                onBack={() => setViewingUsername(null)}
+                onOpenProfile={handleOpenProfile}
+                onOpenChatWith={(peer) => {
+                  setChatInitialPeer(peer);
+                  setChatOpen(true);
+                }}
+                onCurrentUserUpdated={handleCurrentUserUpdated}
+                onOwnerUnfollowed={handleOwnerUnfollowed}
+                onOpenComments={setCommentsPost}
+                onOpenTransferCoin={openTransferModal}
+                onRequireTelegram={requireTelegramToast}
+                onPostCreatedOrReposted={(newPost) => {
+                  if (newPost?.original_post_id) {
+                    setRepostCache((prev) => (prev.some((p) => p.id === newPost.id) ? prev : [newPost, ...prev]));
+                  } else if (newPost) {
+                    setPosts((prev) => (prev.some((p) => p.id === newPost.id) ? prev : [newPost, ...prev]));
+                  }
+                  setActivitySyncVersion((v) => v + 1);
+                }}
+                onPostDeleted={(postId) => {
+                  setPosts((prev) => prev.filter((p) => p.id !== postId));
+                  setRepostCache((prev) => prev.filter((p) => p.id !== postId));
+                }}
+                onPostPinned={applyPostPinPatch}
+                syncVersion={activitySyncVersion}
+              />
+            </Suspense>
           ) : activeTab === 'feed' ? (
             <div className="pb-20">
               {/* Saldo & Transfer Coin Bar */}
@@ -1706,7 +1791,7 @@ export default function App() {
                   <div className="flex items-center gap-2 min-w-0">
                     <Send className="w-4 h-4 shrink-0" style={{ color: 'var(--nz-accent-text)' }} strokeWidth={2} />
                     <p className="text-[12px] font-medium leading-snug">
-                      Buka NONGKRONG ZONE lewat Bot Telegram untuk fitur ini.
+                      Mode Preview (Guest) — Buka NONGKRONG ZONE lewat Bot Telegram untuk login &amp; fitur lengkap.
                     </p>
                   </div>
                   <button
@@ -1817,88 +1902,116 @@ export default function App() {
               )}
             </div>
           ) : activeTab === 'nobar' ? (
-            <ComingSoonView
-              mode="nobar"
-              onBack={() => {
-                setViewingUsername(null);
-                setActiveTab('feed');
-              }}
-            />
+            <Suspense fallback={null}>
+              <ComingSoonView
+                mode="nobar"
+                onBack={() => {
+                  setViewingUsername(null);
+                  setActiveTab('feed');
+                }}
+              />
+            </Suspense>
           ) : activeTab === 'game' ? (
-            <ComingSoonView
-              mode="game"
-              onBack={() => {
-                setViewingUsername(null);
-                setActiveTab('feed');
-              }}
-            />
+            <Suspense fallback={null}>
+              <ComingSoonView
+                mode="game"
+                onBack={() => {
+                  setViewingUsername(null);
+                  setActiveTab('feed');
+                }}
+              />
+            </Suspense>
           ) : activeTab === 'explore' ? (
-            <ExploreView
-              currentUser={currentUser}
-              onOpenProfile={handleOpenProfile}
-              onOpenComments={setCommentsPost}
-              onRequireTelegram={requireTelegramToast}
-              onTogglePin={handleTogglePin}
-              onReposted={(repost) => {
-                if (repost) {
-                  setRepostCache((prev) => (prev.some((p) => p.id === repost.id) ? prev : [repost, ...prev]));
-                }
-                setActivitySyncVersion((v) => v + 1);
-                showTransferToast({
-                  id: `repost-explore-${Date.now()}`,
-                  kind: 'sent',
-                  text: 'Berhasil direpost! Tersimpan di tab Repost profil kamu.',
-                });
-              }}
-            />
+            <Suspense
+              fallback={
+                <div className="py-16 text-center text-[13px]" style={{ color: 'var(--nz-text-muted)' }}>
+                  Memuat jelajah...
+                </div>
+              }
+            >
+              <ExploreView
+                currentUser={currentUser}
+                onOpenProfile={handleOpenProfile}
+                onOpenComments={setCommentsPost}
+                onRequireTelegram={requireTelegramToast}
+                onTogglePin={handleTogglePin}
+                onReposted={(repost) => {
+                  if (repost) {
+                    setRepostCache((prev) => (prev.some((p) => p.id === repost.id) ? prev : [repost, ...prev]));
+                  }
+                  setActivitySyncVersion((v) => v + 1);
+                  showTransferToast({
+                    id: `repost-explore-${Date.now()}`,
+                    kind: 'sent',
+                    text: 'Berhasil direpost! Tersimpan di tab Repost profil kamu.',
+                  });
+                }}
+              />
+            </Suspense>
           ) : activeTab === 'borders' ? (
-            <BordersView
-              currentUser={currentUser}
-              onBack={() => setActiveTab('profile')}
-              onPlayerUpdated={(updated) => {
-                setCurrentUser(updated);
-                loadFeedAndStories(true);
-              }}
-            />
+            <Suspense
+              fallback={
+                <div className="py-16 text-center text-[13px]" style={{ color: 'var(--nz-text-muted)' }}>
+                  Memuat border...
+                </div>
+              }
+            >
+              <BordersView
+                currentUser={currentUser}
+                onBack={() => setActiveTab('profile')}
+                onPlayerUpdated={(updated) => {
+                  setCurrentUser(updated);
+                  loadFeedAndStories(true);
+                }}
+              />
+            </Suspense>
           ) : (
-            <ProfileView
-              username={currentUser.username}
-              currentUser={currentUser}
-              initialPosts={profileSeedPosts}
-              knownPlayers={allPlayers}
-              onOpenProfile={handleOpenProfile}
-              onOpenChatWith={(peer) => {
-                setChatInitialPeer(peer);
-                setChatOpen(true);
-              }}
-              onCurrentUserUpdated={handleCurrentUserUpdated}
-              onOwnerUnfollowed={handleOwnerUnfollowed}
-              onOpenComments={setCommentsPost}
-              onOpenBorders={() => {
-                setViewingUsername(null);
-                setActiveTab('borders');
-              }}
-              onOpenTransferCoin={openTransferModal}
-              onOpenOwnerPanel={() => {
-                loadOwnerPanelState();
-                setOwnerPanelOpen(true);
-              }}
-              onRequireTelegram={requireTelegramToast}
-              onPostCreatedOrReposted={(newPost) => {
-                if (newPost?.original_post_id) {
-                  setRepostCache((prev) => (prev.some((p) => p.id === newPost.id) ? prev : [newPost, ...prev]));
-                } else if (newPost) {
-                  setPosts((prev) => (prev.some((p) => p.id === newPost.id) ? prev : [newPost, ...prev]));
-                }
-                setActivitySyncVersion((v) => v + 1);
-              }}
-              onPostDeleted={(postId) => {
-                setPosts((prev) => prev.filter((p) => p.id !== postId));
-                setRepostCache((prev) => prev.filter((p) => p.id !== postId));
-              }}
-              onPostPinned={applyPostPinPatch}
-              syncVersion={activitySyncVersion}
-            />
+            <Suspense
+              fallback={
+                <div className="py-16 text-center text-[13px]" style={{ color: 'var(--nz-text-muted)' }}>
+                  Memuat profil...
+                </div>
+              }
+            >
+              <ProfileView
+                username={currentUser.username}
+                currentUser={currentUser}
+                initialPosts={profileSeedPosts}
+                knownPlayers={allPlayers}
+                onOpenProfile={handleOpenProfile}
+                onOpenChatWith={(peer) => {
+                  setChatInitialPeer(peer);
+                  setChatOpen(true);
+                }}
+                onCurrentUserUpdated={handleCurrentUserUpdated}
+                onOwnerUnfollowed={handleOwnerUnfollowed}
+                onOpenComments={setCommentsPost}
+                onOpenBorders={() => {
+                  setViewingUsername(null);
+                  setActiveTab('borders');
+                }}
+                onOpenTransferCoin={openTransferModal}
+                onOpenOwnerPanel={() => {
+                  loadOwnerPanelState();
+                  setOwnerPanelOpen(true);
+                }}
+                onRequireTelegram={requireTelegramToast}
+                onPostCreatedOrReposted={(newPost) => {
+                  if (newPost?.original_post_id) {
+                    setRepostCache((prev) => (prev.some((p) => p.id === newPost.id) ? prev : [newPost, ...prev]));
+                  } else if (newPost) {
+                    setPosts((prev) => (prev.some((p) => p.id === newPost.id) ? prev : [newPost, ...prev]));
+                  }
+                  setActivitySyncVersion((v) => v + 1);
+                }}
+                onPostDeleted={(postId) => {
+                  setPosts((prev) => prev.filter((p) => p.id !== postId));
+                  setRepostCache((prev) => prev.filter((p) => p.id !== postId));
+                }}
+                onPostPinned={applyPostPinPatch}
+                syncVersion={activitySyncVersion}
+              />
+            </Suspense>
           )}
         </main>
 
@@ -1993,116 +2106,128 @@ export default function App() {
 
         {/* Story Viewer Modal */}
         {storyViewerIndex !== null && storyGroups[storyViewerIndex] && (
-          <StoryViewer
-            storyGroups={storyGroups}
-            initialGroupIndex={storyViewerIndex}
-            currentUser={currentUser}
-            onClose={() => {
-              setStoryViewerIndex(null);
-              loadFeedAndStories();
-            }}
-            onStoryDeleted={loadFeedAndStories}
-            onStoryViewed={(storyId) => {
-              setStoryGroups((prev) =>
-                prev.map((g) => {
-                  const hasTarget = g.stories.some((s) => s.id === storyId);
-                  if (!hasTarget) return g;
-                  const nextStories = g.stories.map((s) =>
-                    s.id === storyId ? { ...s, viewed_by_me: true } : s
-                  );
-                  return {
-                    ...g,
-                    stories: nextStories,
-                    has_unseen: nextStories.some((s) => !s.viewed_by_me),
-                  };
-                })
-              );
-            }}
-            onOpenProfile={handleOpenProfile}
-            onOpenDmChat={(peer) => {
-              setChatInitialPeer(peer);
-              setChatOpen(true);
-            }}
-          />
+          <Suspense fallback={null}>
+            <StoryViewer
+              storyGroups={storyGroups}
+              initialGroupIndex={storyViewerIndex}
+              currentUser={currentUser}
+              onClose={() => {
+                setStoryViewerIndex(null);
+                loadFeedAndStories();
+              }}
+              onStoryDeleted={loadFeedAndStories}
+              onStoryViewed={(storyId) => {
+                setStoryGroups((prev) =>
+                  prev.map((g) => {
+                    const hasTarget = g.stories.some((s) => s.id === storyId);
+                    if (!hasTarget) return g;
+                    const nextStories = g.stories.map((s) =>
+                      s.id === storyId ? { ...s, viewed_by_me: true } : s
+                    );
+                    return {
+                      ...g,
+                      stories: nextStories,
+                      has_unseen: nextStories.some((s) => !s.viewed_by_me),
+                    };
+                  })
+                );
+              }}
+              onOpenProfile={handleOpenProfile}
+              onOpenDmChat={(peer) => {
+                setChatInitialPeer(peer);
+                setChatOpen(true);
+              }}
+            />
+          </Suspense>
         )}
 
         {/* Comments Bottom Sheet */}
-        <CommentsSheet
-          post={commentsPost}
-          currentUser={currentUser}
-          onClose={() => setCommentsPost(null)}
-          onOpenProfile={handleOpenProfile}
-          onRequireTelegram={requireTelegramToast}
-          onCommentsCountChange={(postId, count) => {
-            setPosts((prev) =>
-              prev.map((p) => (p.id === postId ? { ...p, comments_count: count } : p))
-            );
-            setRepostCache((prev) =>
-              prev.map((p) => (p.id === postId ? { ...p, comments_count: count } : p))
-            );
-            setCommentsPost((prev) =>
-              prev && prev.id === postId ? { ...prev, comments_count: count } : prev
-            );
-            setFocusedPost((prev) =>
-              prev && prev.id === postId ? { ...prev, comments_count: count } : prev
-            );
-          }}
-        />
+        {commentsPost && (
+          <Suspense fallback={null}>
+            <CommentsSheet
+              post={commentsPost}
+              currentUser={currentUser}
+              onClose={() => setCommentsPost(null)}
+              onOpenProfile={handleOpenProfile}
+              onRequireTelegram={requireTelegramToast}
+              onCommentsCountChange={(postId, count) => {
+                setPosts((prev) =>
+                  prev.map((p) => (p.id === postId ? { ...p, comments_count: count } : p))
+                );
+                setRepostCache((prev) =>
+                  prev.map((p) => (p.id === postId ? { ...p, comments_count: count } : p))
+                );
+                setCommentsPost((prev) =>
+                  prev && prev.id === postId ? { ...prev, comments_count: count } : prev
+                );
+                setFocusedPost((prev) =>
+                  prev && prev.id === postId ? { ...prev, comments_count: count } : prev
+                );
+              }}
+            />
+          </Suspense>
+        )}
 
         {/* Create Post / Story Modal */}
         {createMode && (
-          <CreateModal
-            initialMode={createMode}
-            currentUser={currentUser}
-            allPlayers={allPlayers}
-            onClose={() => setCreateMode(null)}
-            onCreatedPost={(createdPost) => {
-              if (createdPost && !createdPost.original_post_id) {
-                setPosts((prev) =>
-                  prev.some((p) => p.id === createdPost.id) ? prev : [createdPost, ...prev]
-                );
-                setActivitySyncVersion((v) => v + 1);
-              }
-              loadFeedAndStories(true);
-            }}
-            onCreatedStory={() => loadFeedAndStories(true)}
-          />
+          <Suspense fallback={null}>
+            <CreateModal
+              initialMode={createMode}
+              currentUser={currentUser}
+              allPlayers={allPlayers}
+              onClose={() => setCreateMode(null)}
+              onCreatedPost={(createdPost) => {
+                if (createdPost && !createdPost.original_post_id) {
+                  setPosts((prev) =>
+                    prev.some((p) => p.id === createdPost.id) ? prev : [createdPost, ...prev]
+                  );
+                  setActivitySyncVersion((v) => v + 1);
+                }
+                loadFeedAndStories(true);
+              }}
+              onCreatedStory={() => loadFeedAndStories(true)}
+            />
+          </Suspense>
         )}
 
         {/* Chat Overlay */}
         {chatOpen && (
-          <ChatView
-            currentUser={currentUser}
-            allPlayers={allPlayers}
-            initialDmPeer={chatInitialPeer}
-            wsEvents={wsEvent}
-            onClose={() => {
-              setChatOpen(false);
-              setChatInitialPeer(null);
-              loadNotificationsAndChats();
-            }}
-            onOpenProfile={handleOpenProfile}
-          />
+          <Suspense fallback={null}>
+            <ChatView
+              currentUser={currentUser}
+              allPlayers={allPlayers}
+              initialDmPeer={chatInitialPeer}
+              wsEvents={wsEvent}
+              onClose={() => {
+                setChatOpen(false);
+                setChatInitialPeer(null);
+                loadNotificationsAndChats();
+              }}
+              onOpenProfile={handleOpenProfile}
+            />
+          </Suspense>
         )}
 
         {/* Notifications Overlay */}
         {notifOpen && (
-          <NotificationsView
-            notifications={notifications}
-            onClose={() => setNotifOpen(false)}
-            onMarkAllRead={async () => {
-              optimisticReadAllAtRef.current = Date.now();
-              setNotifications((prev) => {
-                prev.forEach((n) => optimisticReadNotifIdsRef.current.add(n.id));
-                return prev.map((n) => ({ ...n, is_read: true }));
-              });
-              await api.markAllNotificationsRead();
-            }}
-            onMarkOneRead={(notif) => {
-              markSingleNotificationRead(notif).catch(() => {});
-            }}
-            onSelectNotification={handleSelectNotification}
-          />
+          <Suspense fallback={null}>
+            <NotificationsView
+              notifications={notifications}
+              onClose={() => setNotifOpen(false)}
+              onMarkAllRead={async () => {
+                optimisticReadAllAtRef.current = Date.now();
+                setNotifications((prev) => {
+                  prev.forEach((n) => optimisticReadNotifIdsRef.current.add(n.id));
+                  return prev.map((n) => ({ ...n, is_read: true }));
+                });
+                await api.markAllNotificationsRead();
+              }}
+              onMarkOneRead={(notif) => {
+                markSingleNotificationRead(notif).catch(() => {});
+              }}
+              onSelectNotification={handleSelectNotification}
+            />
+          </Suspense>
         )}
 
         {/* Focused Post Modal (from notification click) */}
@@ -2167,57 +2292,61 @@ export default function App() {
         )}
         {/* Transfer Coin Modal */}
         {transferOpen && (
-          <TransferCoinModal
-            currentUser={currentUser}
-            allPlayers={allPlayers}
-            initialRecipient={transferInitialRecipient}
-            onClose={() => {
-              setTransferOpen(false);
-              setTransferInitialRecipient(null);
-            }}
-            onTransferSuccess={({ senderCoins, recipient, amount }) => {
-              const isSenderOwner = Boolean(
-                currentUser.is_owner ||
-                  currentUser.role === 'owner' ||
-                  currentUser.telegram_id === 6189849073
-              );
-              if (!isSenderOwner) {
-                setCurrentUser((prev) => (prev ? { ...prev, coins: senderCoins } : prev));
-              }
-              setAllPlayers((prev) =>
-                prev.map((p) => (p.id === recipient.id ? { ...p, coins: recipient.coins } : p))
-              );
-              setTransferOpen(false);
-              setTransferInitialRecipient(null);
-              showTransferToast({
-                id: `sent-${Date.now()}`,
-                kind: 'sent',
-                text: `Berhasil kirim ${formatNumber(amount)} coin ke @${recipient.username}`,
-              });
-            }}
-          />
+          <Suspense fallback={null}>
+            <TransferCoinModal
+              currentUser={currentUser}
+              allPlayers={allPlayers}
+              initialRecipient={transferInitialRecipient}
+              onClose={() => {
+                setTransferOpen(false);
+                setTransferInitialRecipient(null);
+              }}
+              onTransferSuccess={({ senderCoins, recipient, amount }) => {
+                const isSenderOwner = Boolean(
+                  currentUser.is_owner ||
+                    currentUser.role === 'owner' ||
+                    currentUser.telegram_id === 6189849073
+                );
+                if (!isSenderOwner) {
+                  setCurrentUser((prev) => (prev ? { ...prev, coins: senderCoins } : prev));
+                }
+                setAllPlayers((prev) =>
+                  prev.map((p) => (p.id === recipient.id ? { ...p, coins: recipient.coins } : p))
+                );
+                setTransferOpen(false);
+                setTransferInitialRecipient(null);
+                showTransferToast({
+                  id: `sent-${Date.now()}`,
+                  kind: 'sent',
+                  text: `Berhasil kirim ${formatNumber(amount)} coin ke @${recipient.username}`,
+                });
+              }}
+            />
+          </Suspense>
         )}
 
         {/* Owner Panel Modal (Broadcast & Bagi-Bagi Coin WIB) */}
         {ownerPanelOpen && isCurrentUserOwner && (
-          <OwnerPanelModal
-            broadcasts={ownerAllBroadcasts}
-            giveaways={giveaways}
-            stats={ownerStats}
-            onClose={() => setOwnerPanelOpen(false)}
-            onStateChanged={async () => {
-              await loadOwnerPanelState();
-              broadcastOwnerPanelUpdate();
-            }}
-            onViewProfile={(username) => {
-              setOwnerPanelOpen(false);
-              handleOpenProfile(username);
-            }}
-            onTransferToUser={(player) => {
-              setOwnerPanelOpen(false);
-              openTransferModal(player);
-            }}
-          />
+          <Suspense fallback={null}>
+            <OwnerPanelModal
+              broadcasts={ownerAllBroadcasts}
+              giveaways={giveaways}
+              stats={ownerStats}
+              onClose={() => setOwnerPanelOpen(false)}
+              onStateChanged={async () => {
+                await loadOwnerPanelState();
+                broadcastOwnerPanelUpdate();
+              }}
+              onViewProfile={(username) => {
+                setOwnerPanelOpen(false);
+                handleOpenProfile(username);
+              }}
+              onTransferToUser={(player) => {
+                setOwnerPanelOpen(false);
+                openTransferModal(player);
+              }}
+            />
+          </Suspense>
         )}
 
         {/* Real-time Coin Transfer Toast Popup */}

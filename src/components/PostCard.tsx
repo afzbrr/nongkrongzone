@@ -79,7 +79,7 @@ interface PostCardProps {
   pinContext?: 'feed' | 'profile';
 }
 
-export const PostCard: React.FC<PostCardProps> = ({
+const PostCardComponent: React.FC<PostCardProps> = ({
   post,
   currentUser,
   onOpenProfile,
@@ -809,3 +809,5 @@ export const PostCard: React.FC<PostCardProps> = ({
     </article>
   );
 };
+
+export const PostCard = React.memo(PostCardComponent);

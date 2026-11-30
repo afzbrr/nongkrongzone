@@ -58,6 +58,7 @@ export function sanitizeMediaUrl(url?: string | null): string | null {
   if (!url) return null;
   const trimmed = url.trim();
   if (trimmed.startsWith('/uploads/')) return trimmed;
+  if (trimmed.startsWith('/api/media/')) return trimmed;
   if (trimmed.startsWith('/src/assets/')) return trimmed;
   if (
     /^data:(image\/(png|jpe?g|webp|gif|heic)|video\/(mp4|webm|quicktime|x-m4v)|audio\/(webm|ogg|mp4|mpeg|mp3|wav|aac|x-m4a|flac)(;[^;,]+)?);base64,[A-Za-z0-9+/=]+$/i.test(

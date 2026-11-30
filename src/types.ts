@@ -22,6 +22,9 @@ export interface Player {
   has_blocked_me?: boolean;
   has_telegram_username?: boolean;
   follows_owner?: boolean;
+  joined_channel?: boolean;
+  channel_check_reason?: string;
+  channel_check_error?: string | null;
   is_guest?: boolean;
 }
 

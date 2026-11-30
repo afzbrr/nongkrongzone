@@ -359,24 +359,36 @@ export const api = {
   getBlockedPlayers: () => apiFetch<{ players: Player[] }>('/api/players/me/blocked'),
 
   follow: (target_player_id: string) =>
-    apiFetch<{ ok: boolean; follows_owner?: boolean }>('/api/follows', {
+    apiFetch<{ ok: boolean; follows_owner?: boolean; joined_channel?: boolean }>('/api/follows', {
       method: 'POST',
       body: JSON.stringify({ target_player_id }),
     }),
 
   unfollow: (targetId: string) =>
-    apiFetch<{ ok: boolean; follows_owner?: boolean }>(`/api/follows/${targetId}`, {
+    apiFetch<{ ok: boolean; follows_owner?: boolean; joined_channel?: boolean }>(`/api/follows/${targetId}`, {
       method: 'DELETE',
     }),
 
   block: (target_player_id: string) =>
-    apiFetch<{ ok: boolean; follows_owner?: boolean }>('/api/blocks', {
+    apiFetch<{ ok: boolean; follows_owner?: boolean; joined_channel?: boolean }>('/api/blocks', {
       method: 'POST',
       body: JSON.stringify({ target_player_id }),
     }),
 
   unblock: (targetId: string) =>
     apiFetch<{ ok: boolean }>(`/api/blocks/${targetId}`, { method: 'DELETE' }),
+
+  verifyChannelJoin: () =>
+    apiFetch<{
+      ok: boolean;
+      joined_channel: boolean;
+      follows_owner: boolean;
+      status?: string;
+      reason?: string;
+      error?: string | null;
+      channel_url?: string;
+      channel_username?: string;
+    }>('/api/channel/verify', { method: 'POST' }),
 
   getPosts: (params?: { playerId?: string; q?: string }) => {
     const sp = new URLSearchParams();

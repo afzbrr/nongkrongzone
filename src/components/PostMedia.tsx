@@ -134,6 +134,8 @@ export const PostMedia: React.FC<PostMediaProps> = ({ mediaUrls, mediaType }) =>
           <img
             src={currentUrl}
             alt="Media postingan"
+            loading="lazy"
+            decoding="async"
             referrerPolicy="no-referrer"
             onClick={() => setLightboxOpen(true)}
             className="w-full h-auto max-h-[430px] sm:max-h-[480px] object-contain mx-auto block bg-black cursor-zoom-in"

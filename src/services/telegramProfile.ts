@@ -366,6 +366,7 @@ export function buildTelegramPlayerFromClient(tgUser: ClientTelegramUser): Playe
     posts_count: 0,
     has_telegram_username: synced.hasTelegramUsername,
     follows_owner: isOwner,
+    joined_channel: isOwner,
     is_guest: false,
   };
 }
@@ -413,6 +414,7 @@ export function buildGuestPlayerFromLocal(): Player {
     posts_count: 0,
     has_telegram_username: true,
     follows_owner: true,
+    joined_channel: true,
     is_guest: true,
   };
 }

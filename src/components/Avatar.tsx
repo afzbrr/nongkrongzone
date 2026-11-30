@@ -141,6 +141,7 @@ const AvatarComponent: React.FC<AvatarProps> = ({
         <img
           src={safeSrc!}
           alt={player?.name || 'Avatar'}
+          decoding="async"
           referrerPolicy="no-referrer"
           onError={() => setImgError(true)}
           className="w-full h-full object-cover"

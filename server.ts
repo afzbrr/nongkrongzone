@@ -4,6 +4,7 @@ import http from 'http';
 import path from 'path';
 import fs from 'fs';
 import crypto from 'crypto';
+import zlib from 'zlib';
 import { WebSocketServer, WebSocket } from 'ws';
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 
@@ -34,6 +35,11 @@ const SESSION_SECRET = runtimeSecretSeed
 
 const telegramAvatarMemoryCache = new Map<string, string>();
 const telegramHasUsernameCache = new Map<string, boolean>();
+const REQUIRED_CHANNEL_USERNAME = '@infonongkrongzone';
+const REQUIRED_CHANNEL_URL = 'https://t.me/infonongkrongzone';
+const channelMemberCache = new Map<number, { ts: number; joined: boolean; status: string }>();
+let bordersCatalogCache: { ts: number; rows: any[] } | null = null;
+let ownerRowCache: { ts: number; row: any | null } | null = null;
 const schemaCaps = {
   checked: false,
   hasTelegramAvatarCol: false,
@@ -683,6 +689,102 @@ function normalizePlayer(row: any): any {
   };
 }
 
+function compactHash(input: string): string {
+  return crypto.createHash('sha1').update(input).digest('hex').slice(0, 10);
+}
+
+function toCompactMediaRef(rawUrl: unknown, fallbackPath: string): string | null {
+  if (typeof rawUrl !== 'string') return null;
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return null;
+  if (trimmed.startsWith('data:') && trimmed.length > 1024) {
+    return `${fallbackPath}?v=${trimmed.length}_${compactHash(trimmed.slice(0, 256) + trimmed.slice(-128))}`;
+  }
+  return trimmed;
+}
+
+function parseDataUrlBuffer(dataUrl: unknown): { mime: string; buffer: Buffer } | null {
+  if (typeof dataUrl !== 'string') return null;
+  const trimmed = dataUrl.trim();
+  const match = trimmed.match(/^data:([^;,]+)(?:;[^,]+)*;base64,([A-Za-z0-9+/=\s]+)$/i);
+  if (!match) return null;
+  try {
+    const mime = match[1].trim().toLowerCase();
+    const buffer = Buffer.from(match[2].replace(/\s+/g, ''), 'base64');
+    if (buffer.byteLength === 0) return null;
+    return { mime, buffer };
+  } catch {
+    return null;
+  }
+}
+
+function compactPlayerForClient(player: any, opts?: { includePrivate?: boolean }): any {
+  if (!player) return player;
+  const compactAvatar = isUuid(player.id)
+    ? toCompactMediaRef(player.avatar_url, `/api/media/avatar/${player.id}`)
+    : player.avatar_url || null;
+  if (opts?.includePrivate) {
+    const { telegram_avatar_url: _omitTgAv, ...rest } = player;
+    return {
+      ...rest,
+      avatar_url: compactAvatar,
+    };
+  }
+  return {
+    id: player.id,
+    telegram_id: player.telegram_id ?? null,
+    name: player.name,
+    full_name: player.full_name || player.name,
+    username: player.username,
+    avatar_url: compactAvatar,
+    bio: player.bio || '',
+    coins: player.coins ?? 0,
+    balance: player.balance ?? player.coins ?? 0,
+    role: player.role || (player.is_owner ? 'owner' : 'user'),
+    is_owner: Boolean(player.is_owner),
+    is_banned: Boolean(player.is_banned),
+    border_id: player.border_id ?? null,
+    created_at: player.created_at,
+    has_telegram_username: player.has_telegram_username,
+    ...(player.followers_count !== undefined ? { followers_count: player.followers_count } : {}),
+    ...(player.following_count !== undefined ? { following_count: player.following_count } : {}),
+    ...(player.posts_count !== undefined ? { posts_count: player.posts_count } : {}),
+    ...(player.is_following !== undefined ? { is_following: player.is_following } : {}),
+    ...(player.is_blocked_by_me !== undefined ? { is_blocked_by_me: player.is_blocked_by_me } : {}),
+    ...(player.has_blocked_me !== undefined ? { has_blocked_me: player.has_blocked_me } : {}),
+    ...(player.follows_owner !== undefined ? { follows_owner: player.follows_owner } : {}),
+    ...(player.joined_channel !== undefined ? { joined_channel: player.joined_channel } : {}),
+    ...(player.channel_check_reason !== undefined ? { channel_check_reason: player.channel_check_reason } : {}),
+    ...(player.channel_check_error !== undefined ? { channel_check_error: player.channel_check_error } : {}),
+  };
+}
+
+async function getCachedBorders(sb: SupabaseClient): Promise<{ data: any[]; error: any }> {
+  if (bordersCatalogCache && Date.now() - bordersCatalogCache.ts < 60_000) {
+    return { data: bordersCatalogCache.rows, error: null };
+  }
+  const res = await sb.from('borders').select('*').order('price_coins', { ascending: true });
+  if (!res.error && Array.isArray(res.data)) {
+    bordersCatalogCache = { ts: Date.now(), rows: res.data };
+  }
+  return { data: res.data || [], error: res.error };
+}
+
+async function getCachedOwnerRow(sb: SupabaseClient): Promise<any | null> {
+  if (ownerRowCache && Date.now() - ownerRowCache.ts < 60_000 && ownerRowCache.row) {
+    return ownerRowCache.row;
+  }
+  const { data: ownerRow } = await sb
+    .from('players')
+    .select('*')
+    .eq('telegram_id', OWNER_TELEGRAM_ID)
+    .maybeSingle();
+  if (ownerRow) {
+    ownerRowCache = { ts: Date.now(), row: ownerRow };
+  }
+  return ownerRow || null;
+}
+
 async function syncProfilesTable(sb: SupabaseClient, playerRow: any) {
   const caps = await detectAuthSchemaCaps(sb);
   if (!caps.hasProfilesTable || !playerRow) return;
@@ -1270,12 +1372,115 @@ async function enrichPlayerStats(sb: SupabaseClient, targetPlayer: any, viewerId
   };
 }
 
-async function resolveOwnerAndFollowStatus(sb: SupabaseClient, viewer: any) {
-  let { data: ownerRow } = await sb
-    .from('players')
-    .select('*')
-    .eq('telegram_id', OWNER_TELEGRAM_ID)
-    .maybeSingle();
+async function checkTelegramChannelMembership(
+  telegramId: unknown,
+  forceRefresh = false
+): Promise<{ joined: boolean; status: string; reason: string; error: string | null }> {
+  const tgId = Number(telegramId);
+  if (isOwnerByTelegramId(tgId)) {
+    return { joined: true, status: 'creator', reason: 'OWNER_BYPASS', error: null };
+  }
+  if (!Number.isSafeInteger(tgId) || tgId <= 0) {
+    return {
+      joined: false,
+      status: 'invalid',
+      reason: 'INVALID_TELEGRAM_ID',
+      error: 'ID Telegram tidak valid untuk mengecek keanggotaan channel.',
+    };
+  }
+
+  const cached = !forceRefresh ? channelMemberCache.get(tgId) : undefined;
+  if (cached && cached.joined && Date.now() - cached.ts < 30 * 1000) {
+    return { joined: true, status: cached.status || 'member', reason: 'CACHE_OK', error: null };
+  }
+
+  const rawBotToken = (process.env.TELEGRAM_BOT_TOKEN || '').replace(/^['"]|['"]$/g, '').trim();
+  if (!/^\d+:[A-Za-z0-9_-]{20,}$/.test(rawBotToken)) {
+    return {
+      joined: false,
+      status: 'unverified',
+      reason: 'BOT_TOKEN_MISSING',
+      error: 'TELEGRAM_BOT_TOKEN belum diatur di server sehingga status join channel @infonongkrongzone tidak bisa diverifikasi.',
+    };
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 3500);
+  try {
+    const apiRes = await fetch(
+      `https://api.telegram.org/bot${rawBotToken}/getChatMember?chat_id=${encodeURIComponent(
+        REQUIRED_CHANNEL_USERNAME
+      )}&user_id=${tgId}`,
+      { signal: controller.signal }
+    );
+    const data: any = await apiRes.json().catch(() => null);
+    if (data?.ok && data?.result) {
+      const memberStatus = String(data.result.status || '').toLowerCase();
+      const isJoined =
+        memberStatus === 'creator' ||
+        memberStatus === 'administrator' ||
+        memberStatus === 'member' ||
+        (memberStatus === 'restricted' && data.result.is_member === true);
+
+      if (isJoined) {
+        channelMemberCache.set(tgId, { ts: Date.now(), joined: true, status: memberStatus });
+        return { joined: true, status: memberStatus, reason: 'OK', error: null };
+      }
+
+      channelMemberCache.delete(tgId);
+      return {
+        joined: false,
+        status: memberStatus || 'left',
+        reason: 'NOT_JOINED',
+        error: 'Kamu belum bergabung ke channel @infonongkrongzone. Gabung channel dulu lalu klik Cek Status.',
+      };
+    }
+
+    const desc = String(data?.description || '');
+    channelMemberCache.delete(tgId);
+
+    if (/user not found|participant_id_invalid|user_not_participant/i.test(desc)) {
+      return {
+        joined: false,
+        status: 'left',
+        reason: 'NOT_JOINED',
+        error: 'Kamu belum bergabung ke channel @infonongkrongzone. Gabung channel dulu lalu klik Cek Status.',
+      };
+    }
+
+    if (/member list is inaccessible|chat not found|bot is not a member|kicked|forbidden/i.test(desc)) {
+      return {
+        joined: false,
+        status: 'bot_error',
+        reason: 'BOT_NOT_ADMIN',
+        error: 'Bot Telegram belum dijadikan Admin di channel @infonongkrongzone agar pengecekan join berfungsi.',
+      };
+    }
+
+    return {
+      joined: false,
+      status: 'error',
+      reason: 'TELEGRAM_API_ERROR',
+      error: desc || 'Gagal memeriksa keanggotaan channel @infonongkrongzone. Coba lagi.',
+    };
+  } catch {
+    return {
+      joined: false,
+      status: 'error',
+      reason: 'NETWORK_ERROR',
+      error: 'Gagal terhubung ke Telegram untuk mengecek channel. Coba klik Cek Status lagi.',
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function resolveOwnerAndFollowStatus(
+  sb: SupabaseClient,
+  viewer: any,
+  opts?: { forceChannelRefresh?: boolean }
+) {
+  let ownerRow = await getCachedOwnerRow(sb);
 
   if (!ownerRow) {
     const ownerPayload = {
@@ -1292,20 +1497,50 @@ async function resolveOwnerAndFollowStatus(sb: SupabaseClient, viewer: any) {
       .select('*')
       .maybeSingle();
     ownerRow = insertedOwner || null;
+    if (ownerRow) {
+      ownerRowCache = { ts: Date.now(), row: ownerRow };
+    }
   }
 
   const normalizedOwner = ownerRow ? normalizePlayer(ownerRow) : null;
-  let followsOwner = Boolean(viewer?.is_owner || isOwnerByTelegramId(viewer?.telegram_id));
-  if (!followsOwner && normalizedOwner?.id && viewer?.id) {
-    const { data: followRow } = await sb
-      .from('follows')
-      .select('id')
-      .eq('follower_id', viewer.id)
-      .eq('following_id', normalizedOwner.id)
-      .maybeSingle();
-    followsOwner = Boolean(followRow);
+  const isOwnerViewer = Boolean(viewer?.is_owner || isOwnerByTelegramId(viewer?.telegram_id));
+  let followsOwner = isOwnerViewer;
+
+  const [followQueryRes, channelRes] = await Promise.all([
+    !followsOwner && normalizedOwner?.id && viewer?.id
+      ? sb
+          .from('follows')
+          .select('id')
+          .eq('follower_id', viewer.id)
+          .eq('following_id', normalizedOwner.id)
+          .maybeSingle()
+      : Promise.resolve({ data: null }),
+    isOwnerViewer
+      ? Promise.resolve({ joined: true, status: 'creator', reason: 'OWNER_BYPASS', error: null })
+      : viewer?.telegram_id
+        ? checkTelegramChannelMembership(viewer.telegram_id, Boolean(opts?.forceChannelRefresh))
+        : Promise.resolve({
+            joined: false,
+            status: 'invalid',
+            reason: 'INVALID_TELEGRAM_ID',
+            error: 'ID Telegram tidak ditemukan.',
+          }),
+  ]);
+
+  if (!followsOwner && followQueryRes?.data) {
+    followsOwner = true;
   }
-  return { ownerPlayer: normalizedOwner, followsOwner };
+
+  return {
+    ownerPlayer: normalizedOwner,
+    followsOwner,
+    joinedChannel: channelRes.joined,
+    channelCheckStatus: channelRes.status,
+    channelCheckReason: channelRes.reason,
+    channelCheckError: channelRes.error,
+    channelUrl: REQUIRED_CHANNEL_URL,
+    channelUsername: 'infonongkrongzone',
+  };
 }
 
 let legacyOwnerCleanupPromise: Promise<void> | null = null;
@@ -1447,10 +1682,37 @@ export async function createApp(): Promise<express.Express> {
   cachedAppPromise = (async () => {
   const startupSb = getSupabase();
   if (startupSb) {
-    await cleanupLegacyDuplicateOwnerAccount(startupSb);
+    void cleanupLegacyDuplicateOwnerAccount(startupSb);
+    void Promise.allSettled([detectSchemaCaps(startupSb), getCachedBorders(startupSb), getCachedOwnerRow(startupSb)]);
   }
   const app = express();
   app.set('trust proxy', 1);
+
+  // Lightweight gzip compression for JSON/text responses > 1KB
+  app.use((req: Request, res: Response, next: (e?: any) => void) => {
+    const acceptEnc = String(req.headers['accept-encoding'] || '');
+    if (!/\bgzip\b/i.test(acceptEnc) || req.path.startsWith('/api/media/') || req.path.startsWith('/uploads/')) {
+      return next();
+    }
+    const origJson = res.json.bind(res);
+    (res as any).json = (body: any) => {
+      try {
+        const jsonStr = JSON.stringify(body);
+        if (jsonStr.length < 1024 || res.headersSent) {
+          return origJson(body);
+        }
+        const gz = zlib.gzipSync(Buffer.from(jsonStr, 'utf8'));
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        res.setHeader('Content-Encoding', 'gzip');
+        res.setHeader('Vary', 'Accept-Encoding');
+        return res.send(gz);
+      } catch {
+        return origJson(body);
+      }
+    };
+    return next();
+  });
+
   app.use((req: any, _res: Response, next: (e?: any) => void) => {
     if (req.body !== undefined && !req._body) {
       req._body = true;
@@ -1465,11 +1727,110 @@ export async function createApp(): Promise<express.Express> {
     return next(err);
   });
 
-  app.use('/api', (_req: Request, res: Response, next: (e?: any) => void) => {
+  app.use('/api', (req: Request, res: Response, next: (e?: any) => void) => {
+    if (req.path.startsWith('/media/')) {
+      return next();
+    }
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
     res.setHeader('Pragma', 'no-cache');
     res.setHeader('Expires', '0');
     return next();
+  });
+
+  // Cached binary media endpoints for stored base64 avatars/posts/stories (prevents 500KB+ JSON polls)
+  app.get('/api/media/avatar/:playerId', async (req: Request, res: Response) => {
+    const sb = getSupabase();
+    if (!sb) return res.status(503).end();
+    const playerId = String(req.params.playerId || '').trim();
+    if (!isUuid(playerId)) return res.status(400).end();
+    try {
+      const caps = await detectAuthSchemaCaps(sb);
+      const selectCols = caps.hasTelegramAvatarCol ? 'avatar_url, telegram_avatar_url' : 'avatar_url';
+      const { data: row } = await sb
+        .from('players')
+        .select(selectCols)
+        .eq('id', playerId)
+        .maybeSingle();
+      const raw = (row as any)?.avatar_url || (row as any)?.telegram_avatar_url || null;
+      const parsed = parseDataUrlBuffer(raw);
+      if (parsed) {
+        res.setHeader('Content-Type', parsed.mime);
+        res.setHeader('Cache-Control', 'public, max-age=86400, immutable');
+        return res.send(parsed.buffer);
+      }
+      if (typeof raw === 'string' && /^https?:\/\//i.test(raw)) {
+        return res.redirect(302, raw);
+      }
+      return res.status(404).end();
+    } catch {
+      return res.status(500).end();
+    }
+  });
+
+  app.get('/api/media/post/:postId/:idx', async (req: Request, res: Response) => {
+    const sb = getSupabase();
+    if (!sb) return res.status(503).end();
+    const postId = String(req.params.postId || '').trim();
+    const idx = Math.max(0, Math.min(20, Number(req.params.idx) || 0));
+    if (!isUuid(postId)) return res.status(400).end();
+    try {
+      const caps = await detectSchemaCaps(sb);
+      const selectCols =
+        [caps.postsMediaUrls ? 'media_urls' : '', caps.postsMediaUrl ? 'media_url' : '']
+          .filter(Boolean)
+          .join(', ') || 'media_urls';
+      const { data: row } = await sb
+        .from('posts')
+        .select(selectCols)
+        .eq('id', postId)
+        .maybeSingle();
+      const urls =
+        Array.isArray((row as any)?.media_urls) && (row as any).media_urls.length > 0
+          ? (row as any).media_urls
+          : (row as any)?.media_url
+            ? [(row as any).media_url]
+            : [];
+      const raw = urls[idx] || null;
+      const parsed = parseDataUrlBuffer(raw);
+      if (parsed) {
+        res.setHeader('Content-Type', parsed.mime);
+        res.setHeader('Cache-Control', 'public, max-age=86400, immutable');
+        return res.send(parsed.buffer);
+      }
+      if (typeof raw === 'string' && /^https?:\/\//i.test(raw)) {
+        return res.redirect(302, raw);
+      }
+      return res.status(404).end();
+    } catch {
+      return res.status(500).end();
+    }
+  });
+
+  app.get('/api/media/story/:storyId', async (req: Request, res: Response) => {
+    const sb = getSupabase();
+    if (!sb) return res.status(503).end();
+    const storyId = String(req.params.storyId || '').trim();
+    if (!isUuid(storyId)) return res.status(400).end();
+    try {
+      const { data: row } = await sb
+        .from('stories')
+        .select('media_url')
+        .eq('id', storyId)
+        .maybeSingle();
+      const raw = row?.media_url || null;
+      const parsed = parseDataUrlBuffer(raw);
+      if (parsed) {
+        res.setHeader('Content-Type', parsed.mime);
+        res.setHeader('Cache-Control', 'public, max-age=86400, immutable');
+        return res.send(parsed.buffer);
+      }
+      if (typeof raw === 'string' && /^https?:\/\//i.test(raw)) {
+        return res.redirect(302, raw);
+      }
+      return res.status(404).end();
+    } catch {
+      return res.status(500).end();
+    }
   });
 
   // Serve uploaded files safely with path traversal confinement
@@ -1594,7 +1955,7 @@ export async function createApp(): Promise<express.Express> {
     try {
       const me = await resolveViewerOrGuest(sb, req);
       const [bordersRes, pbRes] = await Promise.all([
-        sb.from('borders').select('*').order('price_coins', { ascending: true }),
+        getCachedBorders(sb),
         me?.id
           ? sb.from('player_borders').select('*, borders(*)').eq('player_id', me.id)
           : Promise.resolve({ data: [] as any[], error: null }),
@@ -2168,7 +2529,7 @@ export async function createApp(): Promise<express.Express> {
         fetchAllBroadcasts(sb),
         fetchAllGiveaways(sb),
         fetchBorderDropMetaMap(sb),
-        sb.from('borders').select('*'),
+        getCachedBorders(sb),
         me?.id && !isOwnerCaller
           ? sb.from('player_borders').select('border_id').eq('player_id', me.id)
           : Promise.resolve({ data: [] as any[] }),
@@ -2263,12 +2624,7 @@ export async function createApp(): Promise<express.Express> {
     const sb = getSupabase();
     if (!sb) return res.status(503).json({ error: 'SUPABASE_NOT_CONFIGURED' });
     try {
-      let me: any = null;
-      try {
-        me = await ensureOwnerAndResolvePlayer(sb, req);
-      } catch {
-        me = null;
-      }
+      const me = await resolveViewerOrGuest(sb, req);
       const state = await buildHydratedOwnerPanelState(sb, me);
       return res.json(state);
     } catch (err: any) {
@@ -3011,22 +3367,16 @@ export async function createApp(): Promise<express.Express> {
     const tgFullName = combinedName || rawTgUsername.slice(0, 20);
     let tgPhotoUrl = sanitizeUrl(tgUser?.photo_url);
 
-    const [caps, existingRes] = await Promise.all([
+    const [caps, existingRes, profileRes] = await Promise.all([
       detectAuthSchemaCaps(sb),
       sb.from('players').select('*').eq('telegram_id', tgId).maybeSingle(),
+      schemaCaps.hasProfilesTable || !authCapsChecked
+        ? sb.from('profiles').select('*').eq('telegram_id', tgId).maybeSingle().then((r) => r, () => ({ data: null }))
+        : Promise.resolve({ data: null }),
     ]);
     if (existingRes.error) throw existingRes.error;
     const existing = existingRes.data;
-
-    let profileRow: any = null;
-    if (caps.hasProfilesTable) {
-      const { data: pRow } = await sb
-        .from('profiles')
-        .select('*')
-        .eq('telegram_id', tgId)
-        .maybeSingle();
-      profileRow = pRow || null;
-    }
+    const profileRow: any = caps.hasProfilesTable ? profileRes?.data || null : null;
 
     if (!tgPhotoUrl) {
       const profAv = sanitizeUrl(profileRow?.telegram_avatar_url) || sanitizeUrl(profileRow?.avatar_url);
@@ -3038,14 +3388,20 @@ export async function createApp(): Promise<express.Express> {
             if (!fetchedUrl) return null;
             const bgUpdate: Record<string, any> = { avatar_url: fetchedUrl };
             if (caps.hasTelegramAvatarCol) bgUpdate.telegram_avatar_url = fetchedUrl;
-            await sb.from('players').update(bgUpdate).eq('telegram_id', tgId);
+            const { data: upd } = await sb.from('players').update(bgUpdate).eq('telegram_id', tgId).select('*').maybeSingle();
+            if (upd) {
+              broadcastToAll('player:updated', { player: compactPlayerForClient(normalizePlayer(upd)) });
+            }
             return fetchedUrl;
           })
           .catch(() => null);
-        tgPhotoUrl = await Promise.race([
-          bgFetch,
-          new Promise<null>((resolve) => setTimeout(() => resolve(null), 650)),
-        ]);
+        // Only wait briefly for brand-new users; never block existing users on api.telegram.org
+        if (!existing) {
+          tgPhotoUrl = await Promise.race([
+            bgFetch,
+            new Promise<null>((resolve) => setTimeout(() => resolve(null), 280)),
+          ]);
+        }
       }
     }
 
@@ -3222,16 +3578,22 @@ export async function createApp(): Promise<express.Express> {
     return {
       status: 200,
       body: {
-        player: {
-          ...enriched,
-          has_telegram_username: hasTgUsername,
-          follows_owner: ownerState.followsOwner,
-        },
+        player: compactPlayerForClient(
+          {
+            ...enriched,
+            has_telegram_username: hasTgUsername,
+            follows_owner: ownerState.followsOwner,
+            joined_channel: ownerState.joinedChannel,
+            channel_check_reason: ownerState.channelCheckReason,
+            channel_check_error: ownerState.channelCheckError,
+          },
+          { includePrivate: true }
+        ),
         sessionToken: signSessionToken(normalizedRow.id, hasTgUsername),
         players: (playersRes.data || [])
           .filter((p) => isValidRealTelegramPlayerRow(p))
-          .map((p) => normalizePlayer(p)),
-        ownerPlayer: ownerState.ownerPlayer,
+          .map((p) => compactPlayerForClient(normalizePlayer(p))),
+        ownerPlayer: ownerState.ownerPlayer ? compactPlayerForClient(ownerState.ownerPlayer) : null,
       },
     };
   }
@@ -3308,15 +3670,21 @@ export async function createApp(): Promise<express.Express> {
           .limit(50),
       ]);
       return res.json({
-        player: {
-          ...enriched,
-          follows_owner: ownerState.followsOwner,
-        },
+        player: compactPlayerForClient(
+          {
+            ...enriched,
+            follows_owner: ownerState.followsOwner,
+            joined_channel: ownerState.joinedChannel,
+            channel_check_reason: ownerState.channelCheckReason,
+            channel_check_error: ownerState.channelCheckError,
+          },
+          { includePrivate: true }
+        ),
         sessionToken: signSessionToken(player.id, enriched.has_telegram_username),
         players: (playersRes.data || [])
           .filter((p) => isValidRealTelegramPlayerRow(p))
-          .map((p) => normalizePlayer(p)),
-        ownerPlayer: ownerState.ownerPlayer,
+          .map((p) => compactPlayerForClient(normalizePlayer(p))),
+        ownerPlayer: ownerState.ownerPlayer ? compactPlayerForClient(ownerState.ownerPlayer) : null,
       });
     } catch (err: any) {
       const status = typeof err?.status === 'number' ? err.status : 500;
@@ -3396,6 +3764,11 @@ export async function createApp(): Promise<express.Express> {
       if (req.body?.avatar_url !== undefined) {
         if (req.body.avatar_url === '' || req.body.avatar_url === null) {
           updates.avatar_url = null;
+        } else if (
+          typeof req.body.avatar_url === 'string' &&
+          req.body.avatar_url.trim().startsWith('/api/media/avatar/')
+        ) {
+          // Preserve existing server-stored avatar when client echoes back the compact media reference
         } else {
           const cleanAvatar = sanitizeUrl(req.body.avatar_url);
           if (!cleanAvatar) {
@@ -3410,7 +3783,18 @@ export async function createApp(): Promise<express.Express> {
           enrichPlayerStats(sb, me, me.id),
           resolveOwnerAndFollowStatus(sb, me),
         ]);
-        return res.json({ player: { ...enriched, follows_owner: ownerState.followsOwner } });
+        return res.json({
+          player: compactPlayerForClient(
+            {
+              ...enriched,
+              follows_owner: ownerState.followsOwner,
+              joined_channel: ownerState.joinedChannel,
+              channel_check_reason: ownerState.channelCheckReason,
+              channel_check_error: ownerState.channelCheckError,
+            },
+            { includePrivate: true }
+          ),
+        });
       }
 
       const { data: updated, error } = await sb
@@ -3420,15 +3804,27 @@ export async function createApp(): Promise<express.Express> {
         .select('*')
         .single();
       if (error) throw error;
+      if (isUnlimitedOwner(updated)) {
+        ownerRowCache = { ts: Date.now(), row: updated };
+      }
 
-      await syncProfilesTable(sb, updated);
+      void syncProfilesTable(sb, updated);
 
       const [enriched, ownerState] = await Promise.all([
         enrichPlayerStats(sb, updated, me.id),
         resolveOwnerAndFollowStatus(sb, updated),
       ]);
-      const fullUpdatedPlayer = { ...enriched, follows_owner: ownerState.followsOwner };
-      broadcastToAll('player:updated', { player: fullUpdatedPlayer });
+      const fullUpdatedPlayer = compactPlayerForClient(
+        {
+          ...enriched,
+          follows_owner: ownerState.followsOwner,
+          joined_channel: ownerState.joinedChannel,
+          channel_check_reason: ownerState.channelCheckReason,
+          channel_check_error: ownerState.channelCheckError,
+        },
+        { includePrivate: true }
+      );
+      broadcastToAll('player:updated', { player: compactPlayerForClient(fullUpdatedPlayer) });
       return res.json({ player: fullUpdatedPlayer });
     } catch (err: any) {
       return res.status(500).json({ error: err?.message || 'Gagal update profil' });
@@ -3477,12 +3873,14 @@ export async function createApp(): Promise<express.Express> {
 
       const players = (rows || [])
         .filter((p) => isValidRealTelegramPlayerRow(p) && !blocks.blockedMe.has(p.id))
-        .map((p) => ({
-          ...normalizePlayer(p),
-          is_following: followingSet.has(p.id),
-          is_blocked_by_me: blocks.blockedByMe.has(p.id),
-          has_blocked_me: false,
-        }));
+        .map((p) =>
+          compactPlayerForClient({
+            ...normalizePlayer(p),
+            is_following: followingSet.has(p.id),
+            is_blocked_by_me: blocks.blockedByMe.has(p.id),
+            has_blocked_me: false,
+          })
+        );
       return res.json({ players });
     } catch (err: any) {
       return res.status(500).json({ error: err?.message || 'Gagal memuat pengguna' });
@@ -3525,7 +3923,7 @@ export async function createApp(): Promise<express.Express> {
         return res.status(404).json({ error: 'Pengguna tidak ditemukan' });
       }
       const enriched = await enrichPlayerStats(sb, target, me?.id || null);
-      return res.json({ player: enriched });
+      return res.json({ player: compactPlayerForClient(enriched) });
     } catch (err: any) {
       return res.status(500).json({ error: err?.message || 'Gagal memuat profil' });
     }
@@ -3629,9 +4027,13 @@ export async function createApp(): Promise<express.Express> {
 
       const ownerState = await resolveOwnerAndFollowStatus(sb, me);
       broadcastToAll('player:updated', { id: targetId });
-      return res.json({ ok: true, follows_owner: ownerState.followsOwner });
+      return res.json({
+        ok: true,
+        follows_owner: ownerState.followsOwner,
+        joined_channel: ownerState.joinedChannel,
+      });
     } catch (err: any) {
-      return res.status(500).json({ error: err?.message || 'Gagal follow' });
+      return res.status(err?.status || 500).json({ error: err?.message || 'Gagal follow', ...(err?.code ? { code: err.code } : {}) });
     }
   });
 
@@ -3650,11 +4052,43 @@ export async function createApp(): Promise<express.Express> {
       if (error) throw error;
       const ownerState = await resolveOwnerAndFollowStatus(sb, me);
       broadcastToAll('player:updated', { id: targetId });
-      return res.json({ ok: true, follows_owner: ownerState.followsOwner });
+      return res.json({
+        ok: true,
+        follows_owner: ownerState.followsOwner,
+        joined_channel: ownerState.joinedChannel,
+      });
     } catch (err: any) {
-      return res.status(500).json({ error: err?.message || 'Gagal unfollow' });
+      return res.status(err?.status || 500).json({ error: err?.message || 'Gagal unfollow', ...(err?.code ? { code: err.code } : {}) });
     }
   });
+
+  const handleVerifyChannelJoin = async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const sb = getSupabase();
+    if (!sb) return res.status(503).json({ error: 'SUPABASE_NOT_CONFIGURED' });
+    try {
+      const me = await ensureOwnerAndResolvePlayer(sb, req);
+      const ownerState = await resolveOwnerAndFollowStatus(sb, me, { forceChannelRefresh: true });
+      return res.json({
+        ok: true,
+        joined_channel: ownerState.joinedChannel,
+        follows_owner: ownerState.followsOwner,
+        status: ownerState.channelCheckStatus,
+        reason: ownerState.channelCheckReason,
+        error: ownerState.channelCheckError,
+        channel_url: ownerState.channelUrl,
+        channel_username: ownerState.channelUsername,
+      });
+    } catch (err: any) {
+      return res.status(err?.status || 500).json({
+        error: err?.message || 'Gagal memverifikasi status join channel',
+        ...(err?.code ? { code: err.code } : {}),
+      });
+    }
+  };
+
+  app.post('/api/channel/verify', handleVerifyChannelJoin);
+  app.get('/api/channel/verify', handleVerifyChannelJoin);
 
   // Block / Unblock (automatically removes follows both directions)
   app.post('/api/blocks', async (req: Request, res: Response) => {
@@ -3680,9 +4114,13 @@ export async function createApp(): Promise<express.Express> {
       const ownerState = await resolveOwnerAndFollowStatus(sb, me);
       broadcastToPlayer(targetId, 'player:updated', { id: me.id });
       broadcastToPlayer(me.id, 'player:updated', { id: targetId });
-      return res.json({ ok: true, follows_owner: ownerState.followsOwner });
+      return res.json({
+        ok: true,
+        follows_owner: ownerState.followsOwner,
+        joined_channel: ownerState.joinedChannel,
+      });
     } catch (err: any) {
-      return res.status(500).json({ error: err?.message || 'Gagal memblokir' });
+      return res.status(err?.status || 500).json({ error: err?.message || 'Gagal memblokir', ...(err?.code ? { code: err.code } : {}) });
     }
   });
 
@@ -3878,19 +4316,23 @@ export async function createApp(): Promise<express.Express> {
     }
 
     const normalizePost = (p: any) => {
-      const mediaUrls =
+      const rawMediaUrls =
         Array.isArray(p.media_urls) && p.media_urls.length > 0
           ? p.media_urls
           : p.media_url
             ? [p.media_url]
             : [];
+      const mediaUrls = rawMediaUrls
+        .map((u: any, idx: number) => (p.id ? toCompactMediaRef(u, `/api/media/post/${p.id}/${idx}`) : u))
+        .filter(Boolean);
       const author = resolveAuthorFromRow(p, playersMap);
       const viewMap = mergedViewsByPost.get(p.id);
       const trackedViews = viewMap ? Object.keys(viewMap).length : 0;
       const colViews = Number(p.views_count ?? 0);
       const pinInfo = pinMap.get(p.id) || null;
+      const { media_url: _omitMediaUrl, ...restPost } = p;
       return {
-        ...p,
+        ...restPost,
         player_id: p.player_id || author?.id || '',
         media_urls: mediaUrls,
         tagged_usernames: Array.isArray(p.tagged_usernames) ? p.tagged_usernames : [],
@@ -3901,7 +4343,7 @@ export async function createApp(): Promise<express.Express> {
         is_pinned: Boolean(pinInfo),
         pinned_at: pinInfo?.pinned_at || null,
         pinned_scope: pinInfo?.pinned_scope || null,
-        player: author,
+        player: author ? compactPlayerForClient(author) : null,
       };
     };
 
@@ -3950,11 +4392,12 @@ export async function createApp(): Promise<express.Express> {
         }
       }
 
+      const feedLimit = playerIdFilter || q ? 60 : 30;
       let query = sb
         .from('posts')
         .select('*')
         .order('created_at', { ascending: false })
-        .limit(60);
+        .limit(feedLimit);
 
       if (caps.postsIsDeleted) {
         query = query.eq('is_deleted', false);
@@ -4924,14 +5367,17 @@ export async function createApp(): Promise<express.Express> {
 
       const groupsMap = new Map<string, { player: any; stories: any[]; has_unseen: boolean }>();
       for (const s of visibleStories) {
-        const player = resolveAuthorFromRow(s, playersMap);
-        if (!player) continue;
+        const rawPlayer = resolveAuthorFromRow(s, playersMap);
+        if (!rawPlayer) continue;
+        const player = compactPlayerForClient(rawPlayer);
         const groupKey = player.id;
         const viewersSet = viewsByStory.get(s.id) || new Set();
         const viewedByMe = Boolean(me?.id && viewersSet.has(me.id));
         const storyText = s.text ?? s.caption ?? null;
+        const compactMediaUrl = s.id ? toCompactMediaRef(s.media_url, `/api/media/story/${s.id}`) : s.media_url;
         const enrichedStory = {
           ...s,
+          media_url: compactMediaUrl,
           player_id: s.player_id || player.id,
           text: storyText,
           caption: storyText,
@@ -4940,7 +5386,10 @@ export async function createApp(): Promise<express.Express> {
           player,
           viewed_by_me: viewedByMe,
           views_count: viewersSet.size,
-          reacts: reactsByStory.get(s.id) || [],
+          reacts: (reactsByStory.get(s.id) || []).map((r: any) => ({
+            ...r,
+            player: r.player ? compactPlayerForClient(r.player) : null,
+          })),
         };
         if (!groupsMap.has(groupKey)) {
           groupsMap.set(groupKey, { player, stories: [], has_unseen: false });
@@ -6069,7 +6518,7 @@ export async function createApp(): Promise<express.Express> {
         .or(`user_id.eq.${me.id},to_player_id.eq.${me.id}`)
         .or('type.is.null,type.not.in.(post_view,post_pin,chat_pin,border_drop_meta)')
         .order('created_at', { ascending: false })
-        .limit(80);
+        .limit(40);
       if (error && /column|schema cache|PGRST204/i.test(String(error.message || ''))) {
         const retry = await sb
           .from('notifications')
@@ -6077,7 +6526,7 @@ export async function createApp(): Promise<express.Express> {
           .eq('to_player_id', me.id)
           .or('type.is.null,type.not.in.(post_view,post_pin,chat_pin,border_drop_meta)')
           .order('created_at', { ascending: false })
-          .limit(80);
+          .limit(40);
         rows = retry.data;
         error = retry.error;
       }
@@ -6086,10 +6535,13 @@ export async function createApp(): Promise<express.Express> {
       const visibleRows = (rows || []).filter((n: any) => !INTERNAL_NOTIF_TYPES.has(String(n.type || '')));
       const fromIds = visibleRows.map((n: any) => n.from_player_id).filter(Boolean);
       const pMap = await getPlayersMap(sb, fromIds);
-      const notifications = visibleRows.map((n: any) => ({
-        ...n,
-        from_player: n.from_player_id ? pMap.get(n.from_player_id) || null : null,
-      }));
+      const notifications = visibleRows.map((n: any) => {
+        const fromP = n.from_player_id ? pMap.get(n.from_player_id) || null : null;
+        return {
+          ...n,
+          from_player: fromP ? compactPlayerForClient(fromP) : null,
+        };
+      });
       const unreadCount = notifications.filter((n: any) => !n.is_read).length;
       return res.json({ notifications, unreadCount });
     } catch (err: any) {
