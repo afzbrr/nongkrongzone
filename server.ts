@@ -87,6 +87,17 @@ let schemaCapsPromise: Promise<typeof schemaCaps> | null = null;
 let authCapsChecked = false;
 let authCapsPromise: Promise<void> | null = null;
 
+function isColumnMissingError(err: any): boolean {
+  if (!err) return false;
+  const code = String(err.code || '');
+  const msg = String(err.message || '');
+  return (
+    code === '42703' ||
+    code === 'PGRST204' ||
+    /column .* does not exist|Could not find the .* column/i.test(msg)
+  );
+}
+
 async function detectAuthSchemaCaps(sb: SupabaseClient) {
   if (schemaCaps.checked || authCapsChecked) return schemaCaps;
   if (authCapsPromise) {
@@ -94,22 +105,55 @@ async function detectAuthSchemaCaps(sb: SupabaseClient) {
     return schemaCaps;
   }
   authCapsPromise = (async () => {
+    let anyTimedOut = false;
     try {
-      const quickProbe = (table: string, col: string) =>
+      const quickColProbe = (table: string, col: string, fallback = true) =>
         Promise.race([
-          sb.from(table).select(col).limit(1).then((r) => !r.error, () => false),
-          new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 1200)),
+          sb.from(table).select(col).limit(1).then(
+            (r) => {
+              if (!r.error) return true;
+              if (isColumnMissingError(r.error) || isMissingRelationError(r.error)) return false;
+              return fallback;
+            },
+            () => fallback
+          ),
+          new Promise<boolean>((resolve) =>
+            setTimeout(() => {
+              anyTimedOut = true;
+              resolve(fallback);
+            }, 3500)
+          ),
+        ]);
+      const quickTableProbe = (table: string, fallback = true) =>
+        Promise.race([
+          sb.from(table).select('id').limit(1).then(
+            (r) => {
+              if (!r.error) return true;
+              if (isMissingRelationError(r.error)) return false;
+              return fallback;
+            },
+            () => fallback
+          ),
+          new Promise<boolean>((resolve) =>
+            setTimeout(() => {
+              anyTimedOut = true;
+              resolve(fallback);
+            }, 3500)
+          ),
         ]);
       const [hasTgAv, hasProf] = await Promise.all([
-        quickProbe('players', 'telegram_avatar_url'),
-        quickProbe('profiles', 'id'),
+        quickColProbe('players', 'telegram_avatar_url', false),
+        quickTableProbe('profiles', false),
       ]);
       schemaCaps.hasTelegramAvatarCol = hasTgAv;
       schemaCaps.hasProfilesTable = hasProf;
+      if (!anyTimedOut) {
+        authCapsChecked = true;
+      }
     } catch {
       // keep defaults
     } finally {
-      authCapsChecked = true;
+      authCapsPromise = null;
     }
   })();
   await authCapsPromise;
@@ -120,6 +164,7 @@ async function detectSchemaCaps(sb: SupabaseClient) {
   if (schemaCaps.checked) return schemaCaps;
   if (schemaCapsPromise) return schemaCapsPromise;
   schemaCapsPromise = (async () => {
+    let coreOk = true;
     try {
       const fetchRowKeys = (table: string) =>
         Promise.race([
@@ -128,18 +173,35 @@ async function detectSchemaCaps(sb: SupabaseClient) {
             .select('*')
             .limit(1)
             .then(
-              (r) => ({ ok: !r.error, keys: r.data?.[0] ? new Set(Object.keys(r.data[0])) : null }),
-              () => ({ ok: false, keys: null as Set<string> | null })
+              (r) => ({
+                ok: !r.error,
+                timedOut: false,
+                missingTable: isMissingRelationError(r.error),
+                keys: !r.error && r.data?.[0] ? new Set(Object.keys(r.data[0])) : null,
+              }),
+              () => ({ ok: false, timedOut: false, missingTable: false, keys: null as Set<string> | null })
             ),
-          new Promise<{ ok: boolean; keys: Set<string> | null }>((resolve) =>
-            setTimeout(() => resolve({ ok: false, keys: null }), 1500)
+          new Promise<{ ok: boolean; timedOut: boolean; missingTable: boolean; keys: Set<string> | null }>((resolve) =>
+            setTimeout(() => resolve({ ok: false, timedOut: true, missingTable: false, keys: null }), 3500)
           ),
         ]);
 
-      const colProbe = (table: string, col: string) =>
+      const colProbe = (table: string, col: string, fallback = true) =>
         Promise.race([
-          sb.from(table).select(col).limit(1).then((r) => !r.error, () => false),
-          new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 1200)),
+          sb.from(table).select(col).limit(1).then(
+            (r) => {
+              if (!r.error) return true;
+              if (isColumnMissingError(r.error) || isMissingRelationError(r.error)) return false;
+              return fallback;
+            },
+            () => fallback
+          ),
+          new Promise<boolean>((resolve) =>
+            setTimeout(() => {
+              coreOk = false;
+              resolve(fallback);
+            }, 3500)
+          ),
         ]);
 
       const [playersRow, profilesRow, postsRow, likesRow, commentsRow, storiesRow, postViewsRow] = await Promise.all([
@@ -152,12 +214,20 @@ async function detectSchemaCaps(sb: SupabaseClient) {
         fetchRowKeys('post_views'),
       ]);
 
-      schemaCaps.hasProfilesTable = profilesRow.ok;
-      schemaCaps.hasPostViewsTable = postViewsRow.ok;
+      if (playersRow.timedOut || postsRow.timedOut || commentsRow.timedOut || storiesRow.timedOut) {
+        coreOk = false;
+      }
+
+      if (!profilesRow.timedOut) {
+        schemaCaps.hasProfilesTable = profilesRow.ok;
+      }
+      if (!postViewsRow.timedOut) {
+        schemaCaps.hasPostViewsTable = postViewsRow.ok;
+      }
       if (playersRow.keys) {
         schemaCaps.hasTelegramAvatarCol = playersRow.keys.has('telegram_avatar_url');
-      } else {
-        schemaCaps.hasTelegramAvatarCol = await colProbe('players', 'telegram_avatar_url');
+      } else if (playersRow.ok) {
+        schemaCaps.hasTelegramAvatarCol = await colProbe('players', 'telegram_avatar_url', false);
       }
 
       if (postsRow.keys) {
@@ -176,16 +246,16 @@ async function detectSchemaCaps(sb: SupabaseClient) {
         schemaCaps.postsIsDeleted = k.has('is_deleted');
         schemaCaps.postsTaggedUsernames = k.has('tagged_usernames');
         schemaCaps.postsOriginalPostId = k.has('original_post_id');
-      } else {
+      } else if (postsRow.ok) {
         const [pPid, pMUrls, pLikesC, pCommsC, pViewsC, pIsDel, pTag, pOrig] = await Promise.all([
-          colProbe('posts', 'player_id'),
-          colProbe('posts', 'media_urls'),
-          colProbe('posts', 'likes_count'),
-          colProbe('posts', 'comments_count'),
-          colProbe('posts', 'views_count'),
-          colProbe('posts', 'is_deleted'),
-          colProbe('posts', 'tagged_usernames'),
-          colProbe('posts', 'original_post_id'),
+          colProbe('posts', 'player_id', true),
+          colProbe('posts', 'media_urls', true),
+          colProbe('posts', 'likes_count', true),
+          colProbe('posts', 'comments_count', true),
+          colProbe('posts', 'views_count', true),
+          colProbe('posts', 'is_deleted', true),
+          colProbe('posts', 'tagged_usernames', true),
+          colProbe('posts', 'original_post_id', true),
         ]);
         schemaCaps.postsPlayerId = pPid;
         schemaCaps.postsMediaUrls = pMUrls;
@@ -202,11 +272,11 @@ async function detectSchemaCaps(sb: SupabaseClient) {
         schemaCaps.likesId = k.has('id');
         schemaCaps.likesPlayerId = k.has('player_id');
         schemaCaps.likesTelegramId = k.has('telegram_id');
-      } else {
+      } else if (likesRow.ok) {
         const [lId, lPid, lTgId] = await Promise.all([
-          colProbe('post_likes', 'id'),
-          colProbe('post_likes', 'player_id'),
-          colProbe('post_likes', 'telegram_id'),
+          colProbe('post_likes', 'id', true),
+          colProbe('post_likes', 'player_id', true),
+          colProbe('post_likes', 'telegram_id', true),
         ]);
         schemaCaps.likesId = lId;
         schemaCaps.likesPlayerId = lPid;
@@ -225,13 +295,13 @@ async function detectSchemaCaps(sb: SupabaseClient) {
         schemaCaps.commentsParentId = k.has('parent_comment_id');
         schemaCaps.commentsIsDeleted = k.has('is_deleted');
         schemaCaps.commentsLikesCount = k.has('likes_count');
-      } else {
+      } else if (commentsRow.ok) {
         const [cPid, cText, cParent, cIsDel, cLikesC] = await Promise.all([
-          colProbe('post_comments', 'player_id'),
-          colProbe('post_comments', 'text'),
-          colProbe('post_comments', 'parent_comment_id'),
-          colProbe('post_comments', 'is_deleted'),
-          colProbe('post_comments', 'likes_count'),
+          colProbe('post_comments', 'player_id', true),
+          colProbe('post_comments', 'text', true),
+          colProbe('post_comments', 'parent_comment_id', true),
+          colProbe('post_comments', 'is_deleted', true),
+          colProbe('post_comments', 'likes_count', true),
         ]);
         schemaCaps.commentsPlayerId = cPid;
         schemaCaps.commentsText = cText;
@@ -253,23 +323,32 @@ async function detectSchemaCaps(sb: SupabaseClient) {
         schemaCaps.storiesDurationHours = k.has('duration_hours');
         schemaCaps.storiesIsDeleted = k.has('is_deleted');
         schemaCaps.storiesSongTitle = k.has('song_title');
-      } else {
+      } else if (storiesRow.ok) {
         const [sPid, sCap, sIsDel, sSong] = await Promise.all([
-          colProbe('stories', 'player_id'),
-          colProbe('stories', 'caption'),
-          colProbe('stories', 'is_deleted'),
-          colProbe('stories', 'song_title'),
+          colProbe('stories', 'player_id', true),
+          colProbe('stories', 'caption', true),
+          colProbe('stories', 'is_deleted', true),
+          colProbe('stories', 'song_title', true),
         ]);
         schemaCaps.storiesPlayerId = sPid;
         schemaCaps.storiesCaption = sCap;
         schemaCaps.storiesIsDeleted = sIsDel;
         schemaCaps.storiesSongTitle = sSong;
       }
-      authCapsChecked = true;
+
+      // Always keep critical relational player_id caps enabled (never drop player_id)
+      schemaCaps.postsPlayerId = true;
+      schemaCaps.commentsPlayerId = true;
+      schemaCaps.storiesPlayerId = true;
+
+      if (coreOk) {
+        authCapsChecked = true;
+        schemaCaps.checked = true;
+      }
     } catch {
-      // keep defaults
+      // keep safe defaults
     } finally {
-      schemaCaps.checked = true;
+      schemaCapsPromise = null;
     }
     return schemaCaps;
   })();
@@ -484,6 +563,7 @@ interface OwnerPanelFallbackData {
   broadcasts: BroadcastRow[];
   giveaways: GiveawayRow[];
   claims: GiveawayClaimRow[];
+  borderMeta?: Record<string, string>;
 }
 
 function isMissingRelationError(err: any): boolean {
@@ -500,7 +580,7 @@ function isMissingRelationError(err: any): boolean {
 function readOwnerPanelFallback(): OwnerPanelFallbackData {
   try {
     if (!fs.existsSync(OWNER_PANEL_STORE_PATH)) {
-      return { broadcasts: [], giveaways: [], claims: [] };
+      return { broadcasts: [], giveaways: [], claims: [], borderMeta: {} };
     }
     const raw = fs.readFileSync(OWNER_PANEL_STORE_PATH, 'utf8');
     const parsed = JSON.parse(raw);
@@ -508,9 +588,11 @@ function readOwnerPanelFallback(): OwnerPanelFallbackData {
       broadcasts: Array.isArray(parsed?.broadcasts) ? parsed.broadcasts : [],
       giveaways: Array.isArray(parsed?.giveaways) ? parsed.giveaways : [],
       claims: Array.isArray(parsed?.claims) ? parsed.claims : [],
+      borderMeta:
+        parsed?.borderMeta && typeof parsed.borderMeta === 'object' ? parsed.borderMeta : {},
     };
   } catch {
-    return { broadcasts: [], giveaways: [], claims: [] };
+    return { broadcasts: [], giveaways: [], claims: [], borderMeta: {} };
   }
 }
 
@@ -545,10 +627,31 @@ function isMissingLocalUpload(url: unknown): boolean {
   return !fs.existsSync(resolved);
 }
 
+function isValidRealTelegramPlayerRow(row: any): boolean {
+  if (!row || !isUuid(row.id)) return false;
+  const tgId = Number(row.telegram_id);
+  if (!Number.isSafeInteger(tgId) || tgId <= 0) return false;
+  if (isLegacyDuplicateOwnerRow(row)) return false;
+  const username = String(row.username || '').trim().toLowerCase();
+  const displayName = String(row.full_name || row.name || '').trim().toLowerCase();
+  if (!username || username === 'user' || username === '-' || username === 'guest') return false;
+  if (
+    !displayName ||
+    displayName === 'pengguna' ||
+    displayName === 'user' ||
+    displayName === 'guest' ||
+    displayName === 'anonymous' ||
+    displayName === 'anonim'
+  ) {
+    return false;
+  }
+  return true;
+}
+
 function normalizePlayer(row: any): any {
   if (!row) return row;
   const isOwner = isUnlimitedOwner(row);
-  const fullName = String(row.full_name || row.name || row.username || 'Pengguna');
+  const fullName = String(row.full_name || row.name || row.username || '').trim();
   const rawTgAvatar =
     row.telegram_avatar_url !== undefined
       ? row.telegram_avatar_url
@@ -1071,17 +1174,29 @@ function resolveAuthorFromRow(row: any, playersMap: Map<string, any>) {
   const byId = row.player_id ? playersMap.get(row.player_id) : null;
   const byTg = row.telegram_id ? playersMap.get(`tg:${row.telegram_id}`) : null;
   const found = byId || byTg;
-  if (found) return found;
-  if (row.username || row.full_name || row.telegram_id) {
-    const tgId = row.telegram_id ? Number(row.telegram_id) : null;
+  if (found) {
+    return isValidRealTelegramPlayerRow(found) ? found : null;
+  }
+  const tgId = row.telegram_id ? Number(row.telegram_id) : null;
+  const rawUsername = typeof row.username === 'string' ? row.username.trim() : '';
+  const rawFullName = typeof row.full_name === 'string' ? row.full_name.trim() : '';
+  if (
+    isUuid(row.player_id) &&
+    tgId &&
+    Number.isSafeInteger(tgId) &&
+    tgId > 0 &&
+    rawUsername &&
+    !['user', '-', 'guest', 'anonymous', 'anonim'].includes(rawUsername.toLowerCase()) &&
+    rawFullName &&
+    !['pengguna', 'user', 'guest', 'anonymous', 'anonim'].includes(rawFullName.toLowerCase())
+  ) {
     const isOwner = isOwnerByTelegramId(tgId);
-    const fullName = String(row.full_name || row.username || 'Pengguna');
     return {
-      id: row.player_id || (tgId ? `tg_${tgId}` : 'unknown'),
+      id: row.player_id,
       telegram_id: tgId,
-      name: fullName,
-      full_name: fullName,
-      username: row.username || (tgId ? `tg_${tgId}` : 'user'),
+      name: rawFullName,
+      full_name: rawFullName,
+      username: rawUsername,
       avatar_url: row.avatar_url || null,
       is_owner: isOwner,
       is_banned: false,
@@ -1986,14 +2101,87 @@ export async function createApp(): Promise<express.Express> {
     };
   }
 
+  async function fetchBorderDropMetaMap(sb: SupabaseClient): Promise<Map<string, string>> {
+    const map = new Map<string, string>();
+    const fb = readOwnerPanelFallback();
+    if (fb.borderMeta) {
+      for (const [gid, bid] of Object.entries(fb.borderMeta)) {
+        if (gid && bid) map.set(gid, String(bid));
+      }
+    }
+    const { data } = await sb
+      .from('notifications')
+      .select('title, message')
+      .eq('type', 'border_drop_meta')
+      .limit(500);
+    for (const row of data || []) {
+      const rawTitle = String(row.title || '').trim();
+      const rawMsg = String(row.message || '').trim();
+      if (rawTitle.includes('::')) {
+        const [gid, bid] = rawTitle.split('::');
+        if (gid && (rawMsg || bid)) {
+          map.set(gid, rawMsg || bid);
+        }
+      } else if (rawTitle && rawMsg) {
+        map.set(rawTitle, rawMsg);
+      }
+    }
+    return map;
+  }
+
+  async function saveBorderDropMeta(sb: SupabaseClient, ownerPlayerId: string, giveawayId: string, borderId: string) {
+    const fb = readOwnerPanelFallback();
+    fb.borderMeta = { ...(fb.borderMeta || {}), [giveawayId]: borderId };
+    writeOwnerPanelFallback(fb);
+
+    const payloads: Array<Record<string, any>> = [
+      {
+        user_id: ownerPlayerId,
+        to_player_id: ownerPlayerId,
+        from_player_id: ownerPlayerId,
+        type: 'border_drop_meta',
+        title: `${giveawayId}::${borderId}`,
+        message: borderId,
+        is_read: true,
+      },
+      {
+        to_player_id: ownerPlayerId,
+        from_player_id: ownerPlayerId,
+        type: 'border_drop_meta',
+        title: `${giveawayId}::${borderId}`,
+        is_read: true,
+      },
+    ];
+    for (const payload of payloads) {
+      const { error } = await sb.from('notifications').insert(payload);
+      if (!error) return;
+      const msg = String(error.message || '');
+      if (!/column|schema cache|PGRST204|null value/i.test(msg)) return;
+    }
+  }
+
   async function buildHydratedOwnerPanelState(sb: SupabaseClient, me: any | null) {
     const nowMs = Date.now();
     const isOwnerCaller = isUnlimitedOwner(me);
-    const [allBroadcasts, { giveaways, claims }, stats] = await Promise.all([
-      fetchAllBroadcasts(sb),
-      fetchAllGiveaways(sb),
-      isOwnerCaller ? fetchOwnerStats(sb).catch(() => null) : Promise.resolve(null),
-    ]);
+    const [allBroadcasts, { giveaways, claims }, borderMetaMap, bordersRes, ownedBordersRes, stats] =
+      await Promise.all([
+        fetchAllBroadcasts(sb),
+        fetchAllGiveaways(sb),
+        fetchBorderDropMetaMap(sb),
+        sb.from('borders').select('*'),
+        me?.id && !isOwnerCaller
+          ? sb.from('player_borders').select('border_id').eq('player_id', me.id)
+          : Promise.resolve({ data: [] as any[] }),
+        isOwnerCaller ? fetchOwnerStats(sb).catch(() => null) : Promise.resolve(null),
+      ]);
+
+    const bordersById = new Map<string, any>();
+    for (const b of bordersRes?.data || []) {
+      if (b?.id) bordersById.set(String(b.id), b);
+    }
+    const ownedBorderSet = new Set<string>(
+      (ownedBordersRes?.data || []).map((r: any) => String(r.border_id))
+    );
 
     const activeBroadcasts = allBroadcasts.filter((b) => {
       if (!b.is_active) return false;
@@ -2038,8 +2226,14 @@ export async function createApp(): Promise<express.Express> {
             effectiveStatus = 'scheduled';
           }
         }
+        const borderId = borderMetaMap.get(g.id) || null;
+        const borderObj = borderId ? bordersById.get(borderId) || null : null;
         return {
           ...g,
+          reward_type: borderId ? ('border' as const) : ('coin' as const),
+          border_id: borderId,
+          border: borderObj,
+          already_owned: Boolean(borderId && (isOwnerCaller || ownedBorderSet.has(borderId))),
           claimed_count: effectiveClaimed,
           status: effectiveStatus,
           claimed_by_me: me ? gClaims.some((c) => c.user_id === me.id) : false,
@@ -2193,7 +2387,7 @@ export async function createApp(): Promise<express.Express> {
       broadcastToAll('owner_panel:updated', { reason: 'broadcast_created', id: saved?.id || newRow.id });
       return res.json({ broadcast: saved || newRow });
     } catch (err: any) {
-      return res.status(500).json({ error: err?.message || 'Gagal membuat broadcast' });
+      return res.status(err?.status || 500).json({ error: err?.message || 'Gagal membuat broadcast', ...(err?.code ? { code: err.code } : {}) });
     }
   });
 
@@ -2249,7 +2443,7 @@ export async function createApp(): Promise<express.Express> {
       broadcastToAll('owner_panel:updated', { reason: 'broadcast_updated', id });
       return res.json({ broadcast: saved });
     } catch (err: any) {
-      return res.status(500).json({ error: err?.message || 'Gagal memperbarui broadcast' });
+      return res.status(err?.status || 500).json({ error: err?.message || 'Gagal memperbarui broadcast', ...(err?.code ? { code: err.code } : {}) });
     }
   });
 
@@ -2275,7 +2469,7 @@ export async function createApp(): Promise<express.Express> {
       broadcastToAll('owner_panel:updated', { reason: 'broadcast_deleted', id });
       return res.json({ ok: true });
     } catch (err: any) {
-      return res.status(500).json({ error: err?.message || 'Gagal menghapus broadcast' });
+      return res.status(err?.status || 500).json({ error: err?.message || 'Gagal menghapus broadcast', ...(err?.code ? { code: err.code } : {}) });
     }
   });
 
@@ -2342,7 +2536,101 @@ export async function createApp(): Promise<express.Express> {
         },
       });
     } catch (err: any) {
-      return res.status(500).json({ error: err?.message || 'Gagal membuat event bagi-bagi coin' });
+      return res.status(err?.status || 500).json({ error: err?.message || 'Gagal membuat event bagi-bagi coin', ...(err?.code ? { code: err.code } : {}) });
+    }
+  });
+
+  app.post('/api/owner/border-giveaways', async (req: Request, res: Response) => {
+    const sb = getSupabase();
+    if (!sb) return res.status(503).json({ error: 'SUPABASE_NOT_CONFIGURED' });
+    try {
+      const me = await ensureOwnerAndResolvePlayer(sb, req);
+      if (!isUnlimitedOwner(me)) {
+        return res.status(403).json({ error: 'Hanya Owner yang dapat membuat event bagi-bagi border' });
+      }
+
+      const borderId = typeof req.body?.border_id === 'string' ? req.body.border_id.trim() : '';
+      const maxWinners = Number(req.body?.max_winners);
+      if (!borderId) {
+        return res.status(400).json({ error: 'Pilih border terlebih dahulu' });
+      }
+      if (!Number.isInteger(maxWinners) || maxWinners <= 0 || maxWinners > 10_000) {
+        return res.status(400).json({ error: 'Jumlah penerima minimal 1 dan maksimal 10.000 orang' });
+      }
+
+      const { data: border, error: bErr } = await sb
+        .from('borders')
+        .select('*')
+        .eq('id', borderId)
+        .maybeSingle();
+      if (bErr) throw bErr;
+      if (!border) return res.status(404).json({ error: 'Border tidak ditemukan' });
+
+      const upperName = String(border.name || '').trim().toUpperCase();
+      const upperId = String(border.id || '').trim().toUpperCase();
+      const isOwnerOnly =
+        Boolean(border.is_owner_only) ||
+        upperId === 'FAIZ_OWNER' ||
+        upperId === 'FAIZ_SPIDERMAN' ||
+        upperName === 'FAIZ GANTENG' ||
+        upperName === 'FAIZ SPIDERMAN';
+      if (isOwnerOnly || upperName === 'RAJIN CHECK-IN' || upperName === 'MISI SELESAI' || upperName.includes('NOBAR')) {
+        return res.status(400).json({ error: 'Border ini tidak bisa dibagikan ke member' });
+      }
+
+      const rawSched = req.body?.scheduled_at ? new Date(String(req.body.scheduled_at)).getTime() : Date.now();
+      if (!Number.isFinite(rawSched)) {
+        return res.status(400).json({ error: 'Waktu bagi-bagi border WIB tidak valid' });
+      }
+      const isLiveNow = rawSched <= Date.now();
+
+      const newRow: GiveawayRow = {
+        id: crypto.randomUUID(),
+        amount_per_user: Math.max(1, Math.trunc(Number(border.price_coins || 1))),
+        max_winners: Math.trunc(maxWinners),
+        claimed_count: 0,
+        scheduled_at: new Date(rawSched).toISOString(),
+        status: isLiveNow ? 'live' : 'scheduled',
+        created_by: me.id,
+        created_at: new Date().toISOString(),
+      };
+
+      const { data: inserted, error: insErr } = await sb
+        .from('giveaways')
+        .insert(newRow)
+        .select('*')
+        .maybeSingle();
+
+      let saved = inserted as GiveawayRow | null;
+      if (insErr) {
+        if (!isMissingRelationError(insErr)) throw insErr;
+        const fb = readOwnerPanelFallback();
+        fb.giveaways.unshift(newRow);
+        writeOwnerPanelFallback(fb);
+        saved = newRow;
+      }
+
+      const giveawayId = saved?.id || newRow.id;
+      await saveBorderDropMeta(sb, me.id, giveawayId, border.id);
+
+      broadcastToAll('owner_panel:updated', {
+        reason: 'border_giveaway_created',
+        id: giveawayId,
+      });
+
+      return res.json({
+        giveaway: {
+          ...(saved || newRow),
+          reward_type: 'border',
+          border_id: border.id,
+          border,
+          already_owned: true,
+          claimed_by_me: false,
+          claims: [],
+        },
+      });
+    } catch (err: any) {
+      return res.status(err?.status || 500).json({ error: err?.message || 'Gagal membuat event bagi-bagi border', ...(err?.code ? { code: err.code } : {}) });
     }
   });
 
@@ -2374,7 +2662,7 @@ export async function createApp(): Promise<express.Express> {
       broadcastToAll('owner_panel:updated', { reason: 'giveaway_cancelled', id });
       return res.json({ ok: true, giveaway: updated || null });
     } catch (err: any) {
-      return res.status(500).json({ error: err?.message || 'Gagal membatalkan event' });
+      return res.status(err?.status || 500).json({ error: err?.message || 'Gagal membatalkan event', ...(err?.code ? { code: err.code } : {}) });
     }
   });
 
@@ -2389,6 +2677,11 @@ export async function createApp(): Promise<express.Express> {
       const id = String(req.params.id || '').trim();
       if (!id) return res.status(400).json({ error: 'ID event tidak valid' });
 
+      await Promise.allSettled([
+        sb.from('notifications').delete().eq('type', 'border_drop_meta').like('title', `${id}::%`),
+        sb.from('notifications').delete().eq('type', 'border_drop_meta').eq('title', id),
+      ]);
+
       const { error: delClaimErr } = await sb.from('giveaway_claims').delete().eq('giveaway_id', id);
       const { error: delErr } = await sb.from('giveaways').delete().eq('id', id);
 
@@ -2398,13 +2691,22 @@ export async function createApp(): Promise<express.Express> {
         const fb = readOwnerPanelFallback();
         fb.giveaways = fb.giveaways.filter((g) => g.id !== id);
         fb.claims = fb.claims.filter((c) => c.giveaway_id !== id);
+        if (fb.borderMeta && fb.borderMeta[id]) {
+          delete fb.borderMeta[id];
+        }
         writeOwnerPanelFallback(fb);
+      } else {
+        const fb = readOwnerPanelFallback();
+        if (fb.borderMeta && fb.borderMeta[id]) {
+          delete fb.borderMeta[id];
+          writeOwnerPanelFallback(fb);
+        }
       }
 
       broadcastToAll('owner_panel:updated', { reason: 'giveaway_deleted', id });
       return res.json({ ok: true });
     } catch (err: any) {
-      return res.status(500).json({ error: err?.message || 'Gagal menghapus event bagi-bagi coin' });
+      return res.status(err?.status || 500).json({ error: err?.message || 'Gagal menghapus event', ...(err?.code ? { code: err.code } : {}) });
     }
   });
 
@@ -2412,7 +2714,7 @@ export async function createApp(): Promise<express.Express> {
     const sb = getSupabase();
     if (!sb) return res.status(503).json({ error: 'SUPABASE_NOT_CONFIGURED' });
     const giveawayId = String(req.params.id || '').trim();
-    if (!giveawayId) return res.status(400).json({ error: 'ID bagi-bagi coin tidak valid' });
+    if (!giveawayId) return res.status(400).json({ error: 'ID event tidak valid' });
 
     try {
       const me = await ensureOwnerAndResolvePlayer(sb, req);
@@ -2421,13 +2723,16 @@ export async function createApp(): Promise<express.Express> {
       }
 
       const result = await withDropLock(giveawayId, async () => {
-        const { giveaways, claims } = await fetchAllGiveaways(sb);
+        const [{ giveaways, claims }, borderMetaMap] = await Promise.all([
+          fetchAllGiveaways(sb),
+          fetchBorderDropMetaMap(sb),
+        ]);
         const giveaway = giveaways.find((g) => g.id === giveawayId);
         if (!giveaway) {
-          return { status: 404, body: { error: 'Event bagi-bagi coin tidak ditemukan' } };
+          return { status: 404, body: { error: 'Event bagi-bagi tidak ditemukan' } };
         }
         if (giveaway.status === 'cancelled') {
-          return { status: 400, body: { error: 'Event bagi-bagi coin telah dibatalkan' } };
+          return { status: 400, body: { error: 'Event bagi-bagi telah dibatalkan' } };
         }
 
         const nowMs = Date.now();
@@ -2437,6 +2742,21 @@ export async function createApp(): Promise<express.Express> {
             status: 400,
             body: { error: 'Belum waktunya klaim! Tunggu sampai jam WIB yang ditentukan.' },
           };
+        }
+
+        const targetBorderId = borderMetaMap.get(giveawayId) || null;
+        let targetBorder: any = null;
+        if (targetBorderId) {
+          const { data: borderRow, error: bErr } = await sb
+            .from('borders')
+            .select('*')
+            .eq('id', targetBorderId)
+            .maybeSingle();
+          if (bErr) throw bErr;
+          if (!borderRow) {
+            return { status: 404, body: { error: 'Border untuk event ini tidak ditemukan' } };
+          }
+          targetBorder = borderRow;
         }
 
         // Duplicate claim check directly against database claims
@@ -2453,16 +2773,32 @@ export async function createApp(): Promise<express.Express> {
           return { status: 400, body: { error: 'Sudah Diklaim! Kamu hanya bisa klaim 1 kali per event.' } };
         }
 
-        const currentClaimed = Math.max(giveaway.claimed_count || 0, gClaims.length);
-        if (giveaway.status === 'ended' || currentClaimed >= giveaway.max_winners) {
-          return { status: 400, body: { error: 'Slot Habis! Kuota bagi-bagi coin sudah penuh.' } };
+        if (targetBorder) {
+          const { data: alreadyOwnedRow } = await sb
+            .from('player_borders')
+            .select('border_id')
+            .eq('player_id', me.id)
+            .eq('border_id', targetBorder.id)
+            .maybeSingle();
+          if (alreadyOwnedRow) {
+            return {
+              status: 400,
+              body: { error: `Kamu sudah memiliki border "${targetBorder.name}"!` },
+            };
+          }
         }
 
+        const currentClaimed = Math.max(giveaway.claimed_count || 0, gClaims.length);
+        if (giveaway.status === 'ended' || currentClaimed >= giveaway.max_winners) {
+          return { status: 400, body: { error: 'Slot Habis! Kuota bagi-bagi sudah penuh.' } };
+        }
+
+        const claimAmount = targetBorder ? 0 : giveaway.amount_per_user;
         const newClaim: GiveawayClaimRow = {
           id: crypto.randomUUID(),
           giveaway_id: giveawayId,
           user_id: me.id,
-          amount: giveaway.amount_per_user,
+          amount: claimAmount,
           claimed_at: new Date().toISOString(),
         };
 
@@ -2475,7 +2811,7 @@ export async function createApp(): Promise<express.Express> {
               return { status: 400, body: { error: 'Sudah Diklaim! Kamu hanya bisa klaim 1 kali per event.' } };
             }
             if (fbClaims.length >= giveaway.max_winners) {
-              return { status: 400, body: { error: 'Slot Habis! Kuota bagi-bagi coin sudah penuh.' } };
+              return { status: 400, body: { error: 'Slot Habis! Kuota bagi-bagi sudah penuh.' } };
             }
             fb.claims.unshift(newClaim);
             fb.giveaways = fb.giveaways.map((g) => {
@@ -2504,6 +2840,57 @@ export async function createApp(): Promise<express.Express> {
             .eq('id', giveawayId);
         }
 
+        const { data: ownerPlayerRow } = await sb
+          .from('players')
+          .select('*')
+          .eq('telegram_id', OWNER_TELEGRAM_ID)
+          .limit(1)
+          .maybeSingle();
+
+        if (targetBorder) {
+          const { error: pbInsErr } = await sb
+            .from('player_borders')
+            .upsert(
+              { player_id: me.id, border_id: targetBorder.id },
+              { onConflict: 'player_id,border_id' }
+            );
+          if (pbInsErr) throw pbInsErr;
+
+          const notifMessage = `Kamu mendapat border "${targetBorder.name}" gratis dari Bagi-Bagi Border Owner!`;
+          const notif = await insertNotificationSafe(sb, {
+            toPlayerId: me.id,
+            fromPlayerId: ownerPlayerRow?.id || null,
+            type: 'border_drop',
+            title: 'Dapat Border Gratis!',
+            message: notifMessage,
+          });
+
+          if (notif) {
+            broadcastToPlayer(me.id, 'notification:new', {
+              ...notif,
+              title: notif.title || 'Dapat Border Gratis!',
+              message: notif.message || notifMessage,
+              from_player: ownerPlayerRow ? normalizePlayer(ownerPlayerRow) : null,
+            });
+          }
+          broadcastToAll('owner_panel:updated', {
+            reason: 'border_giveaway_claimed',
+            giveawayId,
+          });
+
+          return {
+            status: 200,
+            body: {
+              ok: true,
+              rewardType: 'border',
+              border: targetBorder,
+              amount: 0,
+              newCoins: resolveRowBalance(me),
+              claimedCount: currentClaimed + 1,
+            },
+          };
+        }
+
         const { data: freshPlayer, error: pErr } = await sb
           .from('players')
           .select('*')
@@ -2520,13 +2907,6 @@ export async function createApp(): Promise<express.Express> {
         }
 
         await syncProfilesTable(sb, updatedPlayer);
-
-        const { data: ownerPlayerRow } = await sb
-          .from('players')
-          .select('*')
-          .eq('telegram_id', OWNER_TELEGRAM_ID)
-          .limit(1)
-          .maybeSingle();
 
         await recordTransferTransaction(sb, {
           senderId: ownerPlayerRow?.id || me.id,
@@ -2572,6 +2952,7 @@ export async function createApp(): Promise<express.Express> {
           status: 200,
           body: {
             ok: true,
+            rewardType: 'coin',
             amount: giveaway.amount_per_user,
             newCoins: nextCoins,
             claimedCount: currentClaimed + 1,
@@ -2581,7 +2962,7 @@ export async function createApp(): Promise<express.Express> {
 
       return res.status(result.status).json(result.body);
     } catch (err: any) {
-      return res.status(500).json({ error: err?.message || 'Gagal klaim bagi-bagi coin' });
+      return res.status(err?.status || 500).json({ error: err?.message || 'Gagal klaim event bagi-bagi', ...(err?.code ? { code: err.code } : {}) });
     }
   });
 
@@ -2624,7 +3005,10 @@ export async function createApp(): Promise<express.Express> {
     const firstName = typeof tgUser?.first_name === 'string' ? tgUser.first_name.trim() : '';
     const lastName = typeof tgUser?.last_name === 'string' ? tgUser.last_name.trim() : '';
     const combinedName = [firstName, lastName].filter(Boolean).join(' ').trim().slice(0, 20);
-    const tgFullName = combinedName || resolvedUsername.slice(0, 20);
+    if (!combinedName && !rawTgUsername) {
+      return { status: 400, body: { error: 'Profil Telegram tidak lengkap. Pastikan akun Telegram memiliki nama.' } };
+    }
+    const tgFullName = combinedName || rawTgUsername.slice(0, 20);
     let tgPhotoUrl = sanitizeUrl(tgUser?.photo_url);
 
     const [caps, existingRes] = await Promise.all([
@@ -2771,6 +3155,7 @@ export async function createApp(): Promise<express.Express> {
         !existingNameTrimmed ||
         existingNameTrimmed === 'Pengguna' ||
         existingNameTrimmed === 'Guest' ||
+        existingNameTrimmed === 'User' ||
         /^tg_\d+$/.test(existingNameTrimmed)
       ) {
         const fallbackProfName =
@@ -2843,7 +3228,9 @@ export async function createApp(): Promise<express.Express> {
           follows_owner: ownerState.followsOwner,
         },
         sessionToken: signSessionToken(normalizedRow.id, hasTgUsername),
-        players: (playersRes.data || []).map((p) => normalizePlayer(p)),
+        players: (playersRes.data || [])
+          .filter((p) => isValidRealTelegramPlayerRow(p))
+          .map((p) => normalizePlayer(p)),
         ownerPlayer: ownerState.ownerPlayer,
       },
     };
@@ -2926,7 +3313,9 @@ export async function createApp(): Promise<express.Express> {
           follows_owner: ownerState.followsOwner,
         },
         sessionToken: signSessionToken(player.id, enriched.has_telegram_username),
-        players: (playersRes.data || []).map((p) => normalizePlayer(p)),
+        players: (playersRes.data || [])
+          .filter((p) => isValidRealTelegramPlayerRow(p))
+          .map((p) => normalizePlayer(p)),
         ownerPlayer: ownerState.ownerPlayer,
       });
     } catch (err: any) {
@@ -3087,7 +3476,7 @@ export async function createApp(): Promise<express.Express> {
       const followingSet = new Set((followsRes.data || []).map((f) => f.following_id));
 
       const players = (rows || [])
-        .filter((p) => !isLegacyDuplicateOwnerRow(p) && !blocks.blockedMe.has(p.id))
+        .filter((p) => isValidRealTelegramPlayerRow(p) && !blocks.blockedMe.has(p.id))
         .map((p) => ({
           ...normalizePlayer(p),
           is_following: followingSet.has(p.id),
@@ -3132,7 +3521,7 @@ export async function createApp(): Promise<express.Express> {
         : sb.from('players').select('*').ilike('username', identifier).maybeSingle();
       const { data: target, error } = await query;
       if (error) throw error;
-      if (!target || isLegacyDuplicateOwnerRow(target)) {
+      if (!target || !isValidRealTelegramPlayerRow(target)) {
         return res.status(404).json({ error: 'Pengguna tidak ditemukan' });
       }
       const enriched = await enrichPlayerStats(sb, target, me?.id || null);
@@ -3382,7 +3771,7 @@ export async function createApp(): Promise<express.Express> {
       addViewer(r.post_id, r.player_id, r.created_at);
     }
     for (const r of notifRes?.data || []) {
-      if (r.type === 'post_pin' || r.type === 'chat_pin') continue;
+      if (r.type === 'post_pin' || r.type === 'chat_pin' || r.type === 'border_drop_meta') continue;
       addViewer(r.post_id, r.from_player_id, r.created_at);
     }
     for (const r of commentsRes?.data || []) {
@@ -3516,18 +3905,30 @@ export async function createApp(): Promise<express.Express> {
       };
     };
 
-    return visible.map((p) => {
-      const origRaw = p.original_post_id ? origMap.get(p.original_post_id) || null : null;
-      return {
-        ...normalizePost(p),
-        liked_by_me: likedSet.has(p.id),
-        original_post: origRaw ? normalizePost(origRaw) : null,
-      };
-    });
+    return visible
+      .map((p) => {
+        const origRaw = p.original_post_id ? origMap.get(p.original_post_id) || null : null;
+        const normalized = normalizePost(p);
+        if (!normalized.player || !isUuid(normalized.player.id)) {
+          return null;
+        }
+        let normalizedOrig = origRaw ? normalizePost(origRaw) : null;
+        if (normalizedOrig && (!normalizedOrig.player || !isUuid(normalizedOrig.player.id))) {
+          normalizedOrig = null;
+        }
+        return {
+          ...normalized,
+          liked_by_me: likedSet.has(p.id),
+          original_post: normalizedOrig,
+        };
+      })
+      .filter((p): p is NonNullable<typeof p> => p !== null);
   }
 
   // Feed & Posts
   app.get('/api/posts', async (req: Request, res: Response) => {
+    res.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    res.set('Pragma', 'no-cache');
     const sb = getSupabase();
     if (!sb) return res.status(503).json({ error: 'SUPABASE_NOT_CONFIGURED' });
     try {
@@ -3539,12 +3940,14 @@ export async function createApp(): Promise<express.Express> {
             blockedMe: new Set<string>(),
             anyBlocked: new Set<string>(),
           };
-      const playerIdFilter = typeof req.query.playerId === 'string' ? req.query.playerId : null;
+      const playerIdFilter = typeof req.query.playerId === 'string' ? req.query.playerId.trim() : null;
       const includeReposts = req.query.includeReposts === '1';
       const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
 
-      if (playerIdFilter && blocks.anyBlocked.has(playerIdFilter)) {
-        return res.json({ posts: [] });
+      if (playerIdFilter) {
+        if (!isUuid(playerIdFilter) || blocks.anyBlocked.has(playerIdFilter)) {
+          return res.json({ posts: [] });
+        }
       }
 
       let query = sb
@@ -3561,19 +3964,8 @@ export async function createApp(): Promise<express.Express> {
         query = query.is('original_post_id', null);
       }
 
-      if (playerIdFilter && isUuid(playerIdFilter)) {
-        if (caps.postsPlayerId) {
-          query = query.eq('player_id', playerIdFilter);
-        } else if (caps.postsTelegramId) {
-          const { data: tp } = await sb
-            .from('players')
-            .select('telegram_id')
-            .eq('id', playerIdFilter)
-            .maybeSingle();
-          if (tp?.telegram_id) {
-            query = query.eq('telegram_id', tp.telegram_id);
-          }
-        }
+      if (playerIdFilter) {
+        query = query.eq('player_id', playerIdFilter);
       }
       if (q) {
         const safeQ = q.replace(/[%_,()]/g, '');
@@ -3584,8 +3976,9 @@ export async function createApp(): Promise<express.Express> {
 
       const { data: rawPosts, error } = await query;
       if (error) throw error;
-      const posts = await hydratePosts(sb, rawPosts || [], me, blocks.anyBlocked);
+      let posts = await hydratePosts(sb, rawPosts || [], me, blocks.anyBlocked);
       if (playerIdFilter) {
+        posts = posts.filter((p: any) => p.player_id === playerIdFilter);
         posts.sort((a: any, b: any) => {
           const ap = a.is_pinned ? 1 : 0;
           const bp = b.is_pinned ? 1 : 0;
@@ -3647,6 +4040,12 @@ export async function createApp(): Promise<express.Express> {
     try {
       const caps = await detectSchemaCaps(sb);
       const me = await ensureOwnerAndResolvePlayer(sb, req);
+      if (!isValidRealTelegramPlayerRow(me)) {
+        return res.status(401).json({
+          code: 'TELEGRAM_AUTH_REQUIRED',
+          error: 'Buka aplikasi langsung lewat Bot Telegram untuk memposting.',
+        });
+      }
       const caption = typeof req.body?.caption === 'string' ? req.body.caption.trim() : '';
       const repostCaption =
         typeof req.body?.repost_caption === 'string' ? req.body.repost_caption.trim() : null;
@@ -3684,10 +4083,10 @@ export async function createApp(): Promise<express.Express> {
       const taggedUsernames = Array.from(new Set([...mentionsFromText, ...extraTags])).filter(Boolean);
 
       const insertPayload: Record<string, any> = {
+        player_id: me.id,
         caption: caption || null,
         media_type: mediaType,
       };
-      if (caps.postsPlayerId) insertPayload.player_id = me.id;
       if (caps.postsTelegramId && me.telegram_id) insertPayload.telegram_id = me.telegram_id;
       if (caps.postsUsername) insertPayload.username = me.username;
       if (caps.postsFullName) insertPayload.full_name = me.full_name || me.name;
@@ -4176,18 +4575,21 @@ export async function createApp(): Promise<express.Express> {
       ]);
 
       const likedSet = new Set((myLikesRes.data || []).map((l: any) => l.comment_id));
-      const comments = commentRows.map((c) => {
-        const rawText = c.text ?? c.comment ?? '';
-        const author = resolveAuthorFromRow(c, playersMap);
-        return {
-          ...c,
-          player_id: c.player_id || author?.id || '',
-          text: c.is_deleted ? 'Komentar ini dihapus' : rawText,
-          likes_count: Number(c.likes_count || 0),
-          player: author,
-          liked_by_me: likedSet.has(c.id),
-        };
-      });
+      const comments = commentRows
+        .map((c) => {
+          const rawText = c.text ?? c.comment ?? '';
+          const author = resolveAuthorFromRow(c, playersMap);
+          if (!author || !isUuid(author.id)) return null;
+          return {
+            ...c,
+            player_id: c.player_id || author.id,
+            text: c.is_deleted ? 'Komentar ini dihapus' : rawText,
+            likes_count: Number(c.likes_count || 0),
+            player: author,
+            liked_by_me: likedSet.has(c.id),
+          };
+        })
+        .filter((c): c is NonNullable<typeof c> => c !== null);
 
       return res.json({ comments });
     } catch (err: any) {
@@ -4201,6 +4603,12 @@ export async function createApp(): Promise<express.Express> {
     try {
       const caps = await detectSchemaCaps(sb);
       const me = await ensureOwnerAndResolvePlayer(sb, req);
+      if (!isValidRealTelegramPlayerRow(me)) {
+        return res.status(401).json({
+          code: 'TELEGRAM_AUTH_REQUIRED',
+          error: 'Buka aplikasi langsung lewat Bot Telegram untuk berkomentar.',
+        });
+      }
       const postId = req.params.id;
       const text = typeof req.body?.text === 'string' ? req.body.text.trim() : '';
       const parentCommentId = isUuid(req.body?.parent_comment_id) ? req.body.parent_comment_id : null;
@@ -4214,8 +4622,7 @@ export async function createApp(): Promise<express.Express> {
       const { data: post } = await postQ.maybeSingle();
       if (!post) return res.status(404).json({ error: 'Postingan tidak ditemukan' });
 
-      const commentInsert: Record<string, any> = { post_id: postId };
-      if (caps.commentsPlayerId) commentInsert.player_id = me.id;
+      const commentInsert: Record<string, any> = { post_id: postId, player_id: me.id };
       if (caps.commentsTelegramId && me.telegram_id) commentInsert.telegram_id = me.telegram_id;
       if (caps.commentsUsername) commentInsert.username = me.username;
       if (caps.commentsFullName) commentInsert.full_name = me.full_name || me.name;
@@ -4562,6 +4969,12 @@ export async function createApp(): Promise<express.Express> {
     try {
       const caps = await detectSchemaCaps(sb);
       const me = await ensureOwnerAndResolvePlayer(sb, req);
+      if (!isValidRealTelegramPlayerRow(me)) {
+        return res.status(401).json({
+          code: 'TELEGRAM_AUTH_REQUIRED',
+          error: 'Buka aplikasi langsung lewat Bot Telegram untuk membuat story.',
+        });
+      }
 
       const mediaType =
         req.body?.media_type === 'video'
@@ -4601,12 +5014,12 @@ export async function createApp(): Promise<express.Express> {
       const expiresAt = new Date(createdAt.getTime() + durationHours * 60 * 60 * 1000).toISOString();
 
       const storyInsert: Record<string, any> = {
+        player_id: me.id,
         media_url: mediaUrl,
         media_type: mediaType,
         created_at: createdAt.toISOString(),
         expires_at: expiresAt,
       };
-      if (caps.storiesPlayerId) storyInsert.player_id = me.id;
       if (caps.storiesTelegramId && me.telegram_id) storyInsert.telegram_id = me.telegram_id;
       if (caps.storiesUsername) storyInsert.username = me.username;
       if (caps.storiesFullName) storyInsert.full_name = me.full_name || me.name;
@@ -5642,8 +6055,8 @@ export async function createApp(): Promise<express.Express> {
     }
   });
 
-  // Notifications (supports both user_id & to_player_id + title & message columns; excludes internal post_view/post_pin/chat_pin records)
-  const INTERNAL_NOTIF_TYPES = new Set(['post_view', 'post_pin', 'chat_pin']);
+  // Notifications (supports both user_id & to_player_id + title & message columns; excludes internal post_view/post_pin/chat_pin/border_drop_meta records)
+  const INTERNAL_NOTIF_TYPES = new Set(['post_view', 'post_pin', 'chat_pin', 'border_drop_meta']);
 
   app.get('/api/notifications', async (req: Request, res: Response) => {
     const sb = getSupabase();
@@ -5654,7 +6067,7 @@ export async function createApp(): Promise<express.Express> {
         .from('notifications')
         .select('*')
         .or(`user_id.eq.${me.id},to_player_id.eq.${me.id}`)
-        .or('type.is.null,type.not.in.(post_view,post_pin,chat_pin)')
+        .or('type.is.null,type.not.in.(post_view,post_pin,chat_pin,border_drop_meta)')
         .order('created_at', { ascending: false })
         .limit(80);
       if (error && /column|schema cache|PGRST204/i.test(String(error.message || ''))) {
@@ -5662,7 +6075,7 @@ export async function createApp(): Promise<express.Express> {
           .from('notifications')
           .select('*')
           .eq('to_player_id', me.id)
-          .or('type.is.null,type.not.in.(post_view,post_pin,chat_pin)')
+          .or('type.is.null,type.not.in.(post_view,post_pin,chat_pin,border_drop_meta)')
           .order('created_at', { ascending: false })
           .limit(80);
         rows = retry.data;
@@ -5693,14 +6106,14 @@ export async function createApp(): Promise<express.Express> {
         .from('notifications')
         .update({ is_read: true })
         .or(`user_id.eq.${me.id},to_player_id.eq.${me.id}`)
-        .or('type.is.null,type.not.in.(post_view,post_pin,chat_pin)')
+        .or('type.is.null,type.not.in.(post_view,post_pin,chat_pin,border_drop_meta)')
         .eq('is_read', false);
       if (error && /column|schema cache|PGRST204/i.test(String(error.message || ''))) {
         await sb
           .from('notifications')
           .update({ is_read: true })
           .eq('to_player_id', me.id)
-          .or('type.is.null,type.not.in.(post_view,post_pin,chat_pin)')
+          .or('type.is.null,type.not.in.(post_view,post_pin,chat_pin,border_drop_meta)')
           .eq('is_read', false);
       }
       return res.json({ ok: true });

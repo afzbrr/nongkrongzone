@@ -187,6 +187,15 @@ export const PostCard: React.FC<PostCardProps> = ({
     }
   };
 
+  if (
+    !displayAuthor ||
+    !displayAuthor.username ||
+    ['user', '-', 'guest', 'anonymous', 'anonim'].includes(displayAuthor.username.toLowerCase()) ||
+    ['pengguna', 'user', 'guest', 'anonymous', 'anonim'].includes(String(displayAuthor.name || '').toLowerCase())
+  ) {
+    return null;
+  }
+
   return (
     <article
       ref={articleRef}
@@ -269,9 +278,9 @@ export const PostCard: React.FC<PostCardProps> = ({
                 className="font-display text-[15px] font-bold tracking-[-0.5px] truncate hover:opacity-80"
                 style={{ color: 'var(--nz-text)' }}
               >
-                {displayAuthor?.name || 'Pengguna'}
+                {displayAuthor.name || displayAuthor.username}
               </button>
-              {displayAuthor?.is_owner && <OwnerBadge compact />}
+              {displayAuthor.is_owner && <OwnerBadge compact />}
             </div>
             <div
               className="flex items-center gap-1.5 text-[11px]"
@@ -283,7 +292,7 @@ export const PostCard: React.FC<PostCardProps> = ({
                 className="font-semibold text-[12px] hover:opacity-80 truncate"
                 style={{ color: 'var(--nz-text-muted)' }}
               >
-                @{displayAuthor?.username || 'user'}
+                @{displayAuthor.username}
               </button>
               <span aria-hidden="true">·</span>
               <span className="uppercase tracking-wide whitespace-nowrap">

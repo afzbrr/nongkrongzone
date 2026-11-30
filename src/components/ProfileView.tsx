@@ -104,11 +104,15 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 
   const findSeedPosts = (targetUsername: string, targetId?: string | null) => {
     const key = targetUsername.toLowerCase();
-    const cached = profilePostsCache.get(key) || [];
+    const validTargetId = targetId && UUID_RE.test(targetId) ? targetId : null;
+    const cached = (profilePostsCache.get(key) || []).filter(
+      (p) => Boolean(p?.id && p.player_id && (!validTargetId || p.player_id === validTargetId))
+    );
     const matchedFromFeed = initialPosts.filter(
       (p) =>
-        (targetId && p.player_id === targetId) ||
-        p.player?.username?.toLowerCase() === key
+        Boolean(p?.player_id) &&
+        ((validTargetId && p.player_id === validTargetId) ||
+          (!validTargetId && p.player?.username?.toLowerCase() === key))
     );
     return mergePostsUnique(matchedFromFeed, cached);
   };
@@ -154,6 +158,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const [profileContentTab, setProfileContentTab] = useState<'posts' | 'media' | 'reposts'>('posts');
   const [sheetDragY, setSheetDragY] = useState(0);
   const dragStartYRef = useRef<number | null>(null);
+  const activeUsernameRef = useRef<string>(cacheKey);
+  const authoritativeLoadedKeyRef = useRef<string | null>(null);
+  activeUsernameRef.current = cacheKey;
 
   const loadProfileData = async (silent = false) => {
     const key = username.toLowerCase();
@@ -172,9 +179,11 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       cachedProfile;
     const knownUuid = knownPlayer?.id && UUID_RE.test(knownPlayer.id) ? knownPlayer.id : null;
 
-    const seeded = findSeedPosts(username, knownUuid || knownPlayer?.id);
-    if (seeded.length > 0 && !silent) {
-      setPosts((prev) => mergePostsUnique(seeded, prev));
+    if (authoritativeLoadedKeyRef.current !== key) {
+      const seeded = findSeedPosts(username, knownUuid);
+      if (seeded.length > 0 && !silent) {
+        setPosts((prev) => mergePostsUnique(seeded, prev));
+      }
     }
 
     if (isOwnByUsername) {
@@ -187,7 +196,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       setLoading(true);
     }
 
-    if (!silent && seeded.length === 0 && !profilePostsCache.has(key)) {
+    if (!silent && !profilePostsCache.has(key) && posts.length === 0) {
       setLoadingPosts(true);
     }
 
@@ -196,6 +205,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         api.getPlayerProfile(username),
         knownUuid ? api.getPosts({ playerId: knownUuid }) : Promise.resolve(null),
       ]);
+      if (activeUsernameRef.current !== key) return;
 
       const mergedProfile: Player = isOwnByUsername
         ? {
@@ -210,6 +220,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       setLoading(false);
 
       if (mergedProfile.is_blocked_by_me || mergedProfile.has_blocked_me) {
+        authoritativeLoadedKeyRef.current = key;
         profilePostsCache.set(key, []);
         setPosts([]);
       } else {
@@ -217,11 +228,16 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           earlyPostsRes && knownUuid === mergedProfile.id
             ? earlyPostsRes
             : await api.getPosts({ playerId: mergedProfile.id });
-        const nextPosts = postsRes.posts || [];
+        if (activeUsernameRef.current !== key) return;
+        const nextPosts = (postsRes.posts || []).filter(
+          (p) => Boolean(p?.id && p.player_id === mergedProfile.id)
+        );
+        authoritativeLoadedKeyRef.current = key;
         profilePostsCache.set(key, nextPosts);
         setPosts(nextPosts);
       }
     } catch {
+      if (activeUsernameRef.current !== key) return;
       if (!silent) {
         if (isOwnByUsername) {
           setProfile((prev) => prev || currentUser);
@@ -230,13 +246,17 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         }
       }
     } finally {
-      setLoading(false);
-      setLoadingPosts(false);
+      if (activeUsernameRef.current === key) {
+        setLoading(false);
+        setLoadingPosts(false);
+      }
     }
   };
 
   useEffect(() => {
     const key = username.toLowerCase();
+    activeUsernameRef.current = key;
+    authoritativeLoadedKeyRef.current = null;
     setProfileContentTab('posts');
     const known =
       key === currentUser.username.toLowerCase()
@@ -250,15 +270,15 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   }, [username]);
 
   useEffect(() => {
-    const targetId = profile?.id || matchedKnownPlayer?.id;
-    const fromFeed = initialPosts.filter(
-      (p) =>
-        (targetId && p.player_id === targetId) ||
-        p.player?.username?.toLowerCase() === cacheKey
-    );
+    if (authoritativeLoadedKeyRef.current === cacheKey) return;
+    const rawTargetId = profile?.id || matchedKnownPlayer?.id;
+    const targetId = rawTargetId && UUID_RE.test(rawTargetId) ? rawTargetId : null;
+    if (!targetId) return;
+    const fromFeed = initialPosts.filter((p) => Boolean(p?.player_id) && p.player_id === targetId);
     if (fromFeed.length > 0) {
       setPosts((prev) => {
-        const merged = mergePostsUnique(fromFeed, prev);
+        const filteredPrev = prev.filter((p) => p.player_id === targetId);
+        const merged = mergePostsUnique(fromFeed, filteredPrev);
         profilePostsCache.set(cacheKey, merged);
         return merged;
       });

@@ -223,7 +223,10 @@ export interface GiveawayClaim {
 
 export interface Giveaway {
   id: string;
+  reward_type?: 'coin' | 'border';
   amount_per_user: number;
+  border_id?: string | null;
+  border?: BorderItem | null;
   max_winners: number;
   claimed_count: number;
   scheduled_at: string;
@@ -231,6 +234,7 @@ export interface Giveaway {
   created_by?: string | null;
   created_at: string;
   claimed_by_me?: boolean;
+  already_owned?: boolean;
   claims?: GiveawayClaim[];
 }
 

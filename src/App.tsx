@@ -33,7 +33,6 @@ import {
   setNoOwnerFallback,
 } from './services/api';
 import {
-  buildGuestPlayerFromLocal,
   buildTelegramPlayerFromClient,
   initTelegramWebAppSafe,
   persistProfileEditsLocally,
@@ -256,7 +255,7 @@ export default function App() {
         api.getNotifications(),
         api.getConversations(),
       ]);
-      const internalTypes = new Set(['post_view', 'post_pin', 'chat_pin']);
+      const internalTypes = new Set(['post_view', 'post_pin', 'chat_pin', 'border_drop_meta']);
       const mergedNotifs = (notifRes.notifications || [])
         .filter((n) => !internalTypes.has(String(n.type || '')))
         .map((n) => {
@@ -343,27 +342,23 @@ export default function App() {
     return readTelegramClientAuthSafe({ debug });
   }, []);
 
-  const enterGuestMode = useCallback(
-    (insideTelegram = false) => {
-      const guestPlayer = buildGuestPlayerFromLocal();
-      resolvedByServerRef.current = true;
-      autoRetryCountRef.current = 0;
-      if (insideTelegram) {
-        isTelegramMiniAppRef.current = true;
-      }
-      setIsTelegramMiniApp(insideTelegram || isTelegramMiniAppRef.current);
-      setActivePlayerId(null);
-      setActiveSessionToken(null);
-      setNoOwnerFallback(true);
-      setGuestMode(true);
-      setOwnerPlayer(null);
-      setCurrentUser(guestPlayer);
-      setAllPlayers([guestPlayer]);
-      setBootState('ready');
-      loadFeedAndStories().catch(() => {});
-    },
-    [loadFeedAndStories]
-  );
+  const enterTelegramRequired = useCallback((insideTelegram = false) => {
+    resolvedByServerRef.current = true;
+    autoRetryCountRef.current = 0;
+    if (insideTelegram) {
+      isTelegramMiniAppRef.current = true;
+    }
+    setIsTelegramMiniApp(insideTelegram || isTelegramMiniAppRef.current);
+    setActivePlayerId(null);
+    setActiveSessionToken(null);
+    setNoOwnerFallback(true);
+    setGuestMode(false);
+    setOwnerPlayer(null);
+    setCurrentUser(null);
+    setAllPlayers([]);
+    setPosts([]);
+    setBootState('telegram_required');
+  }, []);
 
   const bootstrap = useCallback(
     async (backgroundRefresh = false) => {
@@ -388,7 +383,7 @@ export default function App() {
         }
 
         if (!auth.tgUser?.id && !auth.initData && !backgroundRefresh) {
-          for (const waitMs of [150, 350]) {
+          for (const waitMs of [150, 350, 600]) {
             await new Promise((r) => setTimeout(r, waitMs));
             auth = extractTelegramAuth(true);
             if (auth.isTelegramEnv) {
@@ -411,26 +406,9 @@ export default function App() {
 
         const { initData, tgUser } = auth;
         const immediateTgPlayer = tgUser?.id ? buildTelegramPlayerFromClient(tgUser) : null;
-        let prefetchedFeed = false;
-        if (immediateTgPlayer) {
+        if (immediateTgPlayer && !backgroundRefresh) {
           setGuestMode(false);
-          setCurrentUser(immediateTgPlayer);
-          let hasCachedFollow = false;
-          try {
-            hasCachedFollow = localStorage.getItem(`nz_follows_owner_${tgUser!.id}`) === '1';
-          } catch {
-            hasCachedFollow = false;
-          }
-          if (immediateTgPlayer.is_owner || hasCachedFollow) {
-            if (hasCachedFollow && !immediateTgPlayer.is_owner) {
-              setCurrentUser({ ...immediateTgPlayer, follows_owner: true });
-            }
-            setBootState('ready');
-            if (!backgroundRefresh) {
-              prefetchedFeed = true;
-              loadFeedAndStories(false).catch(() => {});
-            }
-          }
+          setCurrentUser((prev) => prev || immediateTgPlayer);
         }
 
         let meRes: {
@@ -457,9 +435,9 @@ export default function App() {
                 }
               : {}),
           };
-          try {
+          const tryLoginOnce = async () => {
             try {
-              meRes = await api.telegramLogin(payload);
+              return await api.telegramLogin(payload);
             } catch (postErr: any) {
               if (
                 postErr?.code === 'SUPABASE_NOT_CONFIGURED' ||
@@ -469,24 +447,28 @@ export default function App() {
               ) {
                 throw postErr;
               }
-              meRes = await api.telegramLoginGet(payload);
+              return await api.telegramLoginGet(payload);
             }
-          } catch (loginErr: any) {
-            if (immediateTgPlayer && loginErr?.code !== 'SUPABASE_NOT_CONFIGURED') {
-              resolvedByServerRef.current = true;
-              setGuestMode(false);
-              setCurrentUser(immediateTgPlayer);
-              setAllPlayers((prev) => (prev.length > 0 ? prev : [immediateTgPlayer]));
-              setBootState('ready');
-              loadFeedAndStories().catch(() => {});
-              return;
+          };
+
+          try {
+            meRes = await tryLoginOnce();
+          } catch (firstErr: any) {
+            if (
+              firstErr?.code === 'SUPABASE_NOT_CONFIGURED' ||
+              firstErr?.status === 401 ||
+              firstErr?.status === 400 ||
+              firstErr?.isSpaFallbackHtml
+            ) {
+              throw firstErr;
             }
-            throw loginErr;
+            await new Promise((r) => setTimeout(r, 450));
+            meRes = await tryLoginOnce();
           }
         } else if (allowOwnerPreview) {
           meRes = await api.getMe();
         } else {
-          enterGuestMode(inTelegram);
+          enterTelegramRequired(inTelegram);
           return;
         }
 
@@ -544,27 +526,14 @@ export default function App() {
 
         loadOwnerPanelState();
         if (resolvedPlayer.is_owner || resolvedPlayer.follows_owner === true) {
-          const tasks: Promise<any>[] = [loadNotificationsAndChats()];
-          if (!prefetchedFeed) {
-            tasks.unshift(loadFeedAndStories(backgroundRefresh));
-          }
-          Promise.allSettled(tasks).catch(() => {});
+          Promise.allSettled([
+            loadFeedAndStories(backgroundRefresh),
+            loadNotificationsAndChats(),
+          ]).catch(() => {});
         }
       } catch (err: any) {
         const latestAuth = extractTelegramAuth(false);
         const insideTg = Boolean(latestAuth.isTelegramEnv || isTelegramMiniAppRef.current);
-        if (latestAuth.tgUser?.id && err?.code !== 'SUPABASE_NOT_CONFIGURED') {
-          const fallbackTgPlayer = buildTelegramPlayerFromClient(latestAuth.tgUser);
-          resolvedByServerRef.current = true;
-          setGuestMode(false);
-          setIsTelegramMiniApp(true);
-          isTelegramMiniAppRef.current = true;
-          setCurrentUser(fallbackTgPlayer);
-          setAllPlayers((prev) => (prev.length > 0 ? prev : [fallbackTgPlayer]));
-          setBootState('ready');
-          loadFeedAndStories().catch(() => {});
-          return;
-        }
         if (err?.code === 'SUPABASE_NOT_CONFIGURED') {
           resolvedByServerRef.current = true;
           setMissingEnv(['SUPABASE_URL', 'SUPABASE_ANON_KEY']);
@@ -578,7 +547,7 @@ export default function App() {
               setBootState('unconfigured');
               return;
             }
-            enterGuestMode(insideTg);
+            enterTelegramRequired(insideTg);
             return;
           } catch (healthErr: any) {
             if (healthErr?.isSpaFallbackHtml) {
@@ -586,19 +555,28 @@ export default function App() {
               setBootState('static_host');
               return;
             }
-            enterGuestMode(insideTg);
+            enterTelegramRequired(insideTg);
             return;
           }
-        } else if (err?.code === 'TELEGRAM_AUTH_REQUIRED' || err?.status === 401) {
-          enterGuestMode(insideTg);
+        } else if (
+          err?.code === 'TELEGRAM_AUTH_REQUIRED' ||
+          err?.status === 401 ||
+          err?.status === 400
+        ) {
+          enterTelegramRequired(insideTg);
         } else if (!backgroundRefresh) {
-          enterGuestMode(insideTg);
+          resolvedByServerRef.current = true;
+          setCurrentUser(null);
+          setActivePlayerId(null);
+          setActiveSessionToken(null);
+          setBootError(err?.message || 'Gagal menyambung ke server. Coba lagi.');
+          setBootState('error');
         }
       } finally {
         bootstrapInFlightRef.current = false;
       }
     },
-    [enterGuestMode, extractTelegramAuth, loadFeedAndStories, loadNotificationsAndChats]
+    [enterTelegramRequired, extractTelegramAuth, loadFeedAndStories, loadNotificationsAndChats, loadOwnerPanelState]
   );
 
   // Map any direct/refreshed SPA path via JS state & normalize URL to "/" without page reload
@@ -648,53 +626,24 @@ export default function App() {
     bootstrap(false);
   }, [bootstrap]);
 
-  // If still Guest, immediately check Telegram WebApp & promote if tgUser is available
+  // If on telegram_required, keep listening briefly in case Telegram WebApp injects initData late
   useEffect(() => {
-    if (!currentUser?.is_guest) return;
-    const immediateCheck = extractTelegramAuth(false);
-    if (immediateCheck.tgUser?.id) {
-      setIsTelegramMiniApp(true);
-      isTelegramMiniAppRef.current = true;
-      setGuestMode(false);
-      setCurrentUser(buildTelegramPlayerFromClient(immediateCheck.tgUser));
-      bootstrap(true);
-      return;
-    }
-
+    if (bootState !== 'telegram_required') return;
     let checks = 0;
     const timer = setInterval(() => {
       checks += 1;
       const lateAuth = extractTelegramAuth(false);
-      if (lateAuth.isTelegramEnv && !isTelegramMiniApp) {
-        isTelegramMiniAppRef.current = true;
-        setIsTelegramMiniApp(true);
-      }
       if (lateAuth.tgUser?.id || lateAuth.initData) {
         clearInterval(timer);
-        if (lateAuth.tgUser?.id) {
-          setGuestMode(false);
-          setCurrentUser(buildTelegramPlayerFromClient(lateAuth.tgUser));
-        }
-        bootstrap(true);
+        setIsTelegramMiniApp(true);
+        isTelegramMiniAppRef.current = true;
+        bootstrap(false);
       } else if (checks >= 20) {
         clearInterval(timer);
       }
     }, 500);
     return () => clearInterval(timer);
-  }, [bootstrap, currentUser?.is_guest, extractTelegramAuth, isTelegramMiniApp]);
-
-  // If Telegram user is temporarily on a non-UUID client fallback ID, retry server login in background
-  useEffect(() => {
-    if (!currentUser || currentUser.is_guest) return;
-    const isRealUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
-      String(currentUser.id || '')
-    );
-    if (isRealUuid) return;
-    const retryTimer = setInterval(() => {
-      bootstrap(true);
-    }, 4000);
-    return () => clearInterval(retryTimer);
-  }, [bootstrap, currentUser]);
+  }, [bootState, bootstrap, extractTelegramAuth]);
 
   // Universal background sync & foreground resume sync across all phones/devices (works on Node, Cloud Run, & Vercel)
   useEffect(() => {
@@ -831,7 +780,7 @@ export default function App() {
 
             if (parsed.event === 'notification:new' && parsed.payload) {
               const notif = parsed.payload as NotificationItem;
-              const internalTypes = new Set(['post_view', 'post_pin', 'chat_pin']);
+              const internalTypes = new Set(['post_view', 'post_pin', 'chat_pin', 'border_drop_meta']);
               if (internalTypes.has(String(notif.type || ''))) return;
               if (!seenWsNotifIdsRef.current.has(notif.id)) {
                 seenWsNotifIdsRef.current.add(notif.id);
@@ -1106,6 +1055,7 @@ export default function App() {
                   row.type !== 'post_view' &&
                   row.type !== 'post_pin' &&
                   row.type !== 'chat_pin' &&
+                  row.type !== 'border_drop_meta' &&
                   !seenWsNotifIdsRef.current.has(row.id)
                 ) {
                   loadNotificationsAndChats();
@@ -1454,12 +1404,12 @@ export default function App() {
                   )}
                 </div>
                 <h1 className="font-display text-[16px] font-bold tracking-[-0.4px]">
-                  {isStatic ? 'Server API Belum Terhubung' : 'Buka Lewat Bot Telegram'}
+                  {isStatic ? 'Server API Belum Terhubung' : 'Akses Khusus Pengguna Telegram'}
                 </h1>
                 <p className="text-[13px] leading-[1.55] max-w-[330px]" style={{ color: 'var(--nz-text-muted)' }}>
                   {isStatic
                     ? 'URL Mini App saat ini mengarah ke hosting statis tanpa server API & Supabase. Gunakan URL server Node/Cloud Run yang aktif agar semua postingan & profil Telegram sinkron untuk semua pengguna.'
-                    : 'Untuk memuat foto profil, nama, dan username sesuai akun Telegram kamu secara aman, buka NONGKRONG ZONE langsung melalui tombol Mini App di Bot Telegram.'}
+                    : 'Akun tamu atau anonim tidak diizinkan. Buka NONGKRONG ZONE langsung lewat tombol Mini App di Bot Telegram menggunakan akun Telegram kamu.'}
                 </p>
                 <div className="mt-1 flex items-center justify-center gap-2 flex-wrap">
                   <button
@@ -1794,20 +1744,29 @@ export default function App() {
                         ...g,
                         claimed_count: nextCount,
                         claimed_by_me: true,
+                        ...(res.rewardType === 'border' ? { already_owned: true } : {}),
                         status: nextCount >= g.max_winners ? 'ended' : g.status,
                       };
                     })
                   );
-                  setCurrentUser((prev) =>
-                    prev && !prev.is_owner
-                      ? { ...prev, coins: res.newCoins, balance: res.newCoins }
-                      : prev
-                  );
-                  showTransferToast({
-                    id: `claim-${giveawayId}-${Date.now()}`,
-                    kind: 'received',
-                    text: `Selamat! Kamu dapat +${formatNumber(res.amount)} coin dari Bagi-Bagi Coin!`,
-                  });
+                  if (res.rewardType === 'border') {
+                    showTransferToast({
+                      id: `claim-border-${giveawayId}-${Date.now()}`,
+                      kind: 'received',
+                      text: `Selamat! Kamu dapat border "${res.border?.name || 'Baru'}" dari Bagi-Bagi Border!`,
+                    });
+                  } else {
+                    setCurrentUser((prev) =>
+                      prev && !prev.is_owner
+                        ? { ...prev, coins: res.newCoins, balance: res.newCoins }
+                        : prev
+                    );
+                    showTransferToast({
+                      id: `claim-${giveawayId}-${Date.now()}`,
+                      kind: 'received',
+                      text: `Selamat! Kamu dapat +${formatNumber(res.amount)} coin dari Bagi-Bagi Coin!`,
+                    });
+                  }
                   broadcastOwnerPanelUpdate();
                   await Promise.allSettled([loadOwnerPanelState(), loadNotificationsAndChats()]);
                 }}

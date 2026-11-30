@@ -664,6 +664,16 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
+  createBorderGiveaway: (payload: {
+    border_id: string;
+    max_winners: number;
+    scheduled_at: string;
+  }) =>
+    apiFetch<{ giveaway: Giveaway }>('/api/owner/border-giveaways', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
   cancelGiveaway: (id: string) =>
     apiFetch<{ ok: boolean; giveaway: Giveaway | null }>(
       `/api/owner/giveaways/${id}/cancel`,
@@ -674,8 +684,12 @@ export const api = {
     apiFetch<{ ok: boolean }>(`/api/owner/giveaways/${id}`, { method: 'DELETE' }),
 
   claimGiveaway: (id: string) =>
-    apiFetch<{ ok: boolean; amount: number; newCoins: number; claimedCount: number }>(
-      `/api/giveaways/${id}/claim`,
-      { method: 'POST' }
-    ),
+    apiFetch<{
+      ok: boolean;
+      rewardType?: 'coin' | 'border';
+      border?: BorderItem | null;
+      amount: number;
+      newCoins: number;
+      claimedCount: number;
+    }>(`/api/giveaways/${id}/claim`, { method: 'POST' }),
 };

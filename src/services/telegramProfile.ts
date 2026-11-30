@@ -238,7 +238,7 @@ export function getTelegramDisplayName(tgUser?: ClientTelegramUser | null): stri
   const last = typeof tgUser.last_name === 'string' ? tgUser.last_name.trim() : '';
   const joined = [first, last].filter(Boolean).join(' ').trim();
   const fallback = typeof tgUser.username === 'string' ? tgUser.username.replace(/^@/, '').trim() : '';
-  return (joined || fallback || `User ${tgUser.id}`).slice(0, 20);
+  return (joined || fallback || `TG ${String(tgUser.id).slice(-6)}`).slice(0, 20);
 }
 
 /**

@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { Check, Clock, Coins, Gift, Megaphone, X } from 'lucide-react';
+import { Award, Check, Clock, Coins, Gift, Megaphone, X } from 'lucide-react';
 import type { Giveaway, OwnerBroadcast } from '../types';
+import { useBorders } from '../context/BordersContext';
+import { resolveBorderVisual } from '../utils/borderStyles';
 import { formatNumber } from '../utils/format';
 import { formatCountdown, formatWibTimeLabel } from '../utils/wib';
 import { RichCaption } from './RichCaption';
@@ -20,6 +22,7 @@ export const HomeOwnerBanners: React.FC<HomeOwnerBannersProps> = ({
   onClaimGiveaway,
   onOpenOwnerPanel,
 }) => {
+  const { refreshBorders } = useBorders();
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [dismissedIds, setDismissedIds] = useState<Record<string, boolean>>({});
   const [claimingId, setClaimingId] = useState<string | null>(null);
@@ -114,13 +117,16 @@ export const HomeOwnerBanners: React.FC<HomeOwnerBannersProps> = ({
         </div>
       ))}
 
-      {/* Compact Bagi-Bagi Coin WIB Cards */}
+      {/* Compact Bagi-Bagi Coin & Border WIB Cards */}
       {visibleGiveaways.map((gw) => {
         const startMs = new Date(gw.scheduled_at).getTime();
         const remaining = Math.max(0, gw.max_winners - gw.claimed_count);
         const isFull = gw.status === 'ended' || remaining === 0;
         const isWaiting = !isFull && Number.isFinite(startMs) && nowMs < startMs;
         const err = claimErrors[gw.id];
+        const isBorder = gw.reward_type === 'border' && Boolean(gw.border_id);
+        const borderVisual = isBorder && gw.border ? resolveBorderVisual(gw.border) : null;
+        const alreadyOwnedBorder = Boolean(isBorder && gw.already_owned && !gw.claimed_by_me);
 
         return (
           <div
@@ -133,16 +139,35 @@ export const HomeOwnerBanners: React.FC<HomeOwnerBannersProps> = ({
           >
             <div className="flex items-center justify-between gap-2.5">
               <div className="flex items-center gap-2 min-w-0 flex-1">
-                <div
-                  className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0"
-                  style={{ background: 'var(--nz-elevated)' }}
-                >
-                  <Gift className="w-3.5 h-3.5 text-[#FACC15]" strokeWidth={2} />
-                </div>
+                {isBorder && borderVisual ? (
+                  <div
+                    className="w-7 h-7 rounded-full p-[2px] flex items-center justify-center shrink-0"
+                    style={{
+                      background: borderVisual.conicGradient,
+                      boxShadow: borderVisual.ringShadow,
+                    }}
+                  >
+                    <div
+                      className="w-full h-full rounded-full flex items-center justify-center"
+                      style={{ background: 'var(--nz-elevated)' }}
+                    >
+                      <Award className="w-3.5 h-3.5" style={{ color: borderVisual.primaryColor }} strokeWidth={2} />
+                    </div>
+                  </div>
+                ) : (
+                  <div
+                    className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0"
+                    style={{ background: 'var(--nz-elevated)' }}
+                  >
+                    <Gift className="w-3.5 h-3.5 text-[#FACC15]" strokeWidth={2} />
+                  </div>
+                )}
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5 flex-wrap">
                     <span className="font-display text-[12.5px] font-bold truncate">
-                      Bagi-Bagi Coin Jam {formatWibTimeLabel(gw.scheduled_at)}
+                      {isBorder
+                        ? `Bagi-Bagi Border: ${gw.border?.name || 'Border Gratis'}`
+                        : `Bagi-Bagi Coin Jam ${formatWibTimeLabel(gw.scheduled_at)}`}
                     </span>
                     {isWaiting ? (
                       <span
@@ -163,10 +188,17 @@ export const HomeOwnerBanners: React.FC<HomeOwnerBannersProps> = ({
                   </div>
 
                   <div className="flex items-center gap-1.5 text-[11px] mt-0.5" style={{ color: 'var(--nz-text-muted)' }}>
-                    <span className="inline-flex items-center gap-0.5 text-[#FACC15] font-semibold tabular-nums">
-                      <Coins className="w-3 h-3" strokeWidth={1.8} />
-                      +{formatNumber(gw.amount_per_user)}
-                    </span>
+                    {isBorder ? (
+                      <span className="inline-flex items-center gap-0.5 font-semibold" style={{ color: borderVisual?.primaryColor || '#30D158' }}>
+                        <Award className="w-3 h-3" strokeWidth={1.8} />
+                        Gratis · {gw.border?.category || 'Border'}
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-0.5 text-[#FACC15] font-semibold tabular-nums">
+                        <Coins className="w-3 h-3" strokeWidth={1.8} />
+                        +{formatNumber(gw.amount_per_user)}
+                      </span>
+                    )}
                     <span>·</span>
                     <span className="tabular-nums">
                       {isFull
@@ -195,6 +227,13 @@ export const HomeOwnerBanners: React.FC<HomeOwnerBannersProps> = ({
                   <Check className="w-3 h-3" strokeWidth={2.4} />
                   <span>Sudah Diklaim</span>
                 </span>
+              ) : alreadyOwnedBorder ? (
+                <span
+                  className="h-7 px-2.5 rounded-full text-[11px] font-semibold inline-flex items-center shrink-0"
+                  style={{ background: 'var(--nz-elevated)', color: 'var(--nz-text-muted)' }}
+                >
+                  Sudah Dimiliki
+                </span>
               ) : isFull ? (
                 <span
                   className="h-7 px-2.5 rounded-full text-[11px] font-semibold inline-flex items-center shrink-0"
@@ -222,10 +261,13 @@ export const HomeOwnerBanners: React.FC<HomeOwnerBannersProps> = ({
                     });
                     try {
                       await onClaimGiveaway(gw.id);
+                      if (isBorder) {
+                        await refreshBorders();
+                      }
                     } catch (e: any) {
                       setClaimErrors((prev) => ({
                         ...prev,
-                        [gw.id]: e?.message || 'Gagal klaim coin',
+                        [gw.id]: e?.message || (isBorder ? 'Gagal klaim border' : 'Gagal klaim coin'),
                       }));
                     } finally {
                       setClaimingId(null);
@@ -234,7 +276,7 @@ export const HomeOwnerBanners: React.FC<HomeOwnerBannersProps> = ({
                   className="h-7 px-3 rounded-full text-[11.5px] font-bold inline-flex items-center gap-1 shrink-0 hover:opacity-90 active:scale-[0.97] disabled:opacity-50"
                   style={{ background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }}
                 >
-                  <span>{claimingId === gw.id ? '...' : 'Klaim Coin'}</span>
+                  <span>{claimingId === gw.id ? '...' : isBorder ? 'Klaim Border' : 'Klaim Coin'}</span>
                 </button>
               )}
             </div>
