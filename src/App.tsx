@@ -78,6 +78,9 @@ export default function App() {
   const [bootError, setBootError] = useState<string | null>(null);
   const [missingEnv, setMissingEnv] = useState<string[]>([]);
   const [splashPhase, setSplashPhase] = useState<'showing' | 'fading' | 'done'>('showing');
+  const [splashMinElapsed, setSplashMinElapsed] = useState(false);
+  const [initialFeedReady, setInitialFeedReady] = useState(false);
+  const homeCacheKeyRef = useRef<string | null>(null);
 
   const [currentUser, setCurrentUser] = useState<Player | null>(null);
   const [ownerPlayer, setOwnerPlayer] = useState<Player | null>(null);
@@ -237,19 +240,40 @@ export default function App() {
           skipPlayers ? Promise.resolve(null) : api.getPlayers(),
           loadOwnerPanelState(),
         ]);
-        if (postsRes.status === 'fulfilled') {
-          setPosts((postsRes.value.posts || []).filter((p) => !p.original_post_id));
+        const nextPosts =
+          postsRes.status === 'fulfilled'
+            ? (postsRes.value.posts || []).filter((p) => !p.original_post_id)
+            : null;
+        if (nextPosts) {
+          setPosts(nextPosts);
         }
-        if (storiesRes.status === 'fulfilled') {
-          setStoryGroups(storiesRes.value.storyGroups);
+        const nextStories =
+          storiesRes.status === 'fulfilled' ? storiesRes.value.storyGroups : null;
+        if (nextStories) {
+          setStoryGroups(nextStories);
         }
         if (playersRes.status === 'fulfilled' && playersRes.value?.players) {
           setAllPlayers(playersRes.value.players);
+        }
+        if (homeCacheKeyRef.current && (nextPosts || nextStories)) {
+          try {
+            localStorage.setItem(
+              homeCacheKeyRef.current,
+              JSON.stringify({
+                ts: Date.now(),
+                ...(nextPosts ? { posts: nextPosts.slice(0, 20) } : {}),
+                ...(nextStories ? { storyGroups: nextStories } : {}),
+              })
+            );
+          } catch {
+            // ignore storage quota errors
+          }
         }
       } catch {
         // Keep current visible feed/stories on transient background polling errors
       } finally {
         feedInFlightRef.current = false;
+        setInitialFeedReady(true);
         if (!silent) {
           setLoadingFeed(false);
         }
@@ -355,6 +379,7 @@ export default function App() {
     if (isTelegramMiniAppRef.current) return;
     resolvedByServerRef.current = true;
     autoRetryCountRef.current = 0;
+    homeCacheKeyRef.current = 'nz_home_cache_v1_guest';
     setIsTelegramMiniApp(false);
     setActivePlayerId(null);
     setActiveSessionToken(null);
@@ -384,6 +409,7 @@ export default function App() {
     setCurrentUser(null);
     setAllPlayers([]);
     setPosts([]);
+    setInitialFeedReady(true);
     setBootState('telegram_required');
   }, []);
 
@@ -449,9 +475,47 @@ export default function App() {
           ownerPlayer?: Player | null;
         };
 
+        let parallelFeedPromise: Promise<unknown> | null = null;
+
         if (tgUser?.id || initData) {
           isTelegramMiniAppRef.current = true;
           setIsTelegramMiniApp(true);
+
+          if (tgUser?.id && !backgroundRefresh) {
+            const cacheKey = `nz_home_cache_v1_tg_${tgUser.id}`;
+            homeCacheKeyRef.current = cacheKey;
+            try {
+              const rawCached = localStorage.getItem(cacheKey);
+              if (rawCached) {
+                const parsed = JSON.parse(rawCached);
+                if (parsed && Date.now() - Number(parsed.ts || 0) < 15 * 60 * 1000) {
+                  if (Array.isArray(parsed.posts) && parsed.posts.length > 0) {
+                    setPosts(parsed.posts);
+                  }
+                  if (Array.isArray(parsed.storyGroups)) {
+                    setStoryGroups(parsed.storyGroups);
+                  }
+                }
+              }
+              const rawHint = localStorage.getItem('nz_tg_session_hint_v1');
+              if (rawHint) {
+                const hint = JSON.parse(rawHint);
+                if (
+                  hint &&
+                  Number(hint.tgId) === Number(tgUser.id) &&
+                  typeof hint.playerId === 'string' &&
+                  typeof hint.sessionToken === 'string'
+                ) {
+                  setActivePlayerId(hint.playerId);
+                  setActiveSessionToken(hint.sessionToken);
+                  parallelFeedPromise = loadFeedAndStories(true, true);
+                }
+              }
+            } catch {
+              // ignore storage errors
+            }
+          }
+
           const payload = {
             initData,
             ...(tgUser?.id
@@ -497,6 +561,10 @@ export default function App() {
             meRes = await tryLoginOnce();
           }
         } else if (allowOwnerPreview) {
+          homeCacheKeyRef.current = 'nz_home_cache_v1_owner_preview';
+          if (!backgroundRefresh) {
+            parallelFeedPromise = loadFeedAndStories(true, true);
+          }
           try {
             meRes = await api.getMe();
           } catch (previewErr: any) {
@@ -523,6 +591,20 @@ export default function App() {
         setActivePlayerId(meRes.player.id);
         if (meRes.sessionToken) {
           setActiveSessionToken(meRes.sessionToken);
+        }
+        if (meRes.player.telegram_id && meRes.sessionToken) {
+          try {
+            localStorage.setItem(
+              'nz_tg_session_hint_v1',
+              JSON.stringify({
+                tgId: meRes.player.telegram_id,
+                playerId: meRes.player.id,
+                sessionToken: meRes.sessionToken,
+              })
+            );
+          } catch {
+            // ignore storage errors
+          }
         }
         const tgHasUser = tgUser?.id
           ? Boolean(typeof tgUser?.username === 'string' && tgUser.username.trim())
@@ -573,16 +655,23 @@ export default function App() {
           resolvedPlayer.is_owner ||
           (resolvedPlayer.follows_owner === true && resolvedPlayer.joined_channel === true)
         ) {
-          Promise.allSettled([
-            loadFeedAndStories(backgroundRefresh, true),
-            loadNotificationsAndChats(),
-          ]).catch(() => {});
+          if (parallelFeedPromise) {
+            void parallelFeedPromise;
+            void loadNotificationsAndChats();
+          } else {
+            Promise.allSettled([
+              loadFeedAndStories(backgroundRefresh, true),
+              loadNotificationsAndChats(),
+            ]).catch(() => {});
+          }
         } else {
-          loadOwnerPanelState();
+          setInitialFeedReady(true);
+          void loadOwnerPanelState();
         }
       } catch (err: any) {
         const latestAuth = extractTelegramAuth(false);
         const insideTg = Boolean(latestAuth.isTelegramEnv || isTelegramMiniAppRef.current);
+        setInitialFeedReady(true);
         if (err?.code === 'SUPABASE_NOT_CONFIGURED') {
           resolvedByServerRef.current = true;
           setMissingEnv(['SUPABASE_URL', 'SUPABASE_ANON_KEY']);
@@ -653,23 +742,28 @@ export default function App() {
   useEffect(() => {
     document.title = 'NONGKRONG ZONE - Tempat Nongkrong Anak Muda';
     initTelegramWebAppSafe();
-    const maxFade = setTimeout(() => setSplashPhase((p) => (p === 'showing' ? 'fading' : p)), 480);
-    const maxDone = setTimeout(() => setSplashPhase('done'), 680);
+    const minTimer = setTimeout(() => setSplashMinElapsed(true), 1350);
+    const maxFade = setTimeout(() => setSplashPhase((p) => (p === 'showing' ? 'fading' : p)), 3400);
+    const maxDone = setTimeout(() => setSplashPhase('done'), 3650);
     return () => {
+      clearTimeout(minTimer);
       clearTimeout(maxFade);
       clearTimeout(maxDone);
     };
   }, []);
 
   useEffect(() => {
-    if (bootState === 'loading' || splashPhase !== 'showing') return;
-    const tFade = setTimeout(() => setSplashPhase('fading'), 60);
-    const tDone = setTimeout(() => setSplashPhase('done'), 240);
-    return () => {
-      clearTimeout(tFade);
-      clearTimeout(tDone);
-    };
-  }, [bootState, splashPhase]);
+    if (!splashMinElapsed || bootState === 'loading' || splashPhase !== 'showing') return;
+    if (bootState === 'ready' && !initialFeedReady && posts.length === 0) return;
+    const tFade = setTimeout(() => setSplashPhase('fading'), 20);
+    return () => clearTimeout(tFade);
+  }, [bootState, initialFeedReady, posts.length, splashMinElapsed, splashPhase]);
+
+  useEffect(() => {
+    if (splashPhase !== 'fading') return;
+    const tDone = setTimeout(() => setSplashPhase('done'), 200);
+    return () => clearTimeout(tDone);
+  }, [splashPhase]);
 
   useEffect(() => {
     bootstrap(false);
@@ -1853,7 +1947,7 @@ export default function App() {
                     });
                   }
                   broadcastOwnerPanelUpdate();
-                  await Promise.allSettled([loadOwnerPanelState(), loadNotificationsAndChats()]);
+                  void Promise.allSettled([loadOwnerPanelState(), loadNotificationsAndChats()]);
                 }}
               />
 

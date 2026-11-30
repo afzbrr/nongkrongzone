@@ -40,15 +40,7 @@ export const FollowOwnerGate: React.FC<FollowOwnerGateProps> = ({
   );
   const [busy, setBusy] = useState(false);
   const [checkingChannel, setCheckingChannel] = useState(false);
-  const [error, setError] = useState<string | null>(() => {
-    if (
-      currentUser.channel_check_reason === 'BOT_TOKEN_MISSING' ||
-      currentUser.channel_check_reason === 'BOT_NOT_ADMIN'
-    ) {
-      return currentUser.channel_check_error || null;
-    }
-    return null;
-  });
+  const [error, setError] = useState<string | null>(null);
   const awaitingReturnCheckRef = useRef(false);
 
   useEffect(() => {

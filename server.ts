@@ -22,9 +22,18 @@ const OWNER_DEFAULT_USERNAME = 'istamina';
 const OWNER_NAME = 'Faiz Ganteng';
 const OWNER_COINS = 999999999;
 const OWNER_BORDER = 'FAIZ_OWNER';
+function getTelegramBotToken(): string {
+  const raw =
+    process.env.TELEGRAM_BOT_TOKEN ||
+    process.env.BOT_TOKEN ||
+    process.env.TG_BOT_TOKEN ||
+    process.env.TELEGRAM_TOKEN ||
+    '';
+  return String(raw).replace(/^['"]|['"]$/g, '').trim();
+}
 const runtimeSecretSeed = (
   process.env.SESSION_SECRET ||
-  process.env.TELEGRAM_BOT_TOKEN ||
+  getTelegramBotToken() ||
   process.env.SUPABASE_SERVICE_ROLE_KEY ||
   process.env.SUPABASE_ANON_KEY ||
   ''
@@ -902,8 +911,8 @@ async function fetchTelegramAvatarFromBotApi(
     return cached.url;
   }
 
-  const rawBotToken = (process.env.TELEGRAM_BOT_TOKEN || '').replace(/^['"]|['"]$/g, '').trim();
-  if (!/^\d+:[A-Za-z0-9_-]{20,}$/.test(rawBotToken)) {
+  const rawBotToken = getTelegramBotToken();
+  if (!/^\d+:[A-Za-z0-9_-]{16,}$/.test(rawBotToken)) {
     return null;
   }
 
@@ -1394,13 +1403,14 @@ async function checkTelegramChannelMembership(
     return { joined: true, status: cached.status || 'member', reason: 'CACHE_OK', error: null };
   }
 
-  const rawBotToken = (process.env.TELEGRAM_BOT_TOKEN || '').replace(/^['"]|['"]$/g, '').trim();
-  if (!/^\d+:[A-Za-z0-9_-]{20,}$/.test(rawBotToken)) {
+  const rawBotToken = getTelegramBotToken();
+  if (!/^\d+:[A-Za-z0-9_-]{16,}$/.test(rawBotToken)) {
     return {
       joined: false,
       status: 'unverified',
       reason: 'BOT_TOKEN_MISSING',
-      error: 'TELEGRAM_BOT_TOKEN belum diatur di server sehingga status join channel @infonongkrongzone tidak bisa diverifikasi.',
+      error:
+        'Verifikasi channel belum aktif karena Token Bot Telegram belum diatur di pengaturan Environment Variables hosting (TELEGRAM_BOT_TOKEN).',
     };
   }
 
@@ -3185,23 +3195,22 @@ export async function createApp(): Promise<express.Express> {
           } else {
             throw claimInsErr;
           }
-        } else {
-          const nextCount = currentClaimed + 1;
-          await sb
-            .from('giveaways')
-            .update({
-              claimed_count: nextCount,
-              status: nextCount >= giveaway.max_winners ? 'ended' : 'live',
-            })
-            .eq('id', giveawayId);
         }
+        const nextCount = currentClaimed + 1;
+        const updateGiveawayPromise = claimInsErr
+          ? Promise.resolve(null)
+          : sb
+              .from('giveaways')
+              .update({
+                claimed_count: nextCount,
+                status: nextCount >= giveaway.max_winners ? 'ended' : 'live',
+              })
+              .eq('id', giveawayId);
 
-        const { data: ownerPlayerRow } = await sb
-          .from('players')
-          .select('*')
-          .eq('telegram_id', OWNER_TELEGRAM_ID)
-          .limit(1)
-          .maybeSingle();
+        const [ownerPlayerRow] = await Promise.all([
+          getCachedOwnerRow(sb),
+          updateGiveawayPromise,
+        ]);
 
         if (targetBorder) {
           const { error: pbInsErr } = await sb
@@ -3213,22 +3222,22 @@ export async function createApp(): Promise<express.Express> {
           if (pbInsErr) throw pbInsErr;
 
           const notifMessage = `Kamu mendapat border "${targetBorder.name}" gratis dari Bagi-Bagi Border Owner!`;
-          const notif = await insertNotificationSafe(sb, {
+          void insertNotificationSafe(sb, {
             toPlayerId: me.id,
             fromPlayerId: ownerPlayerRow?.id || null,
             type: 'border_drop',
             title: 'Dapat Border Gratis!',
             message: notifMessage,
+          }).then((notif) => {
+            if (notif) {
+              broadcastToPlayer(me.id, 'notification:new', {
+                ...notif,
+                title: notif.title || 'Dapat Border Gratis!',
+                message: notif.message || notifMessage,
+                from_player: ownerPlayerRow ? compactPlayerForClient(normalizePlayer(ownerPlayerRow)) : null,
+              });
+            }
           });
-
-          if (notif) {
-            broadcastToPlayer(me.id, 'notification:new', {
-              ...notif,
-              title: notif.title || 'Dapat Border Gratis!',
-              message: notif.message || notifMessage,
-              from_player: ownerPlayerRow ? normalizePlayer(ownerPlayerRow) : null,
-            });
-          }
           broadcastToAll('owner_panel:updated', {
             reason: 'border_giveaway_claimed',
             giveawayId,
@@ -3242,7 +3251,7 @@ export async function createApp(): Promise<express.Express> {
               border: targetBorder,
               amount: 0,
               newCoins: resolveRowBalance(me),
-              claimedCount: currentClaimed + 1,
+              claimedCount: nextCount,
             },
           };
         }
@@ -3262,38 +3271,39 @@ export async function createApp(): Promise<express.Express> {
           throw new Error('Gagal menambahkan coin');
         }
 
-        await syncProfilesTable(sb, updatedPlayer);
-
-        await recordTransferTransaction(sb, {
-          senderId: ownerPlayerRow?.id || me.id,
-          recipientId: me.id,
-          amount: giveaway.amount_per_user,
-          senderUsername: ownerPlayerRow?.username || OWNER_DEFAULT_USERNAME,
-          recipientUsername: me.username,
-          txType: 'giveaway',
-          note: `Bagi-Bagi Coin (+${formatCoinsId(giveaway.amount_per_user)} coin)`,
-        });
-
         const notifMessage = `Kamu mendapat ${formatCoinsId(giveaway.amount_per_user)} coin dari Bagi-Bagi Coin Owner!`;
-        const notif = await insertNotificationSafe(sb, {
-          toPlayerId: me.id,
-          fromPlayerId: ownerPlayerRow?.id || null,
-          type: 'coin_drop',
-          title: 'Terima Coin',
-          message: notifMessage,
-        });
+        const [, , notif] = await Promise.all([
+          syncProfilesTable(sb, updatedPlayer).catch(() => null),
+          recordTransferTransaction(sb, {
+            senderId: ownerPlayerRow?.id || me.id,
+            recipientId: me.id,
+            amount: giveaway.amount_per_user,
+            senderUsername: ownerPlayerRow?.username || OWNER_DEFAULT_USERNAME,
+            recipientUsername: me.username,
+            txType: 'giveaway',
+            note: `Bagi-Bagi Coin (+${formatCoinsId(giveaway.amount_per_user)} coin)`,
+          }).catch(() => null),
+          insertNotificationSafe(sb, {
+            toPlayerId: me.id,
+            fromPlayerId: ownerPlayerRow?.id || null,
+            type: 'coin_drop',
+            title: 'Terima Coin',
+            message: notifMessage,
+          }).catch(() => null),
+        ]);
 
+        const compactOwner = ownerPlayerRow ? compactPlayerForClient(normalizePlayer(ownerPlayerRow)) : null;
         if (notif) {
           broadcastToPlayer(me.id, 'notification:new', {
             ...notif,
             title: notif.title || 'Terima Coin',
             message: notif.message || notifMessage,
-            from_player: ownerPlayerRow ? normalizePlayer(ownerPlayerRow) : null,
+            from_player: compactOwner,
           });
         }
         broadcastToPlayer(me.id, 'coin:transfer_received', {
           amount: giveaway.amount_per_user,
-          from_player: ownerPlayerRow ? normalizePlayer(ownerPlayerRow) : null,
+          from_player: compactOwner,
           new_coins: nextCoins,
           notification_id: notif?.id || null,
           title: 'Terima Coin',
@@ -3311,7 +3321,7 @@ export async function createApp(): Promise<express.Express> {
             rewardType: 'coin',
             amount: giveaway.amount_per_user,
             newCoins: nextCoins,
-            claimedCount: currentClaimed + 1,
+            claimedCount: nextCount,
           },
         };
       });
@@ -3327,8 +3337,8 @@ export async function createApp(): Promise<express.Express> {
     initData: string,
     rawUserInput: any
   ): Promise<{ status: number; body: Record<string, any> }> {
-    const rawBotToken = (process.env.TELEGRAM_BOT_TOKEN || '').replace(/^['"]|['"]$/g, '').trim();
-    const hasValidBotToken = /^\d+:[A-Za-z0-9_-]{20,}$/.test(rawBotToken);
+    const rawBotToken = getTelegramBotToken();
+    const hasValidBotToken = /^\d+:[A-Za-z0-9_-]{16,}$/.test(rawBotToken);
     let tgUser = rawUserInput || (initData ? parseTelegramUserFromInitData(initData) : undefined);
 
     if (hasValidBotToken && initData) {
@@ -6628,7 +6638,7 @@ async function startServer() {
     const vitePkg = 'vite';
     const { createServer: createViteServer } = await import(vitePkg);
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: { middlewareMode: true, allowedHosts: true },
       appType: 'spa',
     });
     app.use(vite.middlewares);

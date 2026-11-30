@@ -129,7 +129,7 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ fadingOut }) => {
           <div
             className="h-full rounded-full bg-gradient-to-r from-[#FACC15] via-[#FF9F0A] to-[#FEF08A]"
             style={{
-              animation: 'loading-bar-fill 0.45s cubic-bezier(0.22, 1, 0.36, 1) forwards',
+              animation: 'loading-bar-fill 1.45s cubic-bezier(0.22, 1, 0.36, 1) forwards',
             }}
           />
         </div>
