@@ -1101,6 +1101,369 @@ export const GiftVisual: React.FC<GiftVisualProps> = ({
           </svg>
         );
 
+      case 'spiderman':
+        return (
+          <svg
+            viewBox="0 0 80 80"
+            className={`w-full h-full ${animate ? 'nz-gift-bob' : ''}`}
+            aria-hidden="true"
+          >
+            <defs>
+              <radialGradient id={`spm-bg-${uid}`} cx="50%" cy="48%" r="52%">
+                <stop offset="0%" stopColor="#EF4444" stopOpacity="0.45" />
+                <stop offset="55%" stopColor="#2563EB" stopOpacity="0.28" />
+                <stop offset="100%" stopColor="#0F172A" stopOpacity="0" />
+              </radialGradient>
+              <radialGradient id={`spm-${uid}`} cx="38%" cy="30%" r="72%">
+                <stop offset="0%" stopColor="#FF6B6B" />
+                <stop offset="42%" stopColor="#DC2626" />
+                <stop offset="82%" stopColor="#991B1B" />
+                <stop offset="100%" stopColor="#450A0A" />
+              </radialGradient>
+              <linearGradient id={`spm-eye-${uid}`} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#FFFFFF" />
+                <stop offset="75%" stopColor="#E2E8F0" />
+                <stop offset="100%" stopColor="#BAE6FD" />
+              </linearGradient>
+              <radialGradient id={`spm-spd-${uid}`} cx="35%" cy="30%" r="70%">
+                <stop offset="0%" stopColor="#334155" />
+                <stop offset="60%" stopColor="#0F172A" />
+                <stop offset="100%" stopColor="#020617" />
+              </radialGradient>
+            </defs>
+
+            {/* Cosmic Blue & Red Aura */}
+            <circle cx="40" cy="41" r="34" fill={`url(#spm-bg-${uid})`} />
+
+            {/* Background Radial Spider-Web */}
+            <g stroke="#E2E8F0" strokeWidth="0.85" fill="none" opacity="0.34">
+              <path d="M40 7v68M9 41h62M15 16l50 50M65 16L15 66" />
+              <polygon points="40,12 60,21 69,41 60,61 40,70 20,61 11,41 20,21" />
+              <polygon points="40,21 53,27 59,41 53,55 40,61 27,55 21,41 27,27" />
+            </g>
+
+            {/* Shooting Web Strands (Animated) */}
+            <g
+              stroke="#F8FAFC"
+              strokeWidth="1.45"
+              strokeLinecap="round"
+              fill="none"
+              className={animate ? 'nz-spider-webshoot' : ''}
+            >
+              <path d="M22 28L5 15" />
+              <path d="M20 35L4 31" />
+              <path d="M56 26L74 14" />
+            </g>
+
+            {/* Spider-Sense Electric Tingling Arcs */}
+            <g
+              className={animate ? 'nz-spider-sense' : ''}
+              style={{ transformOrigin: '40px 38px' }}
+              fill="none"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M12 20l4-4-2 5 4-2" stroke="#38BDF8" strokeWidth="1.6" />
+              <path d="M9 28l4-2-1 4 4-1" stroke="#FACC15" strokeWidth="1.4" />
+              <path d="M68 23l-4-4 2 5-4-2" stroke="#38BDF8" strokeWidth="1.6" />
+            </g>
+
+            {/* Blue Lower Rim Glow */}
+            <path
+              d="M20 44c2 12 10 21 20 24 10-3 18-12 20-24"
+              fill="none"
+              stroke="#3B82F6"
+              strokeWidth="2.4"
+              strokeLinecap="round"
+              opacity="0.55"
+            />
+
+            {/* Spider-Man Mask Head */}
+            <path
+              d="M40 13c12.5 0 20.5 9 20.5 22.5 0 14.5-9.2 27.2-20.5 30.2-11.3-3-20.5-15.7-20.5-30.2C19.5 22 27.5 13 40 13z"
+              fill={`url(#spm-${uid})`}
+              stroke="#FCA5A5"
+              strokeWidth="1.25"
+            />
+
+            {/* Forehead Specular Highlight */}
+            <ellipse
+              cx="35"
+              cy="20"
+              rx="7.5"
+              ry="3.2"
+              transform="rotate(-14 35 20)"
+              fill="#FFFFFF"
+              opacity="0.24"
+            />
+
+            {/* Detailed Curved Web Lines on Mask */}
+            <g stroke="#290505" strokeWidth="1.1" fill="none" opacity="0.82">
+              {/* Radial spokes from nose bridge */}
+              <path d="M40 13v52.5" />
+              <path d="M40 38L27 16.5M40 38L53 16.5" />
+              <path d="M40 38L20 27M40 38L60 27" />
+              <path d="M40 39L20 42M40 39L60 42" />
+              <path d="M40 40L24 55M40 40L56 55" />
+              <path d="M40 41L31 63M40 41L49 63" />
+              {/* Concentric curved web rings */}
+              <path d="M31 28q9-4 18 0" />
+              <path d="M24 23q16-6.5 32 0" />
+              <path d="M26 48q14 5.5 28 0" />
+              <path d="M30 56q10 4.5 20 0" />
+            </g>
+
+            {/* Iconic Sharp Spider-Man Lenses */}
+            {/* Left Lens */}
+            <path
+              d="M21.5 31.5c3.5-2.5 10.2.5 14.5 6.8-3.8 4.2-10.8 3.6-14.5-6.8z"
+              fill="#09090B"
+            />
+            <path
+              d="M23.5 32.5c2.8-1.4 8 1 11.2 5.4-3 2.8-8.2 2.4-11.2-5.4z"
+              fill={`url(#spm-eye-${uid})`}
+            />
+            <path d="M25.5 33.2c2-.4 4.5.8 6.2 2.7" stroke="#FFFFFF" strokeWidth="0.9" strokeLinecap="round" fill="none" />
+
+            {/* Right Lens */}
+            <path
+              d="M58.5 31.5c-3.5-2.5-10.2.5-14.5 6.8 3.8 4.2 10.8 3.6 14.5-6.8z"
+              fill="#09090B"
+            />
+            <path
+              d="M56.5 32.5c-2.8-1.4-8 1-11.2 5.4 3 2.8 8.2 2.4 11.2-5.4z"
+              fill={`url(#spm-eye-${uid})`}
+            />
+            <path d="M54.5 33.2c-2-.4-4.5.8-6.2 2.7" stroke="#FFFFFF" strokeWidth="0.9" strokeLinecap="round" fill="none" />
+
+            {/* Mini Chest Spider Medallion at Chin/Collar */}
+            <g transform="translate(40, 68)">
+              <circle cx="0" cy="0" r="6.2" fill="#0F172A" stroke="#EF4444" strokeWidth="1.2" />
+              <ellipse cx="0" cy="0.5" rx="1.6" ry="2.2" fill="#EF4444" />
+              <circle cx="0" cy="-2" r="1" fill="#EF4444" />
+              <path
+                d="M-1.5-1L-4-3M1.5-1L4-3M-1.6 0L-4.5 0M1.6 0L4.5 0M-1.4 1.2L-3.8 3.4M1.4 1.2L3.8 3.4"
+                stroke="#F8FAFC"
+                strokeWidth="0.8"
+                strokeLinecap="round"
+              />
+            </g>
+
+            {/* Crawling Mini-Spider Orbiting Bottom-Left Web */}
+            <g className={animate ? 'nz-spider-crawl' : ''}>
+              <g transform="translate(16, 56) rotate(-32)">
+                <g className={animate ? 'nz-spider-legs' : ''} style={{ transformOrigin: '0px 0px' }}>
+                  <path
+                    d="M-2-1.5L-5.5-4M-2.2 0L-6-0.5M-2 1.4L-5.5 3.5M-1.2 2.2L-3.5 5.2M2-1.5L5.5-4M2.2 0L6-0.5M2 1.4L5.5 3.5M1.2 2.2L3.5 5.2"
+                    stroke="#0F172A"
+                    strokeWidth="1.15"
+                    strokeLinecap="round"
+                    fill="none"
+                  />
+                </g>
+                <ellipse cx="0" cy="1.2" rx="2.4" ry="2.9" fill="#09090B" stroke="#EF4444" strokeWidth="0.7" />
+                <circle cx="0" cy="-1.7" r="1.5" fill="#09090B" />
+                <circle cx="0" cy="1.2" r="0.8" fill="#EF4444" />
+              </g>
+            </g>
+
+            {/* Hero Animated Dangling Spider (Top Right on Silk Thread) */}
+            <g className={animate ? 'nz-spider-swing' : ''}>
+              <line
+                x1="63"
+                y1="2"
+                x2="63"
+                y2="24"
+                stroke="#F8FAFC"
+                strokeWidth="1.2"
+                strokeDasharray="2 1"
+                className={animate ? 'nz-spider-thread' : ''}
+              />
+              <g className={animate ? 'nz-spider-drop' : ''}>
+                <g transform="translate(63, 24)">
+                  {/* 8 Articulated Wiggling Spider Legs */}
+                  <g className={animate ? 'nz-spider-legs' : ''} style={{ transformOrigin: '0px 0px' }}>
+                    <path
+                      d="M-2.5-2L-7-6.5L-9.5-4M-3-0.2L-8.5-1.5L-10.5 1.5M-2.8 1.8L-8 4.2L-9.2 7.5M-1.8 3.2L-5.5 7L-5 10"
+                      stroke="#020617"
+                      strokeWidth="1.4"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      fill="none"
+                    />
+                    <path
+                      d="M2.5-2L7-6.5L9.5-4M3-0.2L8.5-1.5L10.5 1.5M2.8 1.8L8 4.2L9.2 7.5M1.8 3.2L5.5 7L5 10"
+                      stroke="#020617"
+                      strokeWidth="1.4"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      fill="none"
+                    />
+                    {/* Red highlight tips on legs */}
+                    <path
+                      d="M-2.5-2L-6.5-5.8M2.5-2L6.5-5.8M-2.8 1.8L-7.2 3.8M2.8 1.8L7.2 3.8"
+                      stroke="#EF4444"
+                      strokeWidth="0.7"
+                      strokeLinecap="round"
+                      fill="none"
+                    />
+                  </g>
+                  {/* Spider Abdomen & Crimson Hourglass */}
+                  <ellipse cx="0" cy="-2.2" rx="4" ry="4.6" fill={`url(#spm-spd-${uid})`} stroke="#EF4444" strokeWidth="0.85" />
+                  <path d="M-1.3-3.7h2.6L0-2.1l1.3 1.6h-2.6L0-2.1z" fill="#EF4444" />
+                  {/* Spider Head & Glowing Eyes */}
+                  <circle cx="0" cy="3.2" r="2.5" fill="#09090B" stroke="#38BDF8" strokeWidth="0.55" />
+                  <circle cx="-0.9" cy="4.2" r="0.65" fill="#FFFFFF" />
+                  <circle cx="0.9" cy="4.2" r="0.65" fill="#FFFFFF" />
+                </g>
+              </g>
+            </g>
+
+            {/* Sparkles */}
+            <path
+              d="M11 11l1.4 3.2 3.2 1.4-3.2 1.4-1.4 3.2-1.4-3.2-3.2-1.4 3.2-1.4z"
+              fill="#38BDF8"
+              style={animate ? { animation: 'twinkle 1.4s ease-in-out infinite' } : undefined}
+            />
+            <circle
+              cx="69"
+              cy="61"
+              r="2.1"
+              fill="#FCA5A5"
+              style={animate ? { animation: 'twinkle 1.7s ease-in-out 0.4s infinite' } : undefined}
+            />
+          </svg>
+        );
+
+      case 'ironman':
+        return (
+          <svg
+            viewBox="0 0 80 80"
+            className={`w-full h-full ${animate ? 'nz-gift-bob' : ''}`}
+            aria-hidden="true"
+          >
+            <defs>
+              <linearGradient id={`irm-${uid}`} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#EF4444" />
+                <stop offset="55%" stopColor="#B91C1C" />
+                <stop offset="100%" stopColor="#7F1D1D" />
+              </linearGradient>
+              <linearGradient id={`irg-${uid}`} x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#FEF08A" />
+                <stop offset="50%" stopColor="#FACC15" />
+                <stop offset="100%" stopColor="#D97706" />
+              </linearGradient>
+            </defs>
+            {/* Helmet Base */}
+            <path
+              d="M22 22c0-7 8-12 18-12s18 5 18 12l2 18c0 9-8 17-20 19-12-2-20-10-20-19l2-18z"
+              fill={`url(#irm-${uid})`}
+              stroke="#FCA5A5"
+              strokeWidth="1.2"
+            />
+            {/* Gold Faceplate */}
+            <path
+              d="M27 18l5 6h16l5-6 1 17-5 4v11l-9 4-9-4V39l-5-4z"
+              fill={`url(#irg-${uid})`}
+              stroke="#FEF9C3"
+              strokeWidth="1"
+              strokeLinejoin="round"
+            />
+            {/* Glowing Cyan Eyes */}
+            <polygon
+              points="26,33 36,35 35,38 27,36.5"
+              fill="#ECFEFF"
+              stroke="#38BDF8"
+              strokeWidth="1"
+              style={animate ? { animation: 'twinkle 1.5s ease-in-out infinite' } : undefined}
+            />
+            <polygon
+              points="54,33 44,35 45,38 53,36.5"
+              fill="#ECFEFF"
+              stroke="#38BDF8"
+              strokeWidth="1"
+              style={animate ? { animation: 'twinkle 1.5s ease-in-out infinite' } : undefined}
+            />
+            {/* Chin Detail */}
+            <path d="M35 49h10" stroke="#7F1D1D" strokeWidth="1.8" strokeLinecap="round" />
+            {/* Glowing Arc Reactor Core Beneath Helmet */}
+            <circle cx="40" cy="64" r="9.5" fill="#0F172A" stroke="#94A3B8" strokeWidth="1.5" />
+            <circle
+              cx="40"
+              cy="64"
+              r="6.2"
+              fill="#67E8F9"
+              stroke="#ECFEFF"
+              strokeWidth="1.2"
+              style={animate ? { animation: 'twinkle 1.2s ease-in-out infinite' } : undefined}
+            />
+            <polygon points="40,59.5 44,66.5 36,66.5" fill="#FFFFFF" opacity="0.9" />
+            {/* Tech Sparkles */}
+            <path
+              d="M14 21l1.5 3.4 3.4 1.5-3.4 1.5-1.5 3.4-1.5-3.4-3.4-1.5 3.4-1.5z"
+              fill="#67E8F9"
+              style={animate ? { animation: 'twinkle 1.4s ease-in-out infinite' } : undefined}
+            />
+            <path
+              d="M66 24l1.3 3 3 1.3-3 1.3-1.3 3-1.3-3-3-1.3 3-1.3z"
+              fill="#FEF08A"
+              style={animate ? { animation: 'twinkle 1.7s ease-in-out 0.3s infinite' } : undefined}
+            />
+          </svg>
+        );
+
+      case 'batman':
+        return (
+          <svg
+            viewBox="0 0 80 80"
+            className={`w-full h-full ${animate ? 'nz-gift-bob' : ''}`}
+            aria-hidden="true"
+          >
+            <defs>
+              <radialGradient id={`btm-${uid}`} cx="50%" cy="45%" r="65%">
+                <stop offset="0%" stopColor="#FEF08A" />
+                <stop offset="60%" stopColor="#FACC15" />
+                <stop offset="100%" stopColor="#CA8A04" />
+              </radialGradient>
+            </defs>
+            {/* Gotham Night Spotlight Circle */}
+            <circle cx="40" cy="41" r="27" fill="#0F172A" stroke="#334155" strokeWidth="1.5" />
+            {/* Bat Signal Gold Oval */}
+            <ellipse
+              cx="40"
+              cy="41"
+              rx="23"
+              ry="16"
+              fill={`url(#btm-${uid})`}
+              stroke="#FFFBEB"
+              strokeWidth="1.5"
+            />
+            {/* Iconic Sharp Bat Emblem */}
+            <path
+              d="M40 31l2.2 4.5c2.2-1.5 4.8-1 6-3 2.5 3.5 6.8 3.2 10.3 1.5-1.5 4-4.2 6.8-8.2 7.8 1.5 1.8 1 4.8-.8 6.5-3-1.5-5.6-1-7.5 1.7l-2 3-2-3c-1.9-2.7-4.5-3.2-7.5-1.7-1.8-1.7-2.3-4.7-.8-6.5-4-1-6.7-3.8-8.2-7.8 3.5 1.7 7.8 2 10.3-1.5 1.2 2 3.8 2.5 6 3z"
+              fill="#09090B"
+            />
+            {/* Flying Mini Bat Top Right & Stars */}
+            <path
+              d="M62 17c1.8-1.5 3.8-1 4.8.2 1.2-1.2 3.2-1.7 4.8-.2-1.2 1.6-3 2.2-4.8 3.6-1.8-1.4-3.6-2-4.8-3.6z"
+              fill="#94A3B8"
+              style={animate ? { animation: 'twinkle 1.6s ease-in-out infinite' } : undefined}
+            />
+            <path
+              d="M16 17l1.4 3.2 3.2 1.4-3.2 1.4-1.4 3.2-1.4-3.2-3.2-1.4 3.2-1.4z"
+              fill="#FEF08A"
+              style={animate ? { animation: 'twinkle 1.45s ease-in-out infinite' } : undefined}
+            />
+            <circle
+              cx="63"
+              cy="64"
+              r="2.1"
+              fill="#FACC15"
+              style={animate ? { animation: 'twinkle 1.8s ease-in-out 0.4s infinite' } : undefined}
+            />
+          </svg>
+        );
+
       case 'rocket':
       default:
         return (

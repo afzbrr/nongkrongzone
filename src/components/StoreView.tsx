@@ -34,12 +34,14 @@ interface StoreViewProps {
     gift: GiftItem;
     sender: Player;
     recipientName: string;
+    note?: string | null;
   }) => void;
 }
 
 const GIFT_CATEGORIES = [
   'Semua',
   'Perayaan',
+  'Superhero',
   'Romantis',
   'Lucu',
   'Manis',
@@ -163,18 +165,19 @@ export const StoreView: React.FC<StoreViewProps> = ({
           buy_for_friend: true,
           ...(friendNote.trim() ? { note: friendNote.trim() } : {}),
         });
-        setBagCounts(res.bagCounts || {});
         if (!currentUser.is_owner) {
           onPlayerUpdated({ ...currentUser, coins: res.senderCoins, balance: res.senderCoins });
         }
         const boughtGift = res.gift || buyTargetGift;
         const recipientUname = res.recipient?.username || cleanUname;
+        const sentNote = friendNote.trim() || null;
         setBuyTargetGift(null);
         showToast(`${boughtGift.name} berhasil dikirim ke @${recipientUname}!`, 'ok');
         onGiftCelebration?.({
           gift: boughtGift,
           sender: currentUser,
           recipientName: recipientUname,
+          note: sentNote,
         });
       } catch (err: any) {
         setBuyModalError(err?.message || 'Gagal membeli & mengirim gift ke akun temen');
@@ -789,12 +792,10 @@ export const StoreView: React.FC<StoreViewProps> = ({
         <SendGiftModal
           currentUser={currentUser}
           allPlayers={allPlayers}
-          bagCounts={bagCounts}
           initialGiftId={sendModalGiftId}
           onClose={() => setSendModalGiftId(null)}
           onGiftSent={(res) => {
             setSendModalGiftId(null);
-            loadGiftCatalog();
             if (!currentUser.is_owner) {
               onPlayerUpdated({
                 ...currentUser,
@@ -806,6 +807,7 @@ export const StoreView: React.FC<StoreViewProps> = ({
               gift: res.gift,
               sender: currentUser,
               recipientName: res.recipient.username,
+              note: res.note || null,
             });
           }}
         />

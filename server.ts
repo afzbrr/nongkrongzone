@@ -1,12 +1,12 @@
 import 'dotenv/config';
-import express, { Request, Response } from 'express';
+import express, { type Request, type Response } from 'express';
 import http from 'http';
 import path from 'path';
 import fs from 'fs';
 import crypto from 'crypto';
 import zlib from 'zlib';
 import { WebSocketServer, WebSocket } from 'ws';
-import { createClient, SupabaseClient } from '@supabase/supabase-js';
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 
 const PORT = Number(process.env.PORT) || 3000;
 const IS_SERVERLESS = Boolean(
@@ -7268,6 +7268,39 @@ export async function createApp(): Promise<express.Express> {
       glow_color: 'rgba(56, 189, 248, 0.46)',
       description: 'Kado jam elegan & mahkota biru spesial Boyfriend Day',
     },
+    {
+      id: 'spiderman',
+      name: 'Spider-Man',
+      price_coins: 800,
+      category: 'Superhero',
+      tag: 'Spider-Verse',
+      accent_color: '#EF4444',
+      secondary_color: '#3B82F6',
+      glow_color: 'rgba(239, 68, 68, 0.48)',
+      description: 'Topeng Spider-Man keren dengan jaring laba-laba bercahaya',
+    },
+    {
+      id: 'ironman',
+      name: 'Iron Man',
+      price_coins: 900,
+      category: 'Superhero',
+      tag: 'Armor Tech',
+      accent_color: '#FACC15',
+      secondary_color: '#DC2626',
+      glow_color: 'rgba(239, 68, 68, 0.48)',
+      description: 'Helm Iron Man & reaktor energi biru menyala keren',
+    },
+    {
+      id: 'batman',
+      name: 'Batman',
+      price_coins: 900,
+      category: 'Superhero',
+      tag: 'Dark Knight',
+      accent_color: '#FACC15',
+      secondary_color: '#94A3B8',
+      glow_color: 'rgba(250, 204, 21, 0.44)',
+      description: 'Lambang kelelawar Batman bersinar di langit malam',
+    },
   ] as const;
 
   const SERVER_GIFT_BY_ID = new Map<string, (typeof SERVER_GIFT_CATALOG)[number]>(
@@ -7567,16 +7600,6 @@ export async function createApp(): Promise<express.Express> {
     if (!sb) return res.status(503).json({ error: 'SUPABASE_NOT_CONFIGURED' });
     try {
       const me = await ensureOwnerAndResolvePlayer(sb, req);
-      const gate = await requireOwnerAndChannelGate(sb, me);
-      if (!gate.ok) {
-        return res.status(403).json({
-          error: 'OWNER_GATE_REQUIRED',
-          message: gate.message,
-          follows_owner: gate.follows_owner,
-          joined_channel: gate.joined_channel,
-        });
-      }
-      const buyForFriend = Boolean(req.body?.buy_for_friend);
       const giftId = String(req.body?.gift_id || '').trim();
       const gift = SERVER_GIFT_BY_ID.get(giftId);
       if (!gift) {
@@ -7592,25 +7615,34 @@ export async function createApp(): Promise<express.Express> {
         return res.status(400).json({ error: 'Pilih penerima gift terlebih dahulu' });
       }
 
-      let recipientRow: any = null;
-      if (rawToId && isUuid(rawToId)) {
-        const { data } = await sb
-          .from('players')
-          .select('*')
-          .eq('id', rawToId)
-          .eq('is_banned', false)
-          .maybeSingle();
-        recipientRow = data;
-      } else if (rawToUsername) {
-        const { data } = await sb
-          .from('players')
-          .select('*')
-          .ilike('username', rawToUsername)
-          .eq('is_banned', false)
-          .maybeSingle();
-        recipientRow = data;
+      const recipientQuery =
+        rawToId && isUuid(rawToId)
+          ? sb.from('players').select('*').eq('id', rawToId).eq('is_banned', false).maybeSingle()
+          : sb.from('players').select('*').ilike('username', rawToUsername).eq('is_banned', false).maybeSingle();
+
+      const senderQuery = sb
+        .from('players')
+        .select('*')
+        .eq('id', me.id)
+        .eq('is_banned', false)
+        .maybeSingle();
+
+      const [gate, recipientRes, senderRes] = await Promise.all([
+        requireOwnerAndChannelGate(sb, me),
+        recipientQuery,
+        senderQuery,
+      ]);
+
+      if (!gate.ok) {
+        return res.status(403).json({
+          error: 'OWNER_GATE_REQUIRED',
+          message: gate.message,
+          follows_owner: gate.follows_owner,
+          joined_channel: gate.joined_channel,
+        });
       }
 
+      const recipientRow = recipientRes.data;
       if (!recipientRow) {
         return res.status(404).json({ error: 'Pengguna tujuan tidak ditemukan' });
       }
@@ -7618,31 +7650,16 @@ export async function createApp(): Promise<express.Express> {
         return res.status(400).json({ error: 'Tidak bisa mengirim gift ke diri sendiri' });
       }
 
-      const { data: freshSender, error: senderFetchErr } = await sb
-        .from('players')
-        .select('*')
-        .eq('id', me.id)
-        .eq('is_banned', false)
-        .maybeSingle();
-      if (senderFetchErr) throw senderFetchErr;
+      if (senderRes.error) throw senderRes.error;
+      const freshSender = senderRes.data;
       if (!freshSender) return res.status(404).json({ error: 'Akun pengirim tidak ditemukan' });
 
-      const bagRows = buyForFriend ? [] : await fetchPlayerGiftBagRows(sb, me.id);
-      const matchingBagRow = bagRows.find((r) => resolveGiftIdFromRow(r) === gift.id) || null;
-      let usedFromBag = false;
       let senderCoinsAfter = isUnlimitedOwner(freshSender)
         ? OWNER_COINS
         : resolveRowBalance(freshSender);
       let updatedSenderRow = freshSender;
 
-      if (!buyForFriend && matchingBagRow?.id) {
-        const { error: delErr } = await sb.from('notifications').delete().eq('id', matchingBagRow.id);
-        if (!delErr) {
-          usedFromBag = true;
-        }
-      }
-
-      if (!usedFromBag && !isUnlimitedOwner(freshSender)) {
+      if (!isUnlimitedOwner(freshSender)) {
         const currentBalance = resolveRowBalance(freshSender);
         if (currentBalance < gift.price_coins) {
           return res.status(400).json({ error: 'Coin kamu tidak cukup untuk mengirim gift ini' });
@@ -7654,7 +7671,7 @@ export async function createApp(): Promise<express.Express> {
         }
         updatedSenderRow = deductedSender;
         senderCoinsAfter = resolveRowBalance(deductedSender);
-        await syncProfilesTable(sb, deductedSender).catch(() => null);
+        void syncProfilesTable(sb, deductedSender).catch(() => null);
       }
 
       const normSender = normalizePlayer(updatedSenderRow);
@@ -7679,7 +7696,7 @@ export async function createApp(): Promise<express.Express> {
         message: encodedNotifMsg,
       });
 
-      await recordTransferTransaction(sb, {
+      void recordTransferTransaction(sb, {
         senderId: me.id,
         recipientId: recipientRow.id,
         amount: gift.price_coins,
@@ -7709,7 +7726,6 @@ export async function createApp(): Promise<express.Express> {
         notification_id: notif?.id || null,
       });
 
-      const bagCounts = await fetchPlayerGiftBagCounts(sb, me.id);
       const record = {
         id: notif?.id || `gift-${Date.now()}`,
         gift_id: gift.id,
@@ -7724,9 +7740,9 @@ export async function createApp(): Promise<express.Express> {
       return res.json({
         ok: true,
         gift,
-        usedFromBag,
+        usedFromBag: false,
         senderCoins: senderCoinsAfter,
-        bagCounts,
+        bagCounts: {},
         recipient: compactRecipient,
         record,
       });
@@ -7752,7 +7768,16 @@ async function startServer() {
   const app = await createApp();
 
   // Vite or Static production serving
-  if (process.env.NODE_ENV === 'production') {
+  const isRunningUnderTsx =
+    process.execArgv.some((arg) => arg.includes('tsx')) ||
+    process.argv.some((arg) => arg.includes('tsx')) ||
+    process.env.npm_lifecycle_event === 'dev';
+  const isProdMode =
+    process.env.NODE_ENV === 'production' ||
+    Boolean(process.env.K_SERVICE || process.env.K_REVISION) ||
+    (!isRunningUnderTsx && fs.existsSync(path.resolve(process.cwd(), 'dist', 'index.html')));
+
+  if (isProdMode) {
     const distDir = path.resolve(process.cwd(), 'dist');
     app.use(express.static(distDir));
     app.get('*', (req, res, next) => {

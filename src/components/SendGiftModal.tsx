@@ -12,14 +12,14 @@ interface SendGiftModalProps {
   currentUser: Player;
   initialRecipient?: Player | null;
   allPlayers?: Player[];
-  bagCounts?: Record<string, number>;
   initialGiftId?: string | null;
   onClose: () => void;
   onGiftSent: (res: {
     gift: GiftItem;
     senderCoins: number;
-    usedFromBag: boolean;
     recipient: Player;
+    record?: import('../types').GiftRecord;
+    note?: string | null;
   }) => void;
 }
 
@@ -27,7 +27,6 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
   currentUser,
   initialRecipient = null,
   allPlayers = [],
-  bagCounts = {},
   initialGiftId = null,
   onClose,
   onGiftSent,
@@ -61,11 +60,8 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
       .slice(0, 12);
   }, [allPlayers, currentUser.id, searchQ]);
 
-  const ownedInBag = Number(bagCounts[selectedGift.id] || 0);
   const canAfford = Boolean(
-    currentUser.is_owner ||
-      ownedInBag > 0 ||
-      Number(currentUser.coins || 0) >= selectedGift.price_coins
+    currentUser.is_owner || Number(currentUser.coins || 0) >= selectedGift.price_coins
   );
 
   const typedUsername = searchQ.trim().replace(/^@/, '');
@@ -95,10 +91,12 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
         gift_id: selectedGift.id,
         ...(note.trim() ? { note: note.trim() } : {}),
       });
+      const cleanNote = note.trim() || null;
       onGiftSent({
         gift: res.gift || selectedGift,
         senderCoins: res.senderCoins,
-        usedFromBag: Boolean(res.usedFromBag),
+        record: res.record,
+        note: cleanNote,
         recipient:
           res.recipient ||
           recipient || {
@@ -234,7 +232,6 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
         <div className="flex-1 overflow-y-auto p-3 grid grid-cols-3 gap-2">
           {GIFT_CATALOG.map((gift) => {
             const active = selectedGiftId === gift.id;
-            const bagQty = Number(bagCounts[gift.id] || 0);
             return (
               <button
                 key={gift.id}
@@ -255,11 +252,6 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
                   ...(active ? ({ '--tw-ring-color': gift.accent_color } as React.CSSProperties) : {}),
                 }}
               >
-                {bagQty > 0 && (
-                  <span className="absolute top-1.5 right-1.5 text-[9.5px] font-bold px-1.5 py-0.5 rounded bg-[#30D158]/20 text-[#30D158] tabular-nums">
-                    Tas x{bagQty}
-                  </span>
-                )}
                 {active && (
                   <span
                     className="absolute top-1.5 left-1.5 w-4 h-4 rounded-full flex items-center justify-center"
@@ -315,11 +307,9 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
                 {selectedGift.name}
               </div>
               <div className="text-[11px]" style={{ color: 'var(--nz-text-muted)' }}>
-                {ownedInBag > 0
-                  ? `Pakai dari Tas Gift (tersisa ${ownedInBag})`
-                  : currentUser.is_owner
-                    ? 'Gratis · Khusus Owner'
-                    : `${formatNumber(selectedGift.price_coins)} Coin`}
+                {currentUser.is_owner
+                  ? 'Gratis · Khusus Owner'
+                  : `${formatNumber(selectedGift.price_coins)} Coin`}
               </div>
             </div>
 

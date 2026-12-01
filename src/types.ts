@@ -209,6 +209,7 @@ export interface GiftItem {
     | 'Couple'
     | 'Sultan'
     | 'Perayaan'
+    | 'Superhero'
     | string;
   tag?: string;
   accent_color: string;

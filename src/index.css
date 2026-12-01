@@ -760,6 +760,80 @@
   }
 }
 
+@keyframes spider-swing {
+  0%, 100% {
+    transform: rotate(7deg);
+  }
+  50% {
+    transform: rotate(-8deg);
+  }
+}
+
+@keyframes spider-drop-swing {
+  0%, 100% {
+    transform: translateY(-11px);
+  }
+  30%, 65% {
+    transform: translateY(2.2px);
+  }
+}
+
+@keyframes spider-thread-stretch {
+  0%, 100% {
+    transform: scaleY(0.5);
+  }
+  30%, 65% {
+    transform: scaleY(1.1);
+  }
+}
+
+@keyframes spider-legs-wiggle {
+  0%, 100% {
+    transform: rotate(-5deg) scaleX(0.96);
+  }
+  50% {
+    transform: rotate(5deg) scaleX(1.08);
+  }
+}
+
+@keyframes spider-crawl-orbit {
+  0% {
+    transform: rotate(-28deg) translateY(0px);
+  }
+  50% {
+    transform: rotate(22deg) translateY(-1.5px);
+  }
+  100% {
+    transform: rotate(-28deg) translateY(0px);
+  }
+}
+
+@keyframes spider-sense-pulse {
+  0%, 100% {
+    opacity: 0.25;
+    transform: scale(0.95);
+  }
+  50% {
+    opacity: 0.95;
+    transform: scale(1.06);
+  }
+}
+
+@keyframes spider-web-shoot {
+  0% {
+    stroke-dashoffset: 28;
+    opacity: 0.3;
+  }
+  45%, 80% {
+    stroke-dashoffset: 0;
+    opacity: 0.95;
+  }
+  100% {
+    stroke-dashoffset: -28;
+    opacity: 0.2;
+  }
+}
+
 .nz-gift-bob {
   animation: gift-hover-bob 2.2s ease-in-out infinite;
 }
@@ -787,6 +861,39 @@
   animation: gift-charm-swing 2s ease-in-out infinite;
 }
 
+.nz-spider-swing {
+  transform-origin: 63px 2px;
+  animation: spider-swing 2.8s ease-in-out infinite;
+}
+
+.nz-spider-drop {
+  animation: spider-drop-swing 3.1s ease-in-out infinite;
+}
+
+.nz-spider-thread {
+  transform-origin: 63px 2px;
+  animation: spider-thread-stretch 3.1s ease-in-out infinite;
+}
+
+.nz-spider-legs {
+  animation: spider-legs-wiggle 0.42s ease-in-out infinite;
+}
+
+.nz-spider-crawl {
+  transform-origin: 40px 41px;
+  animation: spider-crawl-orbit 3.8s ease-in-out infinite;
+}
+
+.nz-spider-sense {
+  transform-origin: center;
+  animation: spider-sense-pulse 1.6s ease-in-out infinite;
+}
+
+.nz-spider-webshoot {
+  stroke-dasharray: 28;
+  animation: spider-web-shoot 2.2s ease-out infinite;
+}
+
 .nz-gift-banner {
   animation: gift-banner-in 2.65s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
@@ -802,6 +909,12 @@
   .nz-gift-ball,
   .nz-gift-candy,
   .nz-gift-charm,
+  .nz-spider-drop,
+  .nz-spider-thread,
+  .nz-spider-legs,
+  .nz-spider-crawl,
+  .nz-spider-sense,
+  .nz-spider-webshoot,
   .nz-heartbeat,
   .nz-spin-4s {
     animation: none !important;

@@ -1897,15 +1897,15 @@ export default function App() {
                   setStoreSubTab(subTab);
                   setActiveTab('store');
                 }}
-                onGiftCelebration={({ gift, sender, recipientName }) => {
+                onGiftCelebration={({ gift, sender, recipientName, note }) => {
                   setActiveGiftCelebration({
                     id: `gift-profile-${Date.now()}`,
                     gift,
                     sender,
                     recipientName,
+                    note: note || null,
                     combo: 1,
                   });
-                  setActivitySyncVersion((v) => v + 1);
                 }}
                 onOpenTransferCoin={openTransferModal}
                 onRequireTelegram={requireTelegramToast}
@@ -2187,15 +2187,15 @@ export default function App() {
                   setChatInitialDraft(prefillText || null);
                   setChatOpen(true);
                 }}
-                onGiftCelebration={({ gift, sender, recipientName }) => {
+                onGiftCelebration={({ gift, sender, recipientName, note }) => {
                   setActiveGiftCelebration({
                     id: `gift-store-${Date.now()}`,
                     gift,
                     sender,
                     recipientName,
+                    note: note || null,
                     combo: 1,
                   });
-                  setActivitySyncVersion((v) => v + 1);
                 }}
               />
             </Suspense>
@@ -2225,15 +2225,15 @@ export default function App() {
                   setStoreSubTab(subTab);
                   setActiveTab('store');
                 }}
-                onGiftCelebration={({ gift, sender, recipientName }) => {
+                onGiftCelebration={({ gift, sender, recipientName, note }) => {
                   setActiveGiftCelebration({
                     id: `gift-profile-${Date.now()}`,
                     gift,
                     sender,
                     recipientName,
+                    note: note || null,
                     combo: 1,
                   });
-                  setActivitySyncVersion((v) => v + 1);
                 }}
                 onOpenTransferCoin={openTransferModal}
                 onOpenOwnerPanel={() => {
