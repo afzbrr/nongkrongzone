@@ -275,10 +275,16 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
                 >
                   {gift.name}
                 </span>
-                <span className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-[#FACC15] tabular-nums">
-                  <Coins className="w-3 h-3" strokeWidth={2} />
-                  {formatNumber(gift.price_coins)}
-                </span>
+                {currentUser.is_owner ? (
+                  <span className="text-[11px] font-bold text-[#30D158]">
+                    Gratis
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-[#FACC15] tabular-nums">
+                    <Coins className="w-3 h-3" strokeWidth={2} />
+                    {formatNumber(gift.price_coins)}
+                  </span>
+                )}
               </button>
             );
           })}

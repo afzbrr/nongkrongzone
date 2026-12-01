@@ -404,10 +404,22 @@ export const StoreView: React.FC<StoreViewProps> = ({
                     </p>
                   </div>
 
-                  <div className="inline-flex items-center gap-1 text-[12.5px] font-bold text-[#FACC15] tabular-nums">
-                    <Coins className="w-3.5 h-3.5" strokeWidth={2} />
-                    <span>{formatNumber(gift.price_coins)} Coin</span>
-                  </div>
+                  {currentUser.is_owner ? (
+                    <div className="inline-flex items-center gap-1.5 text-[12px] font-bold tabular-nums">
+                      <span className="text-[#30D158]">Gratis · Owner</span>
+                      <span
+                        className="line-through text-[10.5px] font-medium opacity-60"
+                        style={{ color: 'var(--nz-text-muted)' }}
+                      >
+                        {formatNumber(gift.price_coins)}
+                      </span>
+                    </div>
+                  ) : (
+                    <div className="inline-flex items-center gap-1 text-[12.5px] font-bold text-[#FACC15] tabular-nums">
+                      <Coins className="w-3.5 h-3.5" strokeWidth={2} />
+                      <span>{formatNumber(gift.price_coins)} Coin</span>
+                    </div>
+                  )}
 
                   <div className="w-full grid grid-cols-2 gap-1.5 pt-1">
                     <button
@@ -575,10 +587,22 @@ export const StoreView: React.FC<StoreViewProps> = ({
                 <div className="font-display text-[14.5px] font-bold truncate" style={{ color: 'var(--nz-text)' }}>
                   {buyTargetGift.name}
                 </div>
-                <div className="inline-flex items-center gap-1 text-[12.5px] font-bold text-[#FACC15] tabular-nums mt-0.5">
-                  <Coins className="w-3.5 h-3.5" strokeWidth={2} />
-                  <span>{formatNumber(buyTargetGift.price_coins)} Coin</span>
-                </div>
+                {currentUser.is_owner ? (
+                  <div className="inline-flex items-center gap-1.5 text-[12.5px] font-bold tabular-nums mt-0.5">
+                    <span className="text-[#30D158]">Gratis · Khusus Owner</span>
+                    <span
+                      className="line-through text-[11px] font-medium opacity-60"
+                      style={{ color: 'var(--nz-text-muted)' }}
+                    >
+                      {formatNumber(buyTargetGift.price_coins)} Coin
+                    </span>
+                  </div>
+                ) : (
+                  <div className="inline-flex items-center gap-1 text-[12.5px] font-bold text-[#FACC15] tabular-nums mt-0.5">
+                    <Coins className="w-3.5 h-3.5" strokeWidth={2} />
+                    <span>{formatNumber(buyTargetGift.price_coins)} Coin</span>
+                  </div>
+                )}
               </div>
             </div>
 
@@ -735,12 +759,24 @@ export const StoreView: React.FC<StoreViewProps> = ({
               {buyMode === 'friend' ? (
                 <>
                   <Send className="w-3.5 h-3.5" strokeWidth={2.2} />
-                  <span>{buyingGiftId ? 'Mengirim...' : 'Beli & Kirim ke Temen'}</span>
+                  <span>
+                    {buyingGiftId
+                      ? 'Mengirim...'
+                      : currentUser.is_owner
+                        ? 'Kirim Gratis ke Temen'
+                        : 'Beli & Kirim ke Temen'}
+                  </span>
                 </>
               ) : (
                 <>
                   <ShoppingBag className="w-3.5 h-3.5" strokeWidth={2.2} />
-                  <span>{buyingGiftId ? 'Membeli...' : 'Beli ke Tas Gift'}</span>
+                  <span>
+                    {buyingGiftId
+                      ? 'Membeli...'
+                      : currentUser.is_owner
+                        ? 'Ambil Gratis ke Tas Gift'
+                        : 'Beli ke Tas Gift'}
+                  </span>
                 </>
               )}
             </button>
