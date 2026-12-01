@@ -37,6 +37,7 @@ interface BordersViewProps {
   currentUser: Player;
   onBack?: () => void;
   onPlayerUpdated: (updated: Player) => void;
+  embedded?: boolean;
 }
 
 const CATEGORIES = [
@@ -380,6 +381,7 @@ export const BordersView: React.FC<BordersViewProps> = ({
   currentUser,
   onBack,
   onPlayerUpdated,
+  embedded = false,
 }) => {
   const { allBorders, collectionBorders, ownedIds, loading, error, rlsHint, refreshBorders } =
     useBorders();
@@ -494,44 +496,46 @@ export const BordersView: React.FC<BordersViewProps> = ({
   );
 
   return (
-    <div className="w-full pb-20">
+    <div className={embedded ? 'w-full pb-4' : 'w-full pb-20'}>
       {/* Sub-header */}
-      <div
-        className="px-4 py-3 border-b flex items-center justify-between gap-2"
-        style={{ borderColor: 'var(--nz-border)' }}
-      >
-        <div className="flex items-center gap-2">
-          {onBack && (
-            <button
-              type="button"
-              onClick={onBack}
-              className="min-w-[36px] min-h-[36px] flex items-center justify-center"
-              style={{ color: 'var(--nz-text)' }}
-              aria-label="Kembali"
-            >
-              <ArrowLeft className="w-5 h-5" strokeWidth={1.5} />
-            </button>
-          )}
-          <h1
-            className="font-display text-[16px] font-bold tracking-[-0.5px]"
-            style={{ color: 'var(--nz-text)' }}
-          >
-            Border Avatar
-          </h1>
-        </div>
-
+      {!embedded && (
         <div
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-[12px] font-semibold tabular-nums"
-          style={{
-            background: 'var(--nz-card)',
-            borderColor: 'var(--nz-border)',
-            color: 'var(--nz-text)',
-          }}
+          className="px-4 py-3 border-b flex items-center justify-between gap-2"
+          style={{ borderColor: 'var(--nz-border)' }}
         >
-          <span>Coin Kamu:</span>
-          <CoinDisplay coins={currentUser.coins} isOwner={currentUser.is_owner} />
+          <div className="flex items-center gap-2">
+            {onBack && (
+              <button
+                type="button"
+                onClick={onBack}
+                className="min-w-[36px] min-h-[36px] flex items-center justify-center"
+                style={{ color: 'var(--nz-text)' }}
+                aria-label="Kembali"
+              >
+                <ArrowLeft className="w-5 h-5" strokeWidth={1.5} />
+              </button>
+            )}
+            <h1
+              className="font-display text-[16px] font-bold tracking-[-0.5px]"
+              style={{ color: 'var(--nz-text)' }}
+            >
+              Border Avatar
+            </h1>
+          </div>
+
+          <div
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-[12px] font-semibold tabular-nums"
+            style={{
+              background: 'var(--nz-card)',
+              borderColor: 'var(--nz-border)',
+              color: 'var(--nz-text)',
+            }}
+          >
+            <span>Coin Kamu:</span>
+            <CoinDisplay coins={currentUser.coins} isOwner={currentUser.is_owner} />
+          </div>
         </div>
-      </div>
+      )}
 
       {/* 2 Plain-Text Tabs: Koleksi Border & Toko Border */}
       <div

@@ -641,3 +641,171 @@
   }
 }
 
+/* =========================================================
+   TIKTOK LIVE GIFT ANIMATIONS
+   ========================================================= */
+
+@keyframes gift-hover-bob {
+  0%, 100% {
+    transform: translateY(0px) scale(1);
+  }
+  50% {
+    transform: translateY(-5px) scale(1.04);
+  }
+}
+
+@keyframes gift-sway {
+  0%, 100% {
+    transform: rotate(-5deg) translateY(0px);
+  }
+  50% {
+    transform: rotate(5deg) translateY(-4px);
+  }
+}
+
+@keyframes gift-rocket-thrust {
+  0%, 100% {
+    transform: translate(0px, 0px) rotate(-6deg);
+  }
+  50% {
+    transform: translate(3px, -6px) rotate(-3deg);
+  }
+}
+
+@keyframes gift-ball-bounce {
+  0%, 100% {
+    transform: translateY(0px) rotate(0deg) scale(1);
+  }
+  45% {
+    transform: translateY(-8px) rotate(180deg) scale(1.05);
+  }
+  90% {
+    transform: translateY(1px) rotate(360deg) scale(0.96, 1.03);
+  }
+}
+
+@keyframes gift-candy-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes gift-charm-swing {
+  0%, 100% {
+    transform: rotate(-10deg);
+  }
+  50% {
+    transform: rotate(10deg);
+  }
+}
+
+@keyframes gift-banner-in {
+  0% {
+    opacity: 0;
+    transform: translateX(-48px) scale(0.92);
+  }
+  18% {
+    opacity: 1;
+    transform: translateX(0px) scale(1.03);
+  }
+  26% {
+    transform: translateX(0px) scale(1);
+  }
+  84% {
+    opacity: 1;
+    transform: translateX(0px) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-14px) scale(0.96);
+  }
+}
+
+@keyframes gift-stage-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.25) translateY(42px);
+  }
+  22% {
+    opacity: 1;
+    transform: scale(1.12) translateY(-6px);
+  }
+  34% {
+    transform: scale(0.98) translateY(0px);
+  }
+  82% {
+    opacity: 1;
+    transform: scale(1.04) translateY(-6px);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.8) translateY(-34px);
+  }
+}
+
+@keyframes gift-confetti-burst {
+  0% {
+    opacity: 0;
+    transform: translate(0px, 0px) scale(0.3) rotate(0deg);
+  }
+  20% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--gx, 40px), var(--gy, -60px)) scale(1.1) rotate(220deg);
+  }
+}
+
+.nz-gift-bob {
+  animation: gift-hover-bob 2.2s ease-in-out infinite;
+}
+
+.nz-gift-sway {
+  transform-origin: center bottom;
+  animation: gift-sway 2.4s ease-in-out infinite;
+}
+
+.nz-gift-rocket {
+  animation: gift-rocket-thrust 1.4s ease-in-out infinite;
+}
+
+.nz-gift-ball {
+  animation: gift-ball-bounce 1.8s cubic-bezier(0.33, 1, 0.68, 1) infinite;
+}
+
+.nz-gift-candy {
+  transform-origin: center;
+  animation: gift-candy-spin 5.5s linear infinite;
+}
+
+.nz-gift-charm {
+  transform-origin: 50% 18%;
+  animation: gift-charm-swing 2s ease-in-out infinite;
+}
+
+.nz-gift-banner {
+  animation: gift-banner-in 2.65s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.nz-gift-stage {
+  animation: gift-stage-pop 2.65s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nz-gift-bob,
+  .nz-gift-sway,
+  .nz-gift-rocket,
+  .nz-gift-ball,
+  .nz-gift-candy,
+  .nz-gift-charm,
+  .nz-heartbeat,
+  .nz-spin-4s {
+    animation: none !important;
+  }
+}
+
+

@@ -11,7 +11,7 @@ interface MediaVideoPlayerProps {
 
 export const MediaVideoPlayer: React.FC<MediaVideoPlayerProps> = ({
   src,
-  maxHeightClass = 'max-h-[430px] sm:max-h-[480px]',
+  maxHeightClass = 'max-h-[380px] sm:max-h-[420px]',
   autoPlay = false,
   onError,
 }) => {
@@ -118,7 +118,7 @@ export const PostMedia: React.FC<PostMediaProps> = ({ mediaUrls, mediaType }) =>
 
   return (
     <>
-      <div className="relative w-full bg-black overflow-hidden flex items-center justify-center max-h-[430px] sm:max-h-[480px]">
+      <div className="relative w-full bg-black overflow-hidden flex items-center justify-center max-h-[380px] sm:max-h-[420px]">
         {hasFailed ? (
           <div className="w-full py-16 flex flex-col items-center justify-center gap-2 bg-[#141417] text-[#8E8E93]">
             <ImageOff className="w-5 h-5" strokeWidth={1.5} />
@@ -127,7 +127,7 @@ export const PostMedia: React.FC<PostMediaProps> = ({ mediaUrls, mediaType }) =>
         ) : isVideo ? (
           <MediaVideoPlayer
             src={currentUrl}
-            maxHeightClass="max-h-[430px] sm:max-h-[480px]"
+            maxHeightClass="max-h-[380px] sm:max-h-[420px]"
             onError={() => setFailedIndices((prev) => ({ ...prev, [currentIndex]: true }))}
           />
         ) : (
@@ -138,7 +138,7 @@ export const PostMedia: React.FC<PostMediaProps> = ({ mediaUrls, mediaType }) =>
             decoding="async"
             referrerPolicy="no-referrer"
             onClick={() => setLightboxOpen(true)}
-            className="w-full h-auto max-h-[430px] sm:max-h-[480px] object-contain mx-auto block bg-black cursor-zoom-in"
+            className="w-full h-auto max-h-[380px] sm:max-h-[420px] object-contain mx-auto block bg-black cursor-zoom-in"
             onError={() => setFailedIndices((prev) => ({ ...prev, [currentIndex]: true }))}
           />
         )}

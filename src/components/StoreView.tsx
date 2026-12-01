@@ -1,0 +1,887 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  Award,
+  Check,
+  Coins,
+  Copy,
+  Gift,
+  MessageCircle,
+  Send,
+  ShoppingBag,
+  User,
+  Users,
+  X,
+} from 'lucide-react';
+import type { CoinPackage, GiftItem, Player } from '../types';
+import { COIN_PACKAGES, GIFT_CATALOG } from '../data/storeCatalog';
+import { api } from '../services/api';
+import { formatNumber } from '../utils/format';
+import { Avatar } from './Avatar';
+import { BordersView } from './BordersView';
+import { GiftVisual } from './GiftVisual';
+import { CoinDisplay } from './PlayerBadges';
+import { SendGiftModal } from './SendGiftModal';
+
+interface StoreViewProps {
+  currentUser: Player;
+  allPlayers: Player[];
+  ownerPlayer: Player | null;
+  initialSubTab?: 'border' | 'gift' | 'coin';
+  onPlayerUpdated: (updated: Player) => void;
+  onRequireTelegram?: () => void;
+  onOpenChatWithOwner?: (prefillText?: string) => void;
+  onGiftCelebration?: (data: {
+    gift: GiftItem;
+    sender: Player;
+    recipientName: string;
+  }) => void;
+}
+
+const GIFT_CATEGORIES = [
+  'Semua',
+  'Perayaan',
+  'Romantis',
+  'Lucu',
+  'Manis',
+  'Sport',
+  'Spesial',
+  'Couple',
+  'Sultan',
+] as const;
+
+export const StoreView: React.FC<StoreViewProps> = ({
+  currentUser,
+  allPlayers,
+  ownerPlayer,
+  initialSubTab = 'border',
+  onPlayerUpdated,
+  onRequireTelegram,
+  onOpenChatWithOwner,
+  onGiftCelebration,
+}) => {
+  const [subTab, setSubTab] = useState<'border' | 'gift' | 'coin'>(initialSubTab);
+
+  useEffect(() => {
+    setSubTab(initialSubTab);
+  }, [initialSubTab]);
+  const [giftCategory, setGiftCategory] = useState<string>('Semua');
+  const [bagCounts, setBagCounts] = useState<Record<string, number>>({});
+  const [buyingGiftId, setBuyingGiftId] = useState<string | null>(null);
+  const [buyTargetGift, setBuyTargetGift] = useState<GiftItem | null>(null);
+  const [buyMode, setBuyMode] = useState<'self' | 'friend'>('self');
+  const [friendUsername, setFriendUsername] = useState('');
+  const [friendNote, setFriendNote] = useState('');
+  const [buyModalError, setBuyModalError] = useState<string | null>(null);
+  const [sendModalGiftId, setSendModalGiftId] = useState<string | null>(null);
+  const [selectedCoinPkg, setSelectedCoinPkg] = useState<CoinPackage | null>(null);
+  const [copiedOrder, setCopiedOrder] = useState(false);
+  const [toast, setToast] = useState<{ text: string; type: 'ok' | 'err' } | null>(null);
+
+  const showToast = useCallback((text: string, type: 'ok' | 'err' = 'ok') => {
+    setToast({ text, type });
+    setTimeout(() => {
+      setToast((prev) => (prev?.text === text ? null : prev));
+    }, 2800);
+  }, []);
+
+  const loadGiftCatalog = useCallback(async () => {
+    if (currentUser.is_guest) return;
+    try {
+      const res = await api.getGiftCatalog();
+      setBagCounts(res.bagCounts || {});
+    } catch {
+      // Ignore transient errors
+    }
+  }, [currentUser.is_guest]);
+
+  useEffect(() => {
+    loadGiftCatalog();
+  }, [loadGiftCatalog]);
+
+  const filteredGifts = useMemo(() => {
+    if (giftCategory === 'Semua') return GIFT_CATALOG;
+    return GIFT_CATALOG.filter((g) => g.category === giftCategory);
+  }, [giftCategory]);
+
+  const friendSuggestions = useMemo(() => {
+    const q = friendUsername.trim().toLowerCase().replace(/^@/, '');
+    return allPlayers
+      .filter(
+        (p) =>
+          p.id !== currentUser.id &&
+          !p.is_banned &&
+          !p.is_guest &&
+          (!q || p.username.toLowerCase().includes(q) || p.name.toLowerCase().includes(q))
+      )
+      .slice(0, 10);
+  }, [allPlayers, currentUser.id, friendUsername]);
+
+  const openBuyGiftModal = (gift: GiftItem) => {
+    if (currentUser.is_guest) {
+      onRequireTelegram?.();
+      return;
+    }
+    if (!currentUser.is_owner && Number(currentUser.coins || 0) < gift.price_coins) {
+      showToast('Coin kamu belum cukup untuk membeli gift ini', 'err');
+      return;
+    }
+    setBuyTargetGift(gift);
+    setBuyMode('self');
+    setFriendUsername('');
+    setFriendNote('');
+    setBuyModalError(null);
+  };
+
+  const handleConfirmBuyGift = async () => {
+    if (!buyTargetGift) return;
+    if (currentUser.is_guest) {
+      onRequireTelegram?.();
+      return;
+    }
+    if (!currentUser.is_owner && Number(currentUser.coins || 0) < buyTargetGift.price_coins) {
+      setBuyModalError('Coin kamu belum cukup untuk membeli gift ini');
+      return;
+    }
+
+    if (buyMode === 'friend') {
+      const cleanUname = friendUsername.trim().replace(/^@/, '');
+      if (!cleanUname) {
+        setBuyModalError('Masukkan @username akun temen tujuan terlebih dahulu');
+        return;
+      }
+      if (cleanUname.toLowerCase() === String(currentUser.username || '').toLowerCase()) {
+        setBuyModalError('Tidak bisa membeli untuk akun sendiri lewat mode temen');
+        return;
+      }
+
+      setBuyingGiftId(buyTargetGift.id);
+      setBuyModalError(null);
+      try {
+        const res = await api.sendGift({
+          to_username: cleanUname,
+          gift_id: buyTargetGift.id,
+          buy_for_friend: true,
+          ...(friendNote.trim() ? { note: friendNote.trim() } : {}),
+        });
+        setBagCounts(res.bagCounts || {});
+        if (!currentUser.is_owner) {
+          onPlayerUpdated({ ...currentUser, coins: res.senderCoins, balance: res.senderCoins });
+        }
+        const boughtGift = res.gift || buyTargetGift;
+        const recipientUname = res.recipient?.username || cleanUname;
+        setBuyTargetGift(null);
+        showToast(`${boughtGift.name} berhasil dikirim ke @${recipientUname}!`, 'ok');
+        onGiftCelebration?.({
+          gift: boughtGift,
+          sender: currentUser,
+          recipientName: recipientUname,
+        });
+      } catch (err: any) {
+        setBuyModalError(err?.message || 'Gagal membeli & mengirim gift ke akun temen');
+      } finally {
+        setBuyingGiftId(null);
+      }
+      return;
+    }
+
+    setBuyingGiftId(buyTargetGift.id);
+    setBuyModalError(null);
+    try {
+      const res = await api.buyGift(buyTargetGift.id, 1);
+      setBagCounts(res.bagCounts || {});
+      if (!currentUser.is_owner) {
+        onPlayerUpdated({ ...currentUser, coins: res.coins, balance: res.coins });
+      }
+      const boughtName = buyTargetGift.name;
+      setBuyTargetGift(null);
+      showToast(`${boughtName} masuk ke Tas Gift kamu!`, 'ok');
+    } catch (err: any) {
+      setBuyModalError(err?.message || 'Gagal membeli gift');
+    } finally {
+      setBuyingGiftId(null);
+    }
+  };
+
+  const buildOrderMessage = (pkg: CoinPackage) => {
+    const uname =
+      currentUser.is_guest || !currentUser.username || currentUser.username === '-'
+        ? 'pengguna'
+        : `@${currentUser.username}`;
+    return `Halo Owner, saya (${uname}) mau beli ${formatNumber(pkg.coins)} Coin seharga Rp ${formatNumber(pkg.price_idr)}.`;
+  };
+
+  return (
+    <div className="w-full pb-20">
+      {/* Top Store Header */}
+      <div
+        className="px-4 py-3 border-b flex items-center justify-between gap-2"
+        style={{ borderColor: 'var(--nz-border)', background: 'var(--nz-header-bg)' }}
+      >
+        <div className="flex items-center gap-2">
+          <ShoppingBag className="w-5 h-5" style={{ color: 'var(--nz-accent)' }} strokeWidth={1.85} />
+          <h1
+            className="font-display text-[17px] font-bold tracking-[-0.4px]"
+            style={{ color: 'var(--nz-text)' }}
+          >
+            Store
+          </h1>
+        </div>
+
+        <div
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-[12px] font-semibold tabular-nums"
+          style={{
+            background: 'var(--nz-card)',
+            borderColor: 'var(--nz-border)',
+            color: 'var(--nz-text)',
+          }}
+        >
+          <span>Saldo:</span>
+          <CoinDisplay coins={currentUser.balance ?? currentUser.coins} isOwner={currentUser.is_owner} />
+        </div>
+      </div>
+
+      {/* 3 Store Tabs: Border | Gift | Coin */}
+      <div
+        className="px-4 pt-3 pb-2.5 border-b grid grid-cols-3 gap-2"
+        style={{ borderColor: 'var(--nz-border)' }}
+      >
+        <button
+          type="button"
+          onClick={() => setSubTab('border')}
+          className="h-9 rounded-[10px] text-[12.5px] font-bold flex items-center justify-center gap-1.5 transition-all border"
+          style={
+            subTab === 'border'
+              ? {
+                  background: 'var(--nz-btn-bg)',
+                  color: 'var(--nz-btn-text)',
+                  borderColor: 'transparent',
+                }
+              : {
+                  background: 'var(--nz-card)',
+                  color: 'var(--nz-text-muted)',
+                  borderColor: 'var(--nz-border)',
+                }
+          }
+        >
+          <Award className="w-3.5 h-3.5 shrink-0" strokeWidth={2} />
+          <span>Border</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setSubTab('gift')}
+          className="h-9 rounded-[10px] text-[12.5px] font-bold flex items-center justify-center gap-1.5 transition-all border"
+          style={
+            subTab === 'gift'
+              ? {
+                  background: 'var(--nz-btn-bg)',
+                  color: 'var(--nz-btn-text)',
+                  borderColor: 'transparent',
+                }
+              : {
+                  background: 'var(--nz-card)',
+                  color: 'var(--nz-text-muted)',
+                  borderColor: 'var(--nz-border)',
+                }
+          }
+        >
+          <Gift className="w-3.5 h-3.5 shrink-0" strokeWidth={2} />
+          <span>Gift</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setSubTab('coin')}
+          className="h-9 rounded-[10px] text-[12.5px] font-bold flex items-center justify-center gap-1.5 transition-all border"
+          style={
+            subTab === 'coin'
+              ? {
+                  background: 'var(--nz-btn-bg)',
+                  color: 'var(--nz-btn-text)',
+                  borderColor: 'transparent',
+                }
+              : {
+                  background: 'var(--nz-card)',
+                  color: 'var(--nz-text-muted)',
+                  borderColor: 'var(--nz-border)',
+                }
+          }
+        >
+          <Coins className="w-3.5 h-3.5 shrink-0" strokeWidth={2} />
+          <span>Coin</span>
+        </button>
+      </div>
+
+      {/* TAB 1: BORDER */}
+      {subTab === 'border' && (
+        <BordersView
+          currentUser={currentUser}
+          onPlayerUpdated={onPlayerUpdated}
+          embedded
+        />
+      )}
+
+      {/* TAB 2: GIFT STORE (TikTok-Live Animated Gifts) */}
+      {subTab === 'gift' && (
+        <div>
+          <div
+            className="px-4 py-2.5 border-b flex items-center gap-1.5 overflow-x-auto no-scrollbar"
+            style={{ borderColor: 'var(--nz-border)' }}
+          >
+            {GIFT_CATEGORIES.map((cat) => {
+              const active = giftCategory === cat;
+              return (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => setGiftCategory(cat)}
+                  className="h-7 px-3 rounded-full text-[11.5px] font-semibold whitespace-nowrap shrink-0 transition-colors border"
+                  style={
+                    active
+                      ? {
+                          background: 'var(--nz-btn-bg)',
+                          color: 'var(--nz-btn-text)',
+                          borderColor: 'transparent',
+                        }
+                      : {
+                          background: 'var(--nz-card)',
+                          color: 'var(--nz-text-muted)',
+                          borderColor: 'var(--nz-border)',
+                        }
+                  }
+                >
+                  {cat}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="p-4 grid grid-cols-2 gap-3">
+            {filteredGifts.map((gift) => {
+              const bagQty = Number(bagCounts[gift.id] || 0);
+              const isBusy = buyingGiftId === gift.id;
+              const enoughCoins =
+                currentUser.is_owner || Number(currentUser.coins || 0) >= gift.price_coins;
+
+              return (
+                <div
+                  key={gift.id}
+                  className="relative rounded-2xl p-3.5 border flex flex-col items-center text-center gap-2 overflow-hidden"
+                  style={{
+                    background: `radial-gradient(circle at 50% 24%, ${gift.glow_color} 0%, var(--nz-card) 72%)`,
+                    borderColor: 'var(--nz-border)',
+                  }}
+                >
+                  {bagQty > 0 && (
+                    <span className="absolute top-2 right-2 text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#30D158]/20 text-[#30D158] tabular-nums">
+                      Tas x{bagQty}
+                    </span>
+                  )}
+
+                  <span
+                    className="self-start text-[10px] font-semibold uppercase tracking-wide"
+                    style={{ color: gift.secondary_color }}
+                  >
+                    {gift.tag || gift.category}
+                  </span>
+
+                  <div className="my-1">
+                    <GiftVisual giftId={gift.id} size={76} animate />
+                  </div>
+
+                  <div className="w-full min-w-0">
+                    <div
+                      className="font-display text-[13.5px] font-bold truncate"
+                      style={{ color: 'var(--nz-text)' }}
+                    >
+                      {gift.name}
+                    </div>
+                    <p
+                      className="text-[11px] leading-snug line-clamp-2 mt-0.5 min-h-[30px]"
+                      style={{ color: 'var(--nz-text-muted)' }}
+                    >
+                      {gift.description}
+                    </p>
+                  </div>
+
+                  <div className="inline-flex items-center gap-1 text-[12.5px] font-bold text-[#FACC15] tabular-nums">
+                    <Coins className="w-3.5 h-3.5" strokeWidth={2} />
+                    <span>{formatNumber(gift.price_coins)} Coin</span>
+                  </div>
+
+                  <div className="w-full grid grid-cols-2 gap-1.5 pt-1">
+                    <button
+                      type="button"
+                      disabled={isBusy || (!currentUser.is_guest && !enoughCoins)}
+                      onClick={() => openBuyGiftModal(gift)}
+                      className="h-8 rounded-xl text-[11.5px] font-bold border hover:opacity-90 active:scale-95 disabled:opacity-45 transition-all"
+                      style={{
+                        background: 'var(--nz-elevated)',
+                        borderColor: 'var(--nz-border)',
+                        color: 'var(--nz-text)',
+                      }}
+                    >
+                      {isBusy ? '...' : 'Beli'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (currentUser.is_guest) {
+                          onRequireTelegram?.();
+                          return;
+                        }
+                        setSendModalGiftId(gift.id);
+                      }}
+                      className="h-8 rounded-xl text-[11.5px] font-bold inline-flex items-center justify-center gap-1 hover:opacity-90 active:scale-95 transition-all"
+                      style={{
+                        background: 'var(--nz-btn-bg)',
+                        color: 'var(--nz-btn-text)',
+                      }}
+                    >
+                      <Send className="w-3 h-3" strokeWidth={2.2} />
+                      <span>Kirim</span>
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* TAB 3: COIN TOP-UP LIST */}
+      {subTab === 'coin' && (
+        <div className="p-4 flex flex-col gap-3.5">
+          <div
+            className="p-3.5 rounded-2xl border flex items-center justify-between gap-3"
+            style={{ background: 'var(--nz-card)', borderColor: 'var(--nz-border)' }}
+          >
+            <div className="min-w-0">
+              <div className="font-display text-[14px] font-bold" style={{ color: 'var(--nz-text)' }}>
+                Daftar Harga Coin Resmi
+              </div>
+              <p className="text-[12px] mt-0.5" style={{ color: 'var(--nz-text-muted)' }}>
+                Setiap kelipatan 2.000 Coin hanya Rp 1.000 · Proses cepat langsung via Owner
+              </p>
+            </div>
+            <div
+              className="w-10 h-10 rounded-full flex items-center justify-center shrink-0"
+              style={{ background: 'rgba(250, 204, 21, 0.14)', color: '#FACC15' }}
+            >
+              <Coins className="w-5 h-5" strokeWidth={2} />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            {COIN_PACKAGES.map((pkg) => (
+              <button
+                key={pkg.id}
+                type="button"
+                onClick={() => {
+                  setCopiedOrder(false);
+                  setSelectedCoinPkg(pkg);
+                }}
+                className={`relative rounded-2xl p-4 border text-left flex flex-col gap-2.5 transition-all hover:opacity-95 active:scale-[0.98] ${
+                  pkg.popular ? 'ring-1 ring-[#FACC15]/70' : ''
+                }`}
+                style={{
+                  background: pkg.popular
+                    ? 'radial-gradient(circle at 80% 15%, rgba(250, 204, 21, 0.16), var(--nz-card) 70%)'
+                    : 'var(--nz-card)',
+                  borderColor: pkg.popular ? '#FACC15' : 'var(--nz-border)',
+                }}
+              >
+                {pkg.popular && (
+                  <span className="self-start text-[10px] font-bold uppercase tracking-wider text-[#FACC15]">
+                    Paling Laris
+                  </span>
+                )}
+                <div className="flex items-center gap-2">
+                  <div
+                    className="w-9 h-9 rounded-full flex items-center justify-center shrink-0"
+                    style={{ background: 'rgba(250, 204, 21, 0.15)', color: '#FACC15' }}
+                  >
+                    <Coins className="w-4.5 h-4.5" strokeWidth={2.2} />
+                  </div>
+                  <div className="min-w-0">
+                    <div
+                      className="font-display text-[15px] font-extrabold tabular-nums truncate"
+                      style={{ color: 'var(--nz-text)' }}
+                    >
+                      {formatNumber(pkg.coins)} Coin
+                    </div>
+                    <div
+                      className="text-[12.5px] font-bold tabular-nums"
+                      style={{ color: 'var(--nz-accent-text)' }}
+                    >
+                      Rp {formatNumber(pkg.price_idr)}
+                    </div>
+                  </div>
+                </div>
+
+                <div
+                  className="w-full h-8 rounded-xl text-[12px] font-bold flex items-center justify-center mt-auto"
+                  style={{ background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }}
+                >
+                  Pilih Paket
+                </div>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Buy Gift Modal: Akun Sendiri vs Akun Temen */}
+      {buyTargetGift && (
+        <div
+          className="fixed inset-0 z-50 bg-black/80 flex items-end sm:items-center justify-center"
+          onClick={() => {
+            if (!buyingGiftId) setBuyTargetGift(null);
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-[440px] border rounded-t-[20px] sm:rounded-[18px] p-4 flex flex-col gap-3.5 shadow-2xl"
+            style={{ background: 'var(--nz-modal-bg)', borderColor: 'var(--nz-border)' }}
+          >
+            <div
+              className="flex items-center justify-between pb-2.5 border-b"
+              style={{ borderColor: 'var(--nz-border)' }}
+            >
+              <div className="flex items-center gap-2">
+                <Gift className="w-4.5 h-4.5" style={{ color: 'var(--nz-accent)' }} strokeWidth={2.2} />
+                <span className="font-display text-[15px] font-bold" style={{ color: 'var(--nz-text)' }}>
+                  Beli Gift
+                </span>
+              </div>
+              <button
+                type="button"
+                disabled={Boolean(buyingGiftId)}
+                onClick={() => setBuyTargetGift(null)}
+              >
+                <X className="w-5 h-5" style={{ color: 'var(--nz-text-muted)' }} />
+              </button>
+            </div>
+
+            <div
+              className="p-3 rounded-xl border flex items-center gap-3"
+              style={{
+                background: `radial-gradient(circle at 20% 50%, ${buyTargetGift.glow_color}, var(--nz-card) 75%)`,
+                borderColor: 'var(--nz-border)',
+              }}
+            >
+              <GiftVisual giftId={buyTargetGift.id} size={56} animate />
+              <div className="min-w-0 flex-1">
+                <div className="font-display text-[14.5px] font-bold truncate" style={{ color: 'var(--nz-text)' }}>
+                  {buyTargetGift.name}
+                </div>
+                <div className="inline-flex items-center gap-1 text-[12.5px] font-bold text-[#FACC15] tabular-nums mt-0.5">
+                  <Coins className="w-3.5 h-3.5" strokeWidth={2} />
+                  <span>{formatNumber(buyTargetGift.price_coins)} Coin</span>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <span className="text-[11.5px] font-bold uppercase tracking-wide" style={{ color: 'var(--nz-text-muted)' }}>
+                Pilih Tujuan Pembelian
+              </span>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setBuyMode('self');
+                    setBuyModalError(null);
+                  }}
+                  className="p-2.5 rounded-xl border text-left flex flex-col gap-1 transition-all"
+                  style={
+                    buyMode === 'self'
+                      ? {
+                          background: 'var(--nz-elevated)',
+                          borderColor: 'var(--nz-accent)',
+                          color: 'var(--nz-text)',
+                        }
+                      : {
+                          background: 'var(--nz-card)',
+                          borderColor: 'var(--nz-border)',
+                          color: 'var(--nz-text-muted)',
+                        }
+                  }
+                >
+                  <div className="flex items-center gap-1.5 text-[12.5px] font-bold">
+                    <User className="w-3.5 h-3.5 shrink-0" />
+                    <span>Akun Sendiri</span>
+                  </div>
+                  <span className="text-[11px] leading-tight" style={{ color: 'var(--nz-text-muted)' }}>
+                    Simpan ke Tas Gift kamu
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setBuyMode('friend');
+                    setBuyModalError(null);
+                  }}
+                  className="p-2.5 rounded-xl border text-left flex flex-col gap-1 transition-all"
+                  style={
+                    buyMode === 'friend'
+                      ? {
+                          background: 'var(--nz-elevated)',
+                          borderColor: 'var(--nz-accent)',
+                          color: 'var(--nz-text)',
+                        }
+                      : {
+                          background: 'var(--nz-card)',
+                          borderColor: 'var(--nz-border)',
+                          color: 'var(--nz-text-muted)',
+                        }
+                  }
+                >
+                  <div className="flex items-center gap-1.5 text-[12.5px] font-bold">
+                    <Users className="w-3.5 h-3.5 shrink-0" />
+                    <span>Akun Temen</span>
+                  </div>
+                  <span className="text-[11px] leading-tight" style={{ color: 'var(--nz-text-muted)' }}>
+                    Langsung kirim ke teman
+                  </span>
+                </button>
+              </div>
+            </div>
+
+            {buyMode === 'friend' && (
+              <div className="flex flex-col gap-2">
+                <label className="text-[12px] font-semibold" style={{ color: 'var(--nz-text)' }}>
+                  Username Akun Temen
+                </label>
+                <input
+                  type="text"
+                  value={friendUsername}
+                  onChange={(e) => {
+                    setFriendUsername(e.target.value);
+                    setBuyModalError(null);
+                  }}
+                  placeholder="Contoh: @username_temen"
+                  className="w-full h-10 px-3 rounded-xl border text-[13px] focus:outline-none"
+                  style={{
+                    background: 'var(--nz-elevated)',
+                    borderColor: 'var(--nz-border)',
+                    color: 'var(--nz-text)',
+                  }}
+                />
+                {friendSuggestions.length > 0 && (
+                  <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
+                    {friendSuggestions.map((p) => (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => {
+                          setFriendUsername(`@${p.username}`);
+                          setBuyModalError(null);
+                        }}
+                        className="flex items-center gap-1.5 px-2 py-1 rounded-full border shrink-0 hover:opacity-90"
+                        style={{
+                          background: 'var(--nz-card)',
+                          borderColor: 'var(--nz-border)',
+                        }}
+                      >
+                        <Avatar player={p} size={28} />
+                        <span className="text-[11.5px] font-semibold" style={{ color: 'var(--nz-text)' }}>
+                          @{p.username}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <div className="flex flex-col gap-1 pt-0.5">
+                  <div className="flex items-center justify-between">
+                    <label className="text-[12px] font-semibold" style={{ color: 'var(--nz-text)' }}>
+                      Note / Pesan (opsional)
+                    </label>
+                    <span className="text-[10.5px] tabular-nums" style={{ color: 'var(--nz-text-muted)' }}>
+                      {friendNote.length}/120
+                    </span>
+                  </div>
+                  <input
+                    type="text"
+                    maxLength={120}
+                    value={friendNote}
+                    onChange={(e) => setFriendNote(e.target.value)}
+                    placeholder="Tulis pesan manis untuk temanmu..."
+                    className="w-full h-10 px-3 rounded-xl border text-[12.5px] focus:outline-none"
+                    style={{
+                      background: 'var(--nz-elevated)',
+                      borderColor: 'var(--nz-border)',
+                      color: 'var(--nz-text)',
+                    }}
+                  />
+                </div>
+              </div>
+            )}
+
+            {buyModalError && (
+              <p className="text-[12px] text-[#FF453A] font-medium leading-snug">
+                {buyModalError}
+              </p>
+            )}
+
+            <button
+              type="button"
+              disabled={Boolean(buyingGiftId)}
+              onClick={handleConfirmBuyGift}
+              className="w-full h-10 rounded-full text-[13px] font-bold flex items-center justify-center gap-1.5 hover:opacity-90 active:scale-[0.99] disabled:opacity-50"
+              style={{ background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }}
+            >
+              {buyMode === 'friend' ? (
+                <>
+                  <Send className="w-3.5 h-3.5" strokeWidth={2.2} />
+                  <span>{buyingGiftId ? 'Mengirim...' : 'Beli & Kirim ke Temen'}</span>
+                </>
+              ) : (
+                <>
+                  <ShoppingBag className="w-3.5 h-3.5" strokeWidth={2.2} />
+                  <span>{buyingGiftId ? 'Membeli...' : 'Beli ke Tas Gift'}</span>
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Send Gift Modal from Store */}
+      {sendModalGiftId && (
+        <SendGiftModal
+          currentUser={currentUser}
+          allPlayers={allPlayers}
+          bagCounts={bagCounts}
+          initialGiftId={sendModalGiftId}
+          onClose={() => setSendModalGiftId(null)}
+          onGiftSent={(res) => {
+            setSendModalGiftId(null);
+            loadGiftCatalog();
+            if (!currentUser.is_owner) {
+              onPlayerUpdated({
+                ...currentUser,
+                coins: res.senderCoins,
+                balance: res.senderCoins,
+              });
+            }
+            onGiftCelebration?.({
+              gift: res.gift,
+              sender: currentUser,
+              recipientName: res.recipient.username,
+            });
+          }}
+        />
+      )}
+
+      {/* Coin Package Order Sheet */}
+      {selectedCoinPkg && (
+        <div
+          className="fixed inset-0 z-50 bg-black/75 flex items-end sm:items-center justify-center"
+          onClick={() => setSelectedCoinPkg(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-[440px] border rounded-t-[20px] sm:rounded-[18px] p-4 flex flex-col gap-3.5 shadow-2xl"
+            style={{ background: 'var(--nz-modal-bg)', borderColor: 'var(--nz-border)' }}
+          >
+            <div
+              className="flex items-center justify-between pb-2.5 border-b"
+              style={{ borderColor: 'var(--nz-border)' }}
+            >
+              <div className="flex items-center gap-2">
+                <Coins className="w-4.5 h-4.5 text-[#FACC15]" strokeWidth={2.2} />
+                <span className="font-display text-[15px] font-bold" style={{ color: 'var(--nz-text)' }}>
+                  Beli Coin Nongkrong Zone
+                </span>
+              </div>
+              <button type="button" onClick={() => setSelectedCoinPkg(null)}>
+                <X className="w-5 h-5" style={{ color: 'var(--nz-text-muted)' }} />
+              </button>
+            </div>
+
+            <div
+              className="p-3.5 rounded-xl border flex items-center justify-between"
+              style={{ background: 'var(--nz-card)', borderColor: 'var(--nz-border)' }}
+            >
+              <div>
+                <div className="text-[11.5px]" style={{ color: 'var(--nz-text-muted)' }}>
+                  Paket Dipilih
+                </div>
+                <div className="font-display text-[18px] font-extrabold text-[#FACC15] tabular-nums">
+                  {formatNumber(selectedCoinPkg.coins)} Coin
+                </div>
+              </div>
+              <div className="text-right">
+                <div className="text-[11.5px]" style={{ color: 'var(--nz-text-muted)' }}>
+                  Total Harga
+                </div>
+                <div className="font-display text-[17px] font-bold tabular-nums" style={{ color: 'var(--nz-text)' }}>
+                  Rp {formatNumber(selectedCoinPkg.price_idr)}
+                </div>
+              </div>
+            </div>
+
+            <p className="text-[12px] leading-relaxed" style={{ color: 'var(--nz-text-muted)' }}>
+              Kirim pesanan ini ke Owner ({ownerPlayer ? `@${ownerPlayer.username}` : '@istamina'}) untuk pembayaran dan pengisian saldo Coin secara langsung.
+            </p>
+
+            <div className="flex flex-col gap-2">
+              {!currentUser.is_owner && onOpenChatWithOwner && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (currentUser.is_guest) {
+                      onRequireTelegram?.();
+                      return;
+                    }
+                    const msg = buildOrderMessage(selectedCoinPkg);
+                    setSelectedCoinPkg(null);
+                    onOpenChatWithOwner(msg);
+                  }}
+                  className="w-full h-10 rounded-full text-[13px] font-bold flex items-center justify-center gap-2 hover:opacity-90"
+                  style={{ background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }}
+                >
+                  <MessageCircle className="w-4 h-4" strokeWidth={2} />
+                  <span>Chat Owner Sekarang</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => {
+                  const text = buildOrderMessage(selectedCoinPkg);
+                  navigator.clipboard?.writeText(text).catch(() => {});
+                  setCopiedOrder(true);
+                  setTimeout(() => setCopiedOrder(false), 2000);
+                }}
+                className="w-full h-10 rounded-full border text-[12.5px] font-semibold flex items-center justify-center gap-1.5 hover:opacity-90"
+                style={{
+                  background: 'var(--nz-elevated)',
+                  borderColor: 'var(--nz-border)',
+                  color: 'var(--nz-text)',
+                }}
+              >
+                {copiedOrder ? <Check className="w-4 h-4 text-[#30D158]" /> : <Copy className="w-4 h-4" />}
+                <span>{copiedOrder ? 'Format Order Tersalin!' : 'Salin Format Order'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Store Toast */}
+      {toast && (
+        <div
+          className="fixed bottom-20 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-xl border text-[12.5px] font-medium shadow-lg"
+          style={{ background: 'var(--nz-modal-bg)', borderColor: 'var(--nz-border)' }}
+        >
+          <span style={{ color: toast.type === 'err' ? '#FF453A' : 'var(--nz-text)' }}>
+            {toast.text}
+          </span>
+        </div>
+      )}
+    </div>
+  );
+};

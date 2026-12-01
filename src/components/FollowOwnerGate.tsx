@@ -75,24 +75,22 @@ export const FollowOwnerGate: React.FC<FollowOwnerGateProps> = ({
     };
   }, [initialOwner]);
 
-  const ensureFollowOwner = useCallback(
-    async (targetOwner: Player): Promise<boolean> => {
-      if (followedOwner) return true;
-      try {
-        await api.follow(targetOwner.id);
-      } catch (followErr: any) {
-        if (/diblokir/i.test(followErr?.message || '')) {
-          await api.unblock(targetOwner.id);
-          await api.follow(targetOwner.id);
-        } else {
-          throw followErr;
-        }
+  const followOwnerNow = useCallback(async (targetOwner: Player): Promise<boolean> => {
+    let res: { ok?: boolean; follows_owner?: boolean } | null = null;
+    try {
+      res = await api.follow(targetOwner.id);
+    } catch (followErr: any) {
+      if (/diblokir/i.test(followErr?.message || '')) {
+        await api.unblock(targetOwner.id);
+        res = await api.follow(targetOwner.id);
+      } else {
+        throw followErr;
       }
-      setFollowedOwner(true);
-      return true;
-    },
-    [followedOwner]
-  );
+    }
+    const isFollowed = Boolean(res?.follows_owner);
+    setFollowedOwner(isFollowed);
+    return isFollowed;
+  }, []);
 
   const runChannelVerification = useCallback(
     async (silentIfNotJoined = false): Promise<boolean> => {
@@ -101,21 +99,25 @@ export const FollowOwnerGate: React.FC<FollowOwnerGateProps> = ({
       try {
         const res = await api.verifyChannelJoin();
         const isJoined = Boolean(res.joined_channel);
-        const isFollowed = Boolean(res.follows_owner) || followedOwner;
+        const isFollowed = Boolean(res.follows_owner);
         setJoinedChannel(isJoined);
-        if (res.follows_owner) setFollowedOwner(true);
+        setFollowedOwner(isFollowed);
 
         if (isJoined && isFollowed && owner) {
           onFollowedOwner(owner);
           return true;
         }
-        if (!isJoined && !silentIfNotJoined) {
-          setError(
-            res.error ||
-              `Kamu belum bergabung ke channel ${REQUIRED_CHANNEL_HANDLE}. Silakan gabung dulu lalu cek lagi.`
-          );
+        if (!silentIfNotJoined) {
+          if (!isFollowed) {
+            setError('Kamu wajib follow akun Owner Faiz terlebih dahulu sebelum masuk.');
+          } else if (!isJoined) {
+            setError(
+              res.error ||
+                `Kamu belum bergabung ke channel ${REQUIRED_CHANNEL_HANDLE}. Silakan gabung dulu lalu cek lagi.`
+            );
+          }
         }
-        return isJoined;
+        return isJoined && isFollowed;
       } catch (err: any) {
         if (!silentIfNotJoined) {
           setError(err?.message || 'Gagal mengecek status join channel. Coba lagi.');
@@ -125,7 +127,7 @@ export const FollowOwnerGate: React.FC<FollowOwnerGateProps> = ({
         setCheckingChannel(false);
       }
     },
-    [followedOwner, onFollowedOwner, owner]
+    [onFollowedOwner, owner]
   );
 
   // Auto re-check channel membership when user returns from Telegram channel
@@ -163,10 +165,12 @@ export const FollowOwnerGate: React.FC<FollowOwnerGateProps> = ({
     setBusy(true);
     setError(null);
     try {
-      await ensureFollowOwner(owner);
-      if (joinedChannel) {
-        onFollowedOwner(owner);
+      const ok = await followOwnerNow(owner);
+      if (!ok) {
+        setError('Follow akun Owner belum tercatat. Coba tekan Follow lagi.');
+        return;
       }
+      await runChannelVerification(true);
     } catch (err: any) {
       setError(err?.message || 'Gagal follow akun Owner. Coba lagi.');
     } finally {
@@ -179,14 +183,21 @@ export const FollowOwnerGate: React.FC<FollowOwnerGateProps> = ({
     setBusy(true);
     setError(null);
     try {
-      await ensureFollowOwner(owner);
       const res = await api.verifyChannelJoin();
       const isJoined = Boolean(res.joined_channel);
+      const isFollowed = Boolean(res.follows_owner);
       setJoinedChannel(isJoined);
-      if (res.follows_owner) setFollowedOwner(true);
+      setFollowedOwner(isFollowed);
 
-      if (isJoined) {
+      if (isFollowed && isJoined) {
         onFollowedOwner(owner);
+        return;
+      }
+
+      if (!isFollowed) {
+        setError(
+          'Kamu wajib menekan tombol Follow pada akun Owner Faiz terlebih dahulu sebelum masuk.'
+        );
         return;
       }
 
@@ -412,8 +423,8 @@ export const FollowOwnerGate: React.FC<FollowOwnerGateProps> = ({
                   {busy || checkingChannel
                     ? 'Memverifikasi...'
                     : !followedOwner
-                      ? 'Follow Owner, Cek Join & Masuk'
-                      : 'Cek Sudah Join & Masuk'}
+                      ? 'Follow Owner & Gabung Channel Dulu'
+                      : 'Cek Sudah Follow & Join Channel'}
                 </span>
               </button>
             ) : (

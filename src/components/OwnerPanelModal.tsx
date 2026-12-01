@@ -21,6 +21,7 @@ import {
   X,
 } from 'lucide-react';
 import type { BorderItem, Giveaway, OwnerBroadcast, OwnerPanelStats, Player } from '../types';
+import { GIFT_BY_ID, GIFT_CATALOG } from '../data/storeCatalog';
 import { api } from '../services/api';
 import { resolveBorderVisual } from '../utils/borderStyles';
 import { formatNumber } from '../utils/format';
@@ -31,6 +32,7 @@ import {
   parseWibDateTimeToIso,
 } from '../utils/wib';
 import { Avatar } from './Avatar';
+import { GiftVisual } from './GiftVisual';
 import { CoinDisplay, OwnerBadge } from './PlayerBadges';
 import { RichCaption } from './RichCaption';
 
@@ -53,7 +55,7 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
   onViewProfile,
   onTransferToUser,
 }) => {
-  const [tab, setTab] = useState<'broadcast' | 'giveaway' | 'border_giveaway' | 'users'>('broadcast');
+  const [tab, setTab] = useState<'broadcast' | 'giveaway' | 'border_giveaway' | 'gift_giveaway' | 'users'>('broadcast');
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   // Owner users coin list state
@@ -97,6 +99,15 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
   const [bgwTime, setBgwTime] = useState(() => getWibParts(Date.now()).timeStr);
   const [bgwSaving, setBgwSaving] = useState(false);
   const [bgwError, setBgwError] = useState<string | null>(null);
+
+  // Gift giveaway state
+  const [giftSearch, setGiftSearch] = useState('');
+  const [selectedGiftId, setSelectedGiftId] = useState<string>(GIFT_CATALOG[0]?.id || 'love');
+  const [ggwMaxWinners, setGgwMaxWinners] = useState('10');
+  const [ggwDate, setGgwDate] = useState(initialWib.dateStr);
+  const [ggwTime, setGgwTime] = useState(() => getWibParts(Date.now()).timeStr);
+  const [ggwSaving, setGgwSaving] = useState(false);
+  const [ggwError, setGgwError] = useState<string | null>(null);
 
   useEffect(() => {
     const timer = setInterval(() => setNowMs(Date.now()), 1000);
@@ -178,6 +189,11 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
     [bgwDate, bgwTime]
   );
 
+  const scheduledGiftGiveawayIso = useMemo(
+    () => parseWibDateTimeToIso(ggwDate, ggwTime),
+    [ggwDate, ggwTime]
+  );
+
   const filteredBorders = useMemo(() => {
     const q = borderSearch.trim().toLowerCase();
     if (!q) return availableBorders;
@@ -188,13 +204,29 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
     );
   }, [availableBorders, borderSearch]);
 
+  const filteredGifts = useMemo(() => {
+    const q = giftSearch.trim().toLowerCase();
+    if (!q) return GIFT_CATALOG;
+    return GIFT_CATALOG.filter(
+      (g) =>
+        g.name.toLowerCase().includes(q) ||
+        g.category.toLowerCase().includes(q) ||
+        String(g.tag || '').toLowerCase().includes(q)
+    );
+  }, [giftSearch]);
+
   const coinGiveaways = useMemo(
-    () => giveaways.filter((g) => g.reward_type !== 'border'),
+    () => giveaways.filter((g) => g.reward_type !== 'border' && g.reward_type !== 'gift'),
     [giveaways]
   );
 
   const borderGiveaways = useMemo(
     () => giveaways.filter((g) => g.reward_type === 'border'),
+    [giveaways]
+  );
+
+  const giftGiveaways = useMemo(
+    () => giveaways.filter((g) => g.reward_type === 'gift'),
     [giveaways]
   );
 
@@ -356,9 +388,14 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
     }
   };
 
-  const setQuickWibTarget = (preset: 'now' | 'plus5' | '15:00' | '20:00', target: 'coin' | 'border' = 'coin') => {
-    const applyDate = (d: string) => (target === 'border' ? setBgwDate(d) : setGwDate(d));
-    const applyTime = (t: string) => (target === 'border' ? setBgwTime(t) : setGwTime(t));
+  const setQuickWibTarget = (
+    preset: 'now' | 'plus5' | '15:00' | '20:00',
+    target: 'coin' | 'border' | 'gift' = 'coin'
+  ) => {
+    const applyDate = (d: string) =>
+      target === 'border' ? setBgwDate(d) : target === 'gift' ? setGgwDate(d) : setGwDate(d);
+    const applyTime = (t: string) =>
+      target === 'border' ? setBgwTime(t) : target === 'gift' ? setGgwTime(t) : setGwTime(t);
     if (preset === 'now') {
       const p = getWibParts(Date.now());
       applyDate(p.dateStr);
@@ -379,6 +416,7 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
       applyTime(preset);
     }
     if (target === 'border') setBgwError(null);
+    else if (target === 'gift') setGgwError(null);
     else setGwError(null);
   };
 
@@ -411,6 +449,38 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
       setBgwError(err?.message || 'Gagal membuat event bagi-bagi border');
     } finally {
       setBgwSaving(false);
+    }
+  };
+
+  const handleCreateGiftGiveaway = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const winnersNum = Math.trunc(Number(ggwMaxWinners.replace(/[^0-9]/g, '')));
+    if (!selectedGiftId) {
+      setGgwError('Pilih gift terlebih dahulu');
+      return;
+    }
+    if (!Number.isInteger(winnersNum) || winnersNum <= 0) {
+      setGgwError('Jumlah penerima minimal 1 orang');
+      return;
+    }
+    if (!scheduledGiftGiveawayIso) {
+      setGgwError('Pilih tanggal & jam WIB yang valid');
+      return;
+    }
+
+    setGgwSaving(true);
+    setGgwError(null);
+    try {
+      await api.createGiftGiveaway({
+        gift_id: selectedGiftId,
+        max_winners: winnersNum,
+        scheduled_at: scheduledGiftGiveawayIso,
+      });
+      await onStateChanged();
+    } catch (err: any) {
+      setGgwError(err?.message || 'Gagal membuat event bagi-bagi gift');
+    } finally {
+      setGgwSaving(false);
     }
   };
 
@@ -507,17 +577,17 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
         </div>
 
         {/* Sub-Tabs */}
-        <div className="grid grid-cols-4 border-b shrink-0" style={{ borderColor: 'var(--nz-border)' }}>
+        <div className="flex items-center overflow-x-auto no-scrollbar border-b shrink-0" style={{ borderColor: 'var(--nz-border)' }}>
           <button
             type="button"
             onClick={() => setTab('broadcast')}
-            className="h-11 flex items-center justify-center gap-1 text-[11.5px] font-semibold relative transition-colors px-1"
+            className="h-11 flex-1 min-w-[82px] shrink-0 flex items-center justify-center gap-1 text-[11.5px] font-semibold relative transition-colors px-2 whitespace-nowrap"
             style={{
               color: tab === 'broadcast' ? 'var(--nz-text)' : 'var(--nz-text-muted)',
             }}
           >
             <Megaphone className="w-3.5 h-3.5 shrink-0" strokeWidth={1.8} />
-            <span className="truncate">Broadcast</span>
+            <span>Broadcast</span>
             {tab === 'broadcast' && (
               <span
                 className="absolute bottom-0 left-2 right-2 h-[2px] rounded-full"
@@ -529,13 +599,13 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
           <button
             type="button"
             onClick={() => setTab('giveaway')}
-            className="h-11 flex items-center justify-center gap-1 text-[11.5px] font-semibold relative transition-colors px-1"
+            className="h-11 flex-1 min-w-[82px] shrink-0 flex items-center justify-center gap-1 text-[11.5px] font-semibold relative transition-colors px-2 whitespace-nowrap"
             style={{
               color: tab === 'giveaway' ? 'var(--nz-text)' : 'var(--nz-text-muted)',
             }}
           >
-            <Gift className="w-3.5 h-3.5 shrink-0" strokeWidth={1.8} />
-            <span className="truncate">Bagi Coin</span>
+            <Coins className="w-3.5 h-3.5 shrink-0" strokeWidth={1.8} />
+            <span>Bagi Coin</span>
             {tab === 'giveaway' && (
               <span
                 className="absolute bottom-0 left-2 right-2 h-[2px] rounded-full"
@@ -547,13 +617,13 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
           <button
             type="button"
             onClick={() => setTab('border_giveaway')}
-            className="h-11 flex items-center justify-center gap-1 text-[11.5px] font-semibold relative transition-colors px-1"
+            className="h-11 flex-1 min-w-[90px] shrink-0 flex items-center justify-center gap-1 text-[11.5px] font-semibold relative transition-colors px-2 whitespace-nowrap"
             style={{
               color: tab === 'border_giveaway' ? 'var(--nz-text)' : 'var(--nz-text-muted)',
             }}
           >
             <Award className="w-3.5 h-3.5 shrink-0" strokeWidth={1.8} />
-            <span className="truncate">Bagi Border</span>
+            <span>Bagi Border</span>
             {tab === 'border_giveaway' && (
               <span
                 className="absolute bottom-0 left-2 right-2 h-[2px] rounded-full"
@@ -564,14 +634,32 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
 
           <button
             type="button"
+            onClick={() => setTab('gift_giveaway')}
+            className="h-11 flex-1 min-w-[82px] shrink-0 flex items-center justify-center gap-1 text-[11.5px] font-semibold relative transition-colors px-2 whitespace-nowrap"
+            style={{
+              color: tab === 'gift_giveaway' ? 'var(--nz-text)' : 'var(--nz-text-muted)',
+            }}
+          >
+            <Gift className="w-3.5 h-3.5 shrink-0" strokeWidth={1.8} />
+            <span>Bagi Gift</span>
+            {tab === 'gift_giveaway' && (
+              <span
+                className="absolute bottom-0 left-2 right-2 h-[2px] rounded-full"
+                style={{ background: 'var(--nz-btn-bg)' }}
+              />
+            )}
+          </button>
+
+          <button
+            type="button"
             onClick={() => setTab('users')}
-            className="h-11 flex items-center justify-center gap-1 text-[11.5px] font-semibold relative transition-colors px-1"
+            className="h-11 flex-1 min-w-[82px] shrink-0 flex items-center justify-center gap-1 text-[11.5px] font-semibold relative transition-colors px-2 whitespace-nowrap"
             style={{
               color: tab === 'users' ? 'var(--nz-text)' : 'var(--nz-text-muted)',
             }}
           >
-            <Coins className="w-3.5 h-3.5 shrink-0" strokeWidth={1.8} />
-            <span className="truncate">Coin User</span>
+            <Users className="w-3.5 h-3.5 shrink-0" strokeWidth={1.8} />
+            <span>Coin User</span>
             {tab === 'users' && (
               <span
                 className="absolute bottom-0 left-2 right-2 h-[2px] rounded-full"
@@ -1459,6 +1547,362 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
                               onClick={() => handleDeleteGiveaway(g.id)}
                               className="h-7 px-2 rounded-lg border border-[#FF453A]/35 text-[#FF453A] text-[11px] font-semibold flex items-center gap-1 hover:bg-[#FF453A]/10 disabled:opacity-50"
                               aria-label="Hapus event border"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                            </button>
+                          </div>
+                        </div>
+
+                        <div
+                          className="flex items-center justify-between text-[11.5px] px-2.5 py-1.5 rounded-lg"
+                          style={{ background: 'var(--nz-elevated)' }}
+                        >
+                          <span style={{ color: 'var(--nz-text-muted)' }}>
+                            Diklaim:{' '}
+                            <strong style={{ color: 'var(--nz-text)' }}>
+                              {g.claimed_count}/{g.max_winners}
+                            </strong>
+                          </span>
+                          {isCancelled ? (
+                            <span className="font-semibold text-[#FF453A]">Event dibatalkan</span>
+                          ) : isWaiting ? (
+                            <span className="font-bold tabular-nums text-[#FACC15]">
+                              Timer: {formatCountdown(g.scheduled_at, nowMs)}
+                            </span>
+                          ) : (
+                            <span className="font-semibold text-[#30D158]">
+                              {isFull
+                                ? 'Semua kuota terambil'
+                                : `Sisa ${Math.max(0, g.max_winners - g.claimed_count)}/${g.max_winners}`}
+                            </span>
+                          )}
+                        </div>
+
+                        {claims.length > 0 && (
+                          <div className="pt-0.5">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setExpandedClaims((prev) => ({ ...prev, [g.id]: !prev[g.id] }))
+                              }
+                              className="w-full flex items-center justify-between text-[11.5px] font-semibold px-1 py-1 hover:opacity-80"
+                              style={{ color: 'var(--nz-accent-text)' }}
+                            >
+                              <span>Lihat Daftar Pengklaim ({claims.length})</span>
+                              {claimsOpen ? (
+                                <ChevronUp className="w-3.5 h-3.5" />
+                              ) : (
+                                <ChevronDown className="w-3.5 h-3.5" />
+                              )}
+                            </button>
+
+                            {claimsOpen && (
+                              <div
+                                className="mt-1 rounded-lg border divide-y max-h-[160px] overflow-y-auto"
+                                style={{
+                                  background: 'var(--nz-elevated)',
+                                  borderColor: 'var(--nz-border)',
+                                }}
+                              >
+                                {claims.map((c) => (
+                                  <div
+                                    key={c.id}
+                                    className="px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11.5px]"
+                                    style={{ borderColor: 'var(--nz-border)' }}
+                                  >
+                                    <div className="flex items-center gap-2 min-w-0">
+                                      <Avatar player={c.player} size={28} />
+                                      <span className="font-semibold truncate">
+                                        @{c.player?.username || 'member'}
+                                      </span>
+                                    </div>
+                                    <div className="text-right shrink-0">
+                                      <span className="text-[#30D158] font-bold">Gratis</span>
+                                      <span
+                                        className="block text-[10px]"
+                                        style={{ color: 'var(--nz-text-muted)' }}
+                                      >
+                                        {formatWibDateTimeLabel(c.claimed_at)}
+                                      </span>
+                                    </div>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </>
+          ) : tab === 'gift_giveaway' ? (
+            <>
+              <form
+                onSubmit={handleCreateGiftGiveaway}
+                className="p-3.5 rounded-xl border flex flex-col gap-3"
+                style={{ background: 'var(--nz-card)', borderColor: 'var(--nz-border)' }}
+              >
+                <span className="text-[12.5px] font-bold">Buat Event Bagi-Bagi Gift (WIB)</span>
+
+                {/* Gift Search & Picker */}
+                <div className="flex flex-col gap-1.5">
+                  <div
+                    className="flex items-center gap-2 px-2.5 h-8 rounded-lg border"
+                    style={{ background: 'var(--nz-elevated)', borderColor: 'var(--nz-border)' }}
+                  >
+                    <Search className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--nz-text-muted)' }} />
+                    <input
+                      type="text"
+                      value={giftSearch}
+                      onChange={(e) => setGiftSearch(e.target.value)}
+                      placeholder="Cari gift yang mau dibagikan..."
+                      className="flex-1 bg-transparent text-[12px] focus:outline-none min-w-0"
+                      style={{ color: 'var(--nz-text)' }}
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-1.5 max-h-[190px] overflow-y-auto pr-0.5">
+                    {filteredGifts.map((giftItem) => {
+                      const isSelected = selectedGiftId === giftItem.id;
+                      return (
+                        <button
+                          key={giftItem.id}
+                          type="button"
+                          onClick={() => {
+                            setSelectedGiftId(giftItem.id);
+                            setGgwError(null);
+                          }}
+                          className="p-2 rounded-xl border flex items-center gap-2 text-left transition-colors"
+                          style={{
+                            background: isSelected
+                              ? `radial-gradient(circle at 20% 50%, ${giftItem.glow_color}, var(--nz-elevated) 80%)`
+                              : 'var(--nz-elevated)',
+                            borderColor: isSelected ? giftItem.accent_color : 'var(--nz-border)',
+                          }}
+                        >
+                          <div className="w-8 h-8 shrink-0 flex items-center justify-center">
+                            <GiftVisual giftId={giftItem.id} size={30} animate={isSelected} />
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <span className="text-[11.5px] font-bold block truncate">{giftItem.name}</span>
+                            <span className="text-[10px] block truncate" style={{ color: 'var(--nz-text-muted)' }}>
+                              {giftItem.tag || giftItem.category} · {formatNumber(giftItem.price_coins)} coin
+                            </span>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <label className="flex flex-col gap-1 text-[11.5px]" style={{ color: 'var(--nz-text-muted)' }}>
+                  <span className="flex items-center gap-1">
+                    <Users className="w-3 h-3" /> Berapa Orang Penerima
+                  </span>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={ggwMaxWinners}
+                    onChange={(e) => {
+                      setGgwMaxWinners(e.target.value.replace(/[^0-9]/g, ''));
+                      setGgwError(null);
+                    }}
+                    placeholder="10"
+                    className="h-9 rounded-lg border px-3 text-[13px] font-semibold tabular-nums focus:outline-none"
+                    style={{
+                      background: 'var(--nz-elevated)',
+                      borderColor: 'var(--nz-border)',
+                      color: 'var(--nz-text)',
+                    }}
+                  />
+                </label>
+
+                {/* Waktu Jam WIB */}
+                <div className="flex flex-col gap-1.5">
+                  <span className="text-[11.5px] font-semibold" style={{ color: 'var(--nz-text-muted)' }}>
+                    Waktu Bagi-Bagi Gift (WIB / Asia Jakarta)
+                  </span>
+                  <div className="grid grid-cols-2 gap-2">
+                    <input
+                      type="date"
+                      value={ggwDate}
+                      onChange={(e) => {
+                        setGgwDate(e.target.value);
+                        setGgwError(null);
+                      }}
+                      className="h-9 rounded-lg border px-2.5 text-[12.5px] focus:outline-none"
+                      style={{
+                        background: 'var(--nz-elevated)',
+                        borderColor: 'var(--nz-border)',
+                        color: 'var(--nz-text)',
+                      }}
+                    />
+                    <input
+                      type="time"
+                      value={ggwTime}
+                      onChange={(e) => {
+                        setGgwTime(e.target.value);
+                        setGgwError(null);
+                      }}
+                      className="h-9 rounded-lg border px-2.5 text-[12.5px] focus:outline-none"
+                      style={{
+                        background: 'var(--nz-elevated)',
+                        borderColor: 'var(--nz-border)',
+                        color: 'var(--nz-text)',
+                      }}
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-4 gap-1.5 mt-0.5">
+                    {(
+                      [
+                        { key: 'now', label: 'Sekarang' },
+                        { key: 'plus5', label: '+5 Menit' },
+                        { key: '15:00', label: '15:00 WIB' },
+                        { key: '20:00', label: '20:00 WIB' },
+                      ] as const
+                    ).map((p) => (
+                      <button
+                        key={p.key}
+                        type="button"
+                        onClick={() => setQuickWibTarget(p.key, 'gift')}
+                        className="h-7 rounded-lg border text-[11px] font-semibold hover:opacity-90"
+                        style={{
+                          background: 'var(--nz-elevated)',
+                          borderColor: 'var(--nz-border)',
+                          color: 'var(--nz-text-muted)',
+                        }}
+                      >
+                        {p.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {scheduledGiftGiveawayIso && (
+                    <div
+                      className="px-2.5 py-1.5 rounded-lg text-[11.5px] flex items-center justify-between"
+                      style={{ background: 'var(--nz-elevated)', color: 'var(--nz-text-muted)' }}
+                    >
+                      <span>Jadwal: {formatWibDateTimeLabel(scheduledGiftGiveawayIso)}</span>
+                      <span className="font-bold tabular-nums text-[#30D158]">
+                        {new Date(scheduledGiftGiveawayIso).getTime() > nowMs
+                          ? `Timer: ${formatCountdown(scheduledGiftGiveawayIso, nowMs)}`
+                          : 'Langsung Live'}
+                      </span>
+                    </div>
+                  )}
+                </div>
+
+                {ggwError && <p className="text-[12px] text-[#FF453A] font-medium">{ggwError}</p>}
+
+                <button
+                  type="submit"
+                  disabled={ggwSaving || !selectedGiftId}
+                  className="h-9 rounded-xl text-[12.5px] font-bold flex items-center justify-center gap-1.5 hover:opacity-90 disabled:opacity-50"
+                  style={{ background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }}
+                >
+                  <Gift className="w-4 h-4" strokeWidth={2} />
+                  <span>{ggwSaving ? 'Menyimpan...' : 'Buat Event Bagi-Bagi Gift'}</span>
+                </button>
+              </form>
+
+              {/* List of Gift Giveaways */}
+              <div className="flex flex-col gap-2">
+                <span className="text-[12px] font-bold" style={{ color: 'var(--nz-text-muted)' }}>
+                  Daftar Event Bagi-Bagi Gift ({giftGiveaways.length})
+                </span>
+                {giftGiveaways.length === 0 ? (
+                  <div
+                    className="py-6 text-center rounded-xl border text-[12.5px]"
+                    style={{
+                      background: 'var(--nz-card)',
+                      borderColor: 'var(--nz-border)',
+                      color: 'var(--nz-text-muted)',
+                    }}
+                  >
+                    Belum ada event bagi-bagi gift
+                  </div>
+                ) : (
+                  giftGiveaways.map((g) => {
+                    const startMs = new Date(g.scheduled_at).getTime();
+                    const isCancelled = g.status === 'cancelled';
+                    const isFull = g.status === 'ended' || g.claimed_count >= g.max_winners;
+                    const isWaiting = !isCancelled && !isFull && Number.isFinite(startMs) && nowMs < startMs;
+                    const isBusy = gwBusyId === g.id;
+                    const claims = g.claims || [];
+                    const claimsOpen = Boolean(expandedClaims[g.id]);
+                    const giftObj = g.gift || (g.gift_id ? GIFT_BY_ID.get(g.gift_id) || null : null);
+
+                    return (
+                      <div
+                        key={g.id}
+                        className="p-3 rounded-xl border flex flex-col gap-2"
+                        style={{ background: 'var(--nz-card)', borderColor: 'var(--nz-border)' }}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            {giftObj && (
+                              <div
+                                className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 p-0.5"
+                                style={{ background: 'var(--nz-elevated)' }}
+                              >
+                                <GiftVisual giftId={giftObj.id} size={28} animate />
+                              </div>
+                            )}
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className="font-display text-[13px] font-bold truncate">
+                                  {giftObj?.name || 'Gift Gratis'}
+                                </span>
+                                <span className="text-[11.5px]" style={{ color: 'var(--nz-text-muted)' }}>
+                                  × {formatNumber(g.max_winners)} orang
+                                </span>
+                                <span
+                                  className={`text-[10px] font-bold px-1.5 py-0.5 rounded uppercase ${
+                                    isCancelled
+                                      ? 'bg-[#FF453A]/15 text-[#FF453A]'
+                                      : isFull
+                                        ? 'bg-[#27272A] text-[#9CA3AF]'
+                                        : isWaiting
+                                          ? 'bg-[#0A84FF]/20 text-[#60A5FA]'
+                                          : 'bg-[#30D158]/20 text-[#30D158]'
+                                  }`}
+                                >
+                                  {isCancelled
+                                    ? 'Dibatalkan'
+                                    : isFull
+                                      ? 'Slot Habis'
+                                      : isWaiting
+                                        ? 'Terjadwal'
+                                        : 'Live'}
+                                </span>
+                              </div>
+                              <p className="text-[11.5px] mt-0.5" style={{ color: 'var(--nz-text-muted)' }}>
+                                {formatWibDateTimeLabel(g.scheduled_at)}
+                              </p>
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {!isCancelled && !isFull && (
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => handleCancelGiveaway(g.id)}
+                                className="h-7 px-2 rounded-lg border border-[#FF9F0A]/40 text-[#FF9F0A] text-[11px] font-semibold flex items-center gap-1 hover:bg-[#FF9F0A]/10 disabled:opacity-50"
+                              >
+                                <Ban className="w-3 h-3" />
+                                <span>Batalkan</span>
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => handleDeleteGiveaway(g.id)}
+                              className="h-7 px-2 rounded-lg border border-[#FF453A]/35 text-[#FF453A] text-[11px] font-semibold flex items-center gap-1 hover:bg-[#FF453A]/10 disabled:opacity-50"
+                              aria-label="Hapus event gift"
                             >
                               <Trash2 className="w-3 h-3" />
                             </button>

@@ -31,6 +31,7 @@ interface ChatViewProps {
   currentUser: Player;
   allPlayers: Player[];
   initialDmPeer?: Player | null;
+  initialDraftText?: string | null;
   wsEvents: { event: string; payload: any; seq: number } | null;
   onClose: () => void;
   onOpenProfile: (username: string) => void;
@@ -60,6 +61,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
   currentUser,
   allPlayers,
   initialDmPeer,
+  initialDraftText,
   wsEvents,
   onClose,
   onOpenProfile,
@@ -138,7 +140,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
     if (initialDmPeer) {
       openDm(initialDmPeer);
     }
-  }, [initialDmPeer?.id]);
+    if (initialDraftText) {
+      setText(initialDraftText);
+    }
+  }, [initialDmPeer?.id, initialDraftText]);
 
   const openDm = async (peer: Player) => {
     activeThreadKeyRef.current = `dm:${peer.id}`;

@@ -142,6 +142,20 @@ async function apiFetch<T>(
     }
 
     if (!res.ok) {
+      if (
+        res.status === 403 &&
+        data?.error === 'OWNER_GATE_REQUIRED' &&
+        typeof window !== 'undefined'
+      ) {
+        window.dispatchEvent(
+          new CustomEvent('nz:owner-gate-required', {
+            detail: {
+              follows_owner: Boolean(data?.follows_owner),
+              joined_channel: Boolean(data?.joined_channel),
+            },
+          })
+        );
+      }
       const serverMsg = data?.message || data?.error;
       const snippet = !serverMsg && rawText.trim() ? rawText.trim().slice(0, 120) : '';
       const message =
@@ -389,6 +403,16 @@ export const api = {
       channel_url?: string;
       channel_username?: string;
     }>('/api/channel/verify', { method: 'POST' }),
+
+  getGateStatus: (fresh = true) =>
+    apiFetch<{
+      ok: boolean;
+      follows_owner: boolean;
+      joined_channel: boolean;
+      ownerPlayer?: Player | null;
+      channel_check_error?: string | null;
+      channel_check_reason?: string | null;
+    }>(`/api/gate/status${fresh ? '?fresh=1' : ''}`, { cache: 'no-store' }),
 
   getPosts: (params?: { playerId?: string; q?: string }) => {
     const sp = new URLSearchParams();
@@ -686,6 +710,16 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
+  createGiftGiveaway: (payload: {
+    gift_id: string;
+    max_winners: number;
+    scheduled_at: string;
+  }) =>
+    apiFetch<{ giveaway: Giveaway }>('/api/owner/gift-giveaways', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
   cancelGiveaway: (id: string) =>
     apiFetch<{ ok: boolean; giveaway: Giveaway | null }>(
       `/api/owner/giveaways/${id}/cancel`,
@@ -698,10 +732,57 @@ export const api = {
   claimGiveaway: (id: string) =>
     apiFetch<{
       ok: boolean;
-      rewardType?: 'coin' | 'border';
+      rewardType?: 'coin' | 'border' | 'gift';
       border?: BorderItem | null;
+      gift?: import('../types').GiftItem | null;
       amount: number;
       newCoins: number;
       claimedCount: number;
     }>(`/api/giveaways/${id}/claim`, { method: 'POST' }),
+
+  getGiftCatalog: () =>
+    apiFetch<{
+      bagCounts: Record<string, number>;
+      coins: number;
+    }>('/api/gifts/catalog', { cache: 'no-store' }),
+
+  getPlayerGifts: (playerId: string) =>
+    apiFetch<{
+      receivedCount: number;
+      summaryByGift: Record<string, number>;
+      recentGifts: import('../types').GiftRecord[];
+      bagCounts?: Record<string, number>;
+    }>(`/api/players/${encodeURIComponent(playerId)}/gifts`, { cache: 'no-store' }),
+
+  buyGift: (gift_id: string, quantity = 1) =>
+    apiFetch<{
+      ok: boolean;
+      gift: import('../types').GiftItem;
+      quantity: number;
+      coins: number;
+      bagCounts: Record<string, number>;
+    }>('/api/gifts/buy', {
+      method: 'POST',
+      body: JSON.stringify({ gift_id, quantity }),
+    }),
+
+  sendGift: (payload: {
+    to_player_id?: string;
+    to_username?: string;
+    gift_id: string;
+    buy_for_friend?: boolean;
+    note?: string;
+  }) =>
+    apiFetch<{
+      ok: boolean;
+      gift: import('../types').GiftItem;
+      usedFromBag: boolean;
+      senderCoins: number;
+      bagCounts: Record<string, number>;
+      recipient: Player;
+      record: import('../types').GiftRecord;
+    }>('/api/gifts/send', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
 };

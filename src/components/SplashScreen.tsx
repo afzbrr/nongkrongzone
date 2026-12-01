@@ -45,7 +45,7 @@ const FlameSparkSvg: React.FC<{ className?: string }> = ({ className = 'w-4 h-5'
 export const SplashScreen: React.FC<SplashScreenProps> = ({ fadingOut }) => {
   return (
     <div
-      className={`fixed inset-0 z-[100] flex items-center justify-center overflow-hidden transition-opacity duration-200 ${
+      className={`fixed inset-0 z-[100] flex items-center justify-center overflow-hidden transition-opacity duration-150 ${
         fadingOut ? 'opacity-0 pointer-events-none' : 'opacity-100'
       }`}
       style={{
@@ -93,8 +93,8 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ fadingOut }) => {
                 className="inline-block"
                 style={{
                   color: 'var(--nz-brand-nongkrong)',
-                  animation: 'letter-pop 0.3s cubic-bezier(0.16, 1, 0.3, 1) both',
-                  animationDelay: `${idx * 22}ms`,
+                  animation: 'letter-pop 0.22s cubic-bezier(0.16, 1, 0.3, 1) both',
+                  animationDelay: `${idx * 12}ms`,
                 }}
               >
                 {ch}
@@ -108,8 +108,8 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ fadingOut }) => {
                 key={`z-${idx}`}
                 className="inline-block bg-gradient-to-b from-[#FEF08A] via-[#FACC15] to-[#F97316] bg-clip-text text-transparent"
                 style={{
-                  animation: 'letter-pop 0.32s cubic-bezier(0.16, 1, 0.3, 1) both',
-                  animationDelay: `${(NONGKRONG_CHARS.length + idx) * 24}ms`,
+                  animation: 'letter-pop 0.24s cubic-bezier(0.16, 1, 0.3, 1) both',
+                  animationDelay: `${(NONGKRONG_CHARS.length + idx) * 14}ms`,
                 }}
               >
                 {ch}
@@ -129,7 +129,7 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ fadingOut }) => {
           <div
             className="h-full rounded-full bg-gradient-to-r from-[#FACC15] via-[#FF9F0A] to-[#FEF08A]"
             style={{
-              animation: 'loading-bar-fill 1.45s cubic-bezier(0.22, 1, 0.36, 1) forwards',
+              animation: 'loading-bar-fill 0.55s cubic-bezier(0.22, 1, 0.36, 1) forwards',
             }}
           />
         </div>

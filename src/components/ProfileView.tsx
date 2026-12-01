@@ -1,14 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
-  Award,
   Ban,
   Check,
   ChevronRight,
   Coins,
   Crown,
   Edit3,
-  Image as ImageIcon,
+  Gift,
+  ChevronLeft,
   ImagePlus,
   LayoutGrid,
   Lock,
@@ -18,28 +18,26 @@ import {
   RotateCcw,
   Send,
   Shield,
+  ShoppingBag,
   X,
 } from 'lucide-react';
-import type { Player, Post } from '../types';
+import type { GiftItem, GiftRecord, Player, Post } from '../types';
 import { api, uploadMediaFile } from '../services/api';
+import { GIFT_BY_ID, GIFT_CATALOG } from '../data/storeCatalog';
 import { compressImageFileToDataUrl, persistProfileEditsLocally } from '../services/telegramProfile';
 import { useBorders } from '../context/BordersContext';
 import { THEMES, useTheme } from '../context/ThemeContext';
-import { formatNumber, getInitials, sanitizeMediaUrl } from '../utils/format';
+import { formatNumber, formatRelativeTime, getInitials, sanitizeMediaUrl } from '../utils/format';
 import { Avatar } from './Avatar';
+import { GiftVisual } from './GiftVisual';
 import { CoinDisplay, OwnerBadge } from './PlayerBadges';
 import { PostCard } from './PostCard';
 import { RichCaption } from './RichCaption';
+import { SendGiftModal } from './SendGiftModal';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const profileCache = new Map<string, Player>();
 const profilePostsCache = new Map<string, Post[]>();
-
-function isMediaPost(post: Post): boolean {
-  if (post.original_post_id) return false;
-  if (Array.isArray(post.media_urls) && post.media_urls.length > 0) return true;
-  return post.media_type === 'image' || post.media_type === 'video' || post.media_type === 'carousel';
-}
 
 function mergePostsUnique(primary: Post[], secondary: Post[]): Post[] {
   const byId = new Map<string, Post>();
@@ -65,7 +63,12 @@ interface ProfileViewProps {
   onCurrentUserUpdated: (updated: Player) => void;
   onOwnerUnfollowed?: () => void;
   onOpenComments: (post: Post) => void;
-  onOpenBorders?: () => void;
+  onOpenStore?: (subTab?: 'border' | 'gift' | 'coin') => void;
+  onGiftCelebration?: (data: {
+    gift: GiftItem;
+    sender: Player;
+    recipientName: string;
+  }) => void;
   onOpenTransferCoin?: (initialRecipient?: Player | null) => void;
   onOpenOwnerPanel?: () => void;
   onRequireTelegram?: () => void;
@@ -89,7 +92,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   onCurrentUserUpdated,
   onOwnerUnfollowed,
   onOpenComments,
-  onOpenBorders,
+  onOpenStore,
+  onGiftCelebration,
   onOpenTransferCoin,
   onOpenOwnerPanel,
   onRequireTelegram,
@@ -155,7 +159,19 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const [blockedList, setBlockedList] = useState<Player[]>([]);
 
   const [themeSheetOpen, setThemeSheetOpen] = useState(false);
-  const [profileContentTab, setProfileContentTab] = useState<'posts' | 'media' | 'reposts'>('posts');
+  const [profileContentTab, setProfileContentTab] = useState<'posts' | 'reposts' | 'gifts'>('posts');
+  const [receivedGiftCount, setReceivedGiftCount] = useState(0);
+  const [giftSummary, setGiftSummary] = useState<Record<string, number>>({});
+  const [recentGifts, setRecentGifts] = useState<GiftRecord[]>([]);
+  const [myGiftBagCounts, setMyGiftBagCounts] = useState<Record<string, number>>({});
+  const [loadingGifts, setLoadingGifts] = useState(false);
+  const [sendGiftModalOpen, setSendGiftModalOpen] = useState(false);
+  const [sendGiftInitialId, setSendGiftInitialId] = useState<string | null>(null);
+  const [giftDetailModal, setGiftDetailModal] = useState<{
+    gift: GiftItem;
+    records: GiftRecord[];
+    index: number;
+  } | null>(null);
   const [sheetDragY, setSheetDragY] = useState(0);
   const dragStartYRef = useRef<number | null>(null);
   const activeUsernameRef = useRef<string>(cacheKey);
@@ -301,6 +317,53 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         : prev
     );
   }, [currentUser.id, currentUser.coins, currentUser.is_owner]);
+
+  const loadGiftsData = async (targetIdentifier: string, isOwnViewer: boolean) => {
+    if (!targetIdentifier || (currentUser.is_guest && isOwnViewer)) {
+      setReceivedGiftCount(0);
+      setGiftSummary({});
+      setRecentGifts([]);
+      setMyGiftBagCounts({});
+      setLoadingGifts(false);
+      return;
+    }
+    const key = username.toLowerCase();
+    setLoadingGifts(true);
+    try {
+      const [giftsRes, bagRes] = await Promise.all([
+        api.getPlayerGifts(targetIdentifier),
+        isOwnViewer && !currentUser.is_guest
+          ? api.getGiftCatalog().catch(() => null)
+          : Promise.resolve(null),
+      ]);
+      if (activeUsernameRef.current !== key) return;
+      setReceivedGiftCount(Number(giftsRes.receivedCount || 0));
+      setGiftSummary(giftsRes.summaryByGift || {});
+      setRecentGifts(Array.isArray(giftsRes.recentGifts) ? giftsRes.recentGifts : []);
+      if (bagRes?.bagCounts) {
+        setMyGiftBagCounts(bagRes.bagCounts);
+      } else if (giftsRes.bagCounts) {
+        setMyGiftBagCounts(giftsRes.bagCounts);
+      }
+    } catch {
+      // Keep existing gift display on transient errors
+    } finally {
+      if (activeUsernameRef.current === key) {
+        setLoadingGifts(false);
+      }
+    }
+  };
+
+  useEffect(() => {
+    const isOwn = username.toLowerCase() === currentUser.username.toLowerCase();
+    const targetId =
+      profile?.id && UUID_RE.test(profile.id)
+        ? profile.id
+        : isOwn && UUID_RE.test(currentUser.id)
+          ? currentUser.id
+          : username;
+    loadGiftsData(targetId, isOwn);
+  }, [username, profile?.id, currentUser.id, syncVersion]);
 
   const isOwnByUsername = username.toLowerCase() === currentUser.username.toLowerCase();
   const isMe = Boolean(isOwnByUsername || (profile && profile.id === currentUser.id));
@@ -869,18 +932,6 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 />
               </label>
 
-              {!displayProfile.is_guest && onOpenBorders && (
-                <button
-                  type="button"
-                  onClick={onOpenBorders}
-                  className="h-8 px-3.5 rounded-full text-[12px] font-semibold flex items-center gap-1.5 hover:opacity-90"
-                  style={{ background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }}
-                >
-                  <Award className="w-3.5 h-3.5" strokeWidth={1.75} />
-                  <span>Border</span>
-                </button>
-              )}
-
               {!displayProfile.is_guest && onOpenTransferCoin && (
                 <button
                   type="button"
@@ -996,6 +1047,30 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                       <span>Transfer Coin</span>
                     </button>
                   )}
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (currentUser.is_guest) {
+                        onRequireTelegram?.();
+                        return;
+                      }
+                      if (!currentUser.is_guest) {
+                        api.getGiftCatalog().then((r) => setMyGiftBagCounts(r.bagCounts || {})).catch(() => {});
+                      }
+                      setSendGiftInitialId(null);
+                      setSendGiftModalOpen(true);
+                    }}
+                    className="h-[28px] px-[14px] rounded-full border text-[12px] font-semibold flex items-center gap-1.5 hover:opacity-90"
+                    style={{
+                      background: 'rgba(255, 45, 85, 0.14)',
+                      borderColor: 'rgba(255, 45, 85, 0.45)',
+                      color: '#FF5C7C',
+                    }}
+                  >
+                    <Gift className="w-3.5 h-3.5" strokeWidth={1.85} />
+                    <span>Kirim Gift</span>
+                  </button>
                 </>
               )}
 
@@ -1014,17 +1089,16 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         </div>
       </div>
 
-      {/* Tabs: Postingan (Teks), Foto & Video, Repost */}
+      {/* Tabs: Postingan, Repost, Gift */}
       {!displayProfile.is_blocked_by_me && !displayProfile.has_blocked_me && (() => {
-        const textPostsCount = posts.filter((p) => !p.original_post_id && !isMediaPost(p)).length;
-        const mediaPostsCount = posts.filter((p) => !p.original_post_id && isMediaPost(p)).length;
+        const postsCount = posts.filter((p) => !p.original_post_id).length;
         const repostsCount = posts.filter((p) => Boolean(p.original_post_id)).length;
         return (
           <div className="grid grid-cols-3 border-b" style={{ borderColor: 'var(--nz-border)' }}>
             <button
               type="button"
               onClick={() => setProfileContentTab('posts')}
-              className="h-11 flex items-center justify-center gap-1 text-[12px] font-semibold relative transition-colors px-1"
+              className="h-11 flex items-center justify-center gap-1 text-[12px] font-semibold relative transition-colors px-2 whitespace-nowrap"
               style={{
                 color: profileContentTab === 'posts' ? 'var(--nz-text)' : 'var(--nz-text-muted)',
               }}
@@ -1032,7 +1106,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               <LayoutGrid className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
               <span className="truncate">Postingan</span>
               <span className="text-[10.5px] opacity-75 tabular-nums shrink-0">
-                ({formatNumber(textPostsCount)})
+                ({formatNumber(postsCount)})
               </span>
               {profileContentTab === 'posts' && (
                 <span
@@ -1044,29 +1118,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 
             <button
               type="button"
-              onClick={() => setProfileContentTab('media')}
-              className="h-11 flex items-center justify-center gap-1 text-[12px] font-semibold relative transition-colors px-1"
-              style={{
-                color: profileContentTab === 'media' ? 'var(--nz-text)' : 'var(--nz-text-muted)',
-              }}
-            >
-              <ImageIcon className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
-              <span className="truncate">Foto/Video</span>
-              <span className="text-[10.5px] opacity-75 tabular-nums shrink-0">
-                ({formatNumber(mediaPostsCount)})
-              </span>
-              {profileContentTab === 'media' && (
-                <span
-                  className="absolute bottom-0 left-3 right-3 h-[2px] rounded-full"
-                  style={{ background: 'var(--nz-btn-bg)' }}
-                />
-              )}
-            </button>
-
-            <button
-              type="button"
               onClick={() => setProfileContentTab('reposts')}
-              className="h-11 flex items-center justify-center gap-1 text-[12px] font-semibold relative transition-colors px-1"
+              className="h-11 flex items-center justify-center gap-1 text-[12px] font-semibold relative transition-colors px-2 whitespace-nowrap"
               style={{
                 color: profileContentTab === 'reposts' ? 'var(--nz-text)' : 'var(--nz-text-muted)',
               }}
@@ -1083,32 +1136,33 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 />
               )}
             </button>
+
+            <button
+              type="button"
+              onClick={() => setProfileContentTab('gifts')}
+              className="h-11 flex items-center justify-center gap-1 text-[12px] font-semibold relative transition-colors px-2 whitespace-nowrap"
+              style={{
+                color: profileContentTab === 'gifts' ? 'var(--nz-text)' : 'var(--nz-text-muted)',
+              }}
+            >
+              <Gift className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
+              <span className="truncate">Gift</span>
+              <span className="text-[10.5px] opacity-75 tabular-nums shrink-0">
+                ({formatNumber(receivedGiftCount)})
+              </span>
+              {profileContentTab === 'gifts' && (
+                <span
+                  className="absolute bottom-0 left-3 right-3 h-[2px] rounded-full"
+                  style={{ background: 'var(--nz-btn-bg)' }}
+                />
+              )}
+            </button>
           </div>
         );
       })()}
 
-      {/* Posts / Foto & Video / Reposts Feed of this user */}
+      {/* Posts / Foto & Video / Reposts / Gift Feed of this user */}
       {(() => {
-        const filteredPosts =
-          profileContentTab === 'reposts'
-            ? posts.filter((p) => Boolean(p.original_post_id))
-            : profileContentTab === 'media'
-              ? posts.filter((p) => !p.original_post_id && isMediaPost(p))
-              : posts.filter((p) => !p.original_post_id && !isMediaPost(p));
-
-        const displayedPosts = [...filteredPosts].sort((a, b) => {
-          const ap = a.is_pinned ? 1 : 0;
-          const bp = b.is_pinned ? 1 : 0;
-          if (ap !== bp) return bp - ap;
-          if (ap && bp) {
-            return (
-              new Date(b.pinned_at || b.created_at).getTime() -
-              new Date(a.pinned_at || a.created_at).getTime()
-            );
-          }
-          return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
-        });
-
         if (displayProfile.has_blocked_me) {
           return (
             <div
@@ -1132,15 +1186,329 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           );
         }
 
+        if (profileContentTab === 'gifts') {
+          const bagEntries = GIFT_CATALOG.filter(
+            (g) => Number(myGiftBagCounts[g.id] || 0) > 0
+          ).map((g) => ({ gift: g, qty: Number(myGiftBagCounts[g.id] || 0) }));
+
+          const receivedEntries = Object.entries(giftSummary)
+            .map(([giftId, count]) => ({
+              gift: GIFT_BY_ID.get(giftId),
+              count: Number(count || 0),
+            }))
+            .filter((item): item is { gift: GiftItem; count: number } => Boolean(item.gift && item.count > 0))
+            .sort((a, b) => b.count - a.count || b.gift.price_coins - a.gift.price_coins);
+
+          return (
+            <div className="p-4 flex flex-col gap-4">
+              {/* Top Gift Summary Bar */}
+              <div
+                className="p-3.5 rounded-2xl border flex items-center justify-between gap-3"
+                style={{
+                  background:
+                    'radial-gradient(circle at 12% 30%, rgba(255,45,85,0.16), var(--nz-card) 72%)',
+                  borderColor: 'var(--nz-border)',
+                }}
+              >
+                <div className="min-w-0">
+                  <div className="text-[11px] font-semibold uppercase tracking-wide" style={{ color: 'var(--nz-text-muted)' }}>
+                    Total Gift Diterima
+                  </div>
+                  <div className="font-display text-[18px] font-extrabold tabular-nums" style={{ color: 'var(--nz-text)' }}>
+                    {formatNumber(receivedGiftCount)} Gift
+                  </div>
+                </div>
+
+                {!isMe ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (currentUser.is_guest) {
+                        onRequireTelegram?.();
+                        return;
+                      }
+                      if (!currentUser.is_guest) {
+                        api.getGiftCatalog().then((r) => setMyGiftBagCounts(r.bagCounts || {})).catch(() => {});
+                      }
+                      setSendGiftInitialId(null);
+                      setSendGiftModalOpen(true);
+                    }}
+                    className="h-9 px-4 rounded-full text-[12.5px] font-bold inline-flex items-center gap-1.5 shrink-0 hover:opacity-90 active:scale-95"
+                    style={{ background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }}
+                  >
+                    <Gift className="w-3.5 h-3.5" strokeWidth={2.1} />
+                    <span>Kirim Gift</span>
+                  </button>
+                ) : (
+                  onOpenStore && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenStore('gift')}
+                      className="h-9 px-3.5 rounded-full text-[12px] font-bold inline-flex items-center gap-1.5 shrink-0 hover:opacity-90 active:scale-95"
+                      style={{ background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }}
+                    >
+                      <ShoppingBag className="w-3.5 h-3.5" strokeWidth={2.1} />
+                      <span>Buka Store Gift</span>
+                    </button>
+                  )
+                )}
+              </div>
+
+              {/* Tas Gift (Own Profile Inventory) */}
+              {isMe && bagEntries.length > 0 && (
+                <div className="flex flex-col gap-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[12px] font-bold" style={{ color: 'var(--nz-text)' }}>
+                      Tas Gift Saya (Siap Kirim)
+                    </span>
+                    <span className="text-[11px]" style={{ color: 'var(--nz-text-muted)' }}>
+                      Ketuk untuk kirim
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
+                    {bagEntries.map(({ gift, qty }) => (
+                      <button
+                        key={gift.id}
+                        type="button"
+                        onClick={() => {
+                          setSendGiftInitialId(gift.id);
+                          setSendGiftModalOpen(true);
+                        }}
+                        className="relative shrink-0 w-[92px] rounded-2xl p-2.5 border flex flex-col items-center gap-1 hover:opacity-95 active:scale-95 transition-all"
+                        style={{
+                          background: `radial-gradient(circle at 50% 30%, ${gift.glow_color} 0%, var(--nz-card) 80%)`,
+                          borderColor: 'var(--nz-border)',
+                        }}
+                      >
+                        <span className="absolute top-1.5 right-1.5 text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-[#30D158]/20 text-[#30D158] tabular-nums">
+                          x{qty}
+                        </span>
+                        <GiftVisual giftId={gift.id} size={46} animate />
+                        <span
+                          className="text-[11px] font-bold truncate w-full text-center"
+                          style={{ color: 'var(--nz-text)' }}
+                        >
+                          {gift.name}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Gift Diterima Grid */}
+              {loadingGifts && receivedGiftCount === 0 ? (
+                <div className="py-12 text-center text-[13px]" style={{ color: 'var(--nz-text-muted)' }}>
+                  Memuat koleksi gift...
+                </div>
+              ) : receivedEntries.length === 0 ? (
+                <div
+                  className="py-12 px-4 rounded-2xl border flex flex-col items-center text-center gap-2.5"
+                  style={{ background: 'var(--nz-card)', borderColor: 'var(--nz-border)' }}
+                >
+                  <GiftVisual giftId="love" size={64} animate />
+                  <div className="text-[13.5px] font-bold" style={{ color: 'var(--nz-text)' }}>
+                    Belum ada gift diterima
+                  </div>
+                  <p className="text-[12px] max-w-[260px]" style={{ color: 'var(--nz-text-muted)' }}>
+                    {isMe
+                      ? 'Gift dari teman-teman Nongkrong Zone akan muncul dan bergerak di sini.'
+                      : `Jadilah yang pertama mengirim gift animasi ke @${displayProfile.username}!`}
+                  </p>
+                  {!isMe ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (currentUser.is_guest) {
+                          onRequireTelegram?.();
+                          return;
+                        }
+                        setSendGiftInitialId(null);
+                        setSendGiftModalOpen(true);
+                      }}
+                      className="mt-1 h-9 px-4 rounded-full text-[12px] font-bold inline-flex items-center gap-1.5"
+                      style={{ background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }}
+                    >
+                      <Gift className="w-3.5 h-3.5" strokeWidth={2} />
+                      <span>Kirim Gift Pertama</span>
+                    </button>
+                  ) : (
+                    onOpenStore && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenStore('gift')}
+                        className="mt-1 h-9 px-4 rounded-full text-[12px] font-bold inline-flex items-center gap-1.5"
+                        style={{ background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }}
+                      >
+                        <ShoppingBag className="w-3.5 h-3.5" strokeWidth={2} />
+                        <span>Lihat Gift di Store</span>
+                      </button>
+                    )
+                  )}
+                </div>
+              ) : (
+                <>
+                  <div className="grid grid-cols-3 gap-2.5">
+                    {receivedEntries.map(({ gift, count }) => {
+                      const matchingRecords = recentGifts.filter((r) => r.gift_id === gift.id);
+                      const latestSender = matchingRecords[0]?.from_player || null;
+                      return (
+                        <button
+                          key={gift.id}
+                          type="button"
+                          onClick={() => {
+                            const fallbackRecords: GiftRecord[] =
+                              matchingRecords.length > 0
+                                ? matchingRecords
+                                : [
+                                    {
+                                      id: `summary-${gift.id}`,
+                                      gift_id: gift.id,
+                                      gift,
+                                      created_at: new Date().toISOString(),
+                                    },
+                                  ];
+                            setGiftDetailModal({
+                              gift,
+                              records: fallbackRecords,
+                              index: 0,
+                            });
+                          }}
+                          className="relative rounded-2xl p-2.5 border flex flex-col items-center text-center gap-1 overflow-hidden hover:opacity-95 active:scale-95 transition-all"
+                          style={{
+                            background: `radial-gradient(circle at 50% 25%, ${gift.glow_color} 0%, var(--nz-card) 78%)`,
+                            borderColor: 'var(--nz-border)',
+                          }}
+                        >
+                          <span
+                            className="absolute top-1.5 right-1.5 text-[10.5px] font-black px-1.5 py-0.5 rounded-full tabular-nums"
+                            style={{
+                              background: 'rgba(250, 204, 21, 0.2)',
+                              color: '#FACC15',
+                            }}
+                          >
+                            x{formatNumber(count)}
+                          </span>
+                          <div className="pt-1">
+                            <GiftVisual giftId={gift.id} size={58} animate />
+                          </div>
+                          <span
+                            className="text-[11.5px] font-bold truncate w-full"
+                            style={{ color: 'var(--nz-text)' }}
+                          >
+                            {gift.name}
+                          </span>
+                          {latestSender && (
+                            <span
+                              className="text-[10px] truncate w-full"
+                              style={{ color: 'var(--nz-text-muted)' }}
+                            >
+                              @{latestSender.username}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Recent Gift Activity */}
+                  {recentGifts.length > 0 && (
+                    <div className="flex flex-col gap-2 pt-1">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[12px] font-bold" style={{ color: 'var(--nz-text)' }}>
+                          Riwayat Gift Terbaru
+                        </span>
+                        <span className="text-[11px]" style={{ color: 'var(--nz-text-muted)' }}>
+                          Ketuk untuk lihat pengirim & note
+                        </span>
+                      </div>
+                      <div
+                        className="rounded-2xl border divide-y overflow-hidden"
+                        style={{ background: 'var(--nz-card)', borderColor: 'var(--nz-border)' }}
+                      >
+                        {recentGifts.slice(0, 25).map((rec) => {
+                          const g = GIFT_BY_ID.get(rec.gift_id);
+                          if (!g) return null;
+                          return (
+                            <button
+                              key={rec.id}
+                              type="button"
+                              onClick={() =>
+                                setGiftDetailModal({
+                                  gift: g,
+                                  records: [rec],
+                                  index: 0,
+                                })
+                              }
+                              className="w-full px-3 py-2.5 flex items-center justify-between gap-2.5 text-left hover:opacity-90 transition-opacity"
+                              style={{ borderColor: 'var(--nz-border)' }}
+                            >
+                              <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                                {rec.from_player && <Avatar player={rec.from_player} size={32} />}
+                                <div className="min-w-0 flex-1">
+                                  <div className="flex items-center gap-1.5 min-w-0">
+                                    <span
+                                      className="text-[12.5px] font-bold truncate"
+                                      style={{ color: 'var(--nz-text)' }}
+                                    >
+                                      {rec.from_player ? `@${rec.from_player.username}` : 'Pengguna'}
+                                    </span>
+                                    {rec.from_player?.is_owner && <OwnerBadge compact />}
+                                  </div>
+                                  <div
+                                    className="text-[11px] truncate"
+                                    style={{ color: 'var(--nz-text-muted)' }}
+                                  >
+                                    Mengirim {g.name} · {formatRelativeTime(rec.created_at)}
+                                  </div>
+                                  {rec.note && (
+                                    <div
+                                      className="text-[11px] mt-0.5 truncate italic"
+                                      style={{ color: 'var(--nz-accent-text)' }}
+                                    >
+                                      “{rec.note}”
+                                    </div>
+                                  )}
+                                </div>
+                              </div>
+                              <div className="shrink-0">
+                                <GiftVisual giftId={g.id} size={36} animate />
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+          );
+        }
+
+        const filteredPosts =
+          profileContentTab === 'reposts'
+            ? posts.filter((p) => Boolean(p.original_post_id))
+            : posts.filter((p) => !p.original_post_id);
+
+        const displayedPosts = [...filteredPosts].sort((a, b) => {
+          const ap = a.is_pinned ? 1 : 0;
+          const bp = b.is_pinned ? 1 : 0;
+          if (ap !== bp) return bp - ap;
+          if (ap && bp) {
+            return (
+              new Date(b.pinned_at || b.created_at).getTime() -
+              new Date(a.pinned_at || a.created_at).getTime()
+            );
+          }
+          return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
+        });
+
         if (displayedPosts.length === 0) {
           if (loadingPosts) {
             return (
               <div className="py-16 text-center text-[13px]" style={{ color: 'var(--nz-text-muted)' }}>
-                {profileContentTab === 'reposts'
-                  ? 'Memuat repost...'
-                  : profileContentTab === 'media'
-                    ? 'Memuat foto & video...'
-                    : 'Memuat postingan...'}
+                {profileContentTab === 'reposts' ? 'Memuat repost...' : 'Memuat postingan...'}
               </div>
             );
           }
@@ -1154,13 +1522,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   <Repeat2 className="w-5 h-5 opacity-70" strokeWidth={1.6} />
                   <span>Belum ada repost</span>
                 </>
-              ) : profileContentTab === 'media' ? (
-                <>
-                  <ImageIcon className="w-5 h-5 opacity-70" strokeWidth={1.6} />
-                  <span>Belum ada foto atau video</span>
-                </>
               ) : (
-                <span>Belum ada postingan teks</span>
+                <span>Belum ada postingan</span>
               )}
             </div>
           );
@@ -1691,6 +2054,204 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           </div>
         </div>
       )}
+
+      {/* Send Gift Modal from Profile */}
+      {sendGiftModalOpen && (
+        <SendGiftModal
+          currentUser={currentUser}
+          initialRecipient={isMe ? null : displayProfile}
+          allPlayers={knownPlayers}
+          bagCounts={myGiftBagCounts}
+          initialGiftId={sendGiftInitialId}
+          onClose={() => {
+            setSendGiftModalOpen(false);
+            setSendGiftInitialId(null);
+          }}
+          onGiftSent={(res) => {
+            setSendGiftModalOpen(false);
+            setSendGiftInitialId(null);
+            if (!currentUser.is_owner) {
+              onCurrentUserUpdated({
+                ...currentUser,
+                coins: res.senderCoins,
+                balance: res.senderCoins,
+              });
+            }
+            const targetId = displayProfile.id && UUID_RE.test(displayProfile.id)
+              ? displayProfile.id
+              : displayProfile.username;
+            loadGiftsData(targetId, isMe);
+            onGiftCelebration?.({
+              gift: res.gift,
+              sender: currentUser,
+              recipientName: res.recipient.username,
+            });
+          }}
+        />
+      )}
+      {/* Gift Detail Modal (Sender & Note) */}
+      {giftDetailModal && (() => {
+        const currentRec =
+          giftDetailModal.records[giftDetailModal.index] || giftDetailModal.records[0];
+        const totalRecs = giftDetailModal.records.length;
+        const sender = currentRec?.from_player || null;
+        return (
+          <div
+            className="fixed inset-0 z-50 bg-black/80 flex items-end sm:items-center justify-center"
+            onClick={() => setGiftDetailModal(null)}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-[420px] border rounded-t-[20px] sm:rounded-[18px] p-4 flex flex-col gap-3.5 shadow-2xl"
+              style={{ background: 'var(--nz-modal-bg)', borderColor: 'var(--nz-border)' }}
+            >
+              <div
+                className="flex items-center justify-between pb-2.5 border-b"
+                style={{ borderColor: 'var(--nz-border)' }}
+              >
+                <div className="flex items-center gap-2">
+                  <Gift className="w-4 h-4" style={{ color: giftDetailModal.gift.accent_color }} strokeWidth={2.2} />
+                  <span className="font-display text-[15px] font-bold" style={{ color: 'var(--nz-text)' }}>
+                    Detail Gift
+                  </span>
+                  {totalRecs > 1 && (
+                    <span className="text-[11px] font-semibold tabular-nums" style={{ color: 'var(--nz-text-muted)' }}>
+                      ({giftDetailModal.index + 1}/{totalRecs})
+                    </span>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setGiftDetailModal(null)}
+                  className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-full hover:opacity-80"
+                  aria-label="Tutup detail gift"
+                >
+                  <X className="w-5 h-5" style={{ color: 'var(--nz-text-muted)' }} />
+                </button>
+              </div>
+
+              {/* Animated Gift Hero Stage */}
+              <div
+                className="p-4 rounded-2xl border flex flex-col items-center text-center gap-1.5"
+                style={{
+                  background: `radial-gradient(circle at 50% 35%, ${giftDetailModal.gift.glow_color}, var(--nz-card) 78%)`,
+                  borderColor: 'var(--nz-border)',
+                }}
+              >
+                <GiftVisual giftId={giftDetailModal.gift.id} size={92} animate />
+                <div className="font-display text-[16px] font-extrabold" style={{ color: 'var(--nz-text)' }}>
+                  {giftDetailModal.gift.name}
+                </div>
+                <div className="inline-flex items-center gap-1 text-[12px] font-bold text-[#FACC15] tabular-nums">
+                  <Coins className="w-3.5 h-3.5" strokeWidth={2} />
+                  <span>{formatNumber(giftDetailModal.gift.price_coins)} Coin</span>
+                </div>
+              </div>
+
+              {/* Sender Info */}
+              <div className="flex flex-col gap-1.5">
+                <span className="text-[11px] font-bold uppercase tracking-wide" style={{ color: 'var(--nz-text-muted)' }}>
+                  Akun Pengirim
+                </span>
+                {sender ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setGiftDetailModal(null);
+                      onOpenProfile(sender.username);
+                    }}
+                    className="w-full p-2.5 rounded-xl border flex items-center justify-between gap-2.5 text-left hover:opacity-90 transition-opacity"
+                    style={{ background: 'var(--nz-card)', borderColor: 'var(--nz-border)' }}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <Avatar player={sender} size={36} />
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span className="font-display text-[13.5px] font-bold truncate" style={{ color: 'var(--nz-text)' }}>
+                            {sender.full_name || sender.name}
+                          </span>
+                          {sender.is_owner && <OwnerBadge compact />}
+                        </div>
+                        <span className="text-[12px] block truncate" style={{ color: 'var(--nz-text-muted)' }}>
+                          @{sender.username}
+                        </span>
+                      </div>
+                    </div>
+                    <ChevronRight className="w-4 h-4 shrink-0" style={{ color: 'var(--nz-text-muted)' }} />
+                  </button>
+                ) : (
+                  <div
+                    className="p-2.5 rounded-xl border text-[12.5px]"
+                    style={{ background: 'var(--nz-card)', borderColor: 'var(--nz-border)', color: 'var(--nz-text-muted)' }}
+                  >
+                    Pengirim Nongkrong Zone
+                  </div>
+                )}
+              </div>
+
+              {/* Note / Message */}
+              <div className="flex flex-col gap-1.5">
+                <span className="text-[11px] font-bold uppercase tracking-wide" style={{ color: 'var(--nz-text-muted)' }}>
+                  Note / Pesan
+                </span>
+                <div
+                  className="p-3 rounded-xl border text-[13px] leading-relaxed break-words"
+                  style={{
+                    background: 'var(--nz-elevated)',
+                    borderColor: 'var(--nz-border)',
+                    color: currentRec?.note ? 'var(--nz-text)' : 'var(--nz-text-muted)',
+                  }}
+                >
+                  {currentRec?.note ? `“${currentRec.note}”` : 'Tidak ada note dari pengirim.'}
+                </div>
+              </div>
+
+              {/* Footer Timestamp & Switcher */}
+              <div className="flex items-center justify-between gap-2 pt-0.5">
+                <span className="text-[11px]" style={{ color: 'var(--nz-text-muted)' }}>
+                  Diterima {formatRelativeTime(currentRec?.created_at || new Date().toISOString())}
+                </span>
+
+                {totalRecs > 1 && (
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setGiftDetailModal((prev) =>
+                          prev
+                            ? {
+                                ...prev,
+                                index: (prev.index - 1 + prev.records.length) % prev.records.length,
+                              }
+                            : prev
+                        )
+                      }
+                      className="w-8 h-8 rounded-full border flex items-center justify-center hover:opacity-90"
+                      style={{ background: 'var(--nz-elevated)', borderColor: 'var(--nz-border)', color: 'var(--nz-text)' }}
+                      aria-label="Gift sebelumnya"
+                    >
+                      <ChevronLeft className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setGiftDetailModal((prev) =>
+                          prev ? { ...prev, index: (prev.index + 1) % prev.records.length } : prev
+                        )
+                      }
+                      className="w-8 h-8 rounded-full border flex items-center justify-center hover:opacity-90"
+                      style={{ background: 'var(--nz-elevated)', borderColor: 'var(--nz-border)', color: 'var(--nz-text)' }}
+                      aria-label="Gift berikutnya"
+                    >
+                      <ChevronRight className="w-4 h-4" />
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 };

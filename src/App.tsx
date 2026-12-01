@@ -10,6 +10,7 @@ import {
   RefreshCw,
   Search,
   Send,
+  ShoppingBag,
   Tv,
   User,
   X,
@@ -47,6 +48,10 @@ import { SplashScreen } from './components/SplashScreen';
 import { HomeOwnerBanners } from './components/HomeOwnerBanners';
 import { CoinDisplay } from './components/PlayerBadges';
 import { Avatar } from './components/Avatar';
+import {
+  GiftCelebrationOverlay,
+  type ActiveGiftCelebration,
+} from './components/GiftCelebrationOverlay';
 import { formatNumber } from './utils/format';
 
 const StoryViewer = lazy(() => import('./components/StoryViewer').then((m) => ({ default: m.StoryViewer })));
@@ -58,7 +63,7 @@ const ExploreView = lazy(() => import('./components/ExploreView').then((m) => ({
 const NotificationsView = lazy(() =>
   import('./components/NotificationsView').then((m) => ({ default: m.NotificationsView }))
 );
-const BordersView = lazy(() => import('./components/BordersView').then((m) => ({ default: m.BordersView })));
+const StoreView = lazy(() => import('./components/StoreView').then((m) => ({ default: m.StoreView })));
 const ComingSoonView = lazy(() => import('./components/ComingSoonView').then((m) => ({ default: m.ComingSoonView })));
 const FollowOwnerGate = lazy(() =>
   import('./components/FollowOwnerGate').then((m) => ({ default: m.FollowOwnerGate }))
@@ -70,7 +75,7 @@ const OwnerPanelModal = lazy(() =>
   import('./components/OwnerPanelModal').then((m) => ({ default: m.OwnerPanelModal }))
 );
 
-type Tab = 'feed' | 'nobar' | 'game' | 'explore' | 'borders' | 'profile';
+type Tab = 'feed' | 'nobar' | 'game' | 'explore' | 'store' | 'profile';
 type BootState = 'loading' | 'ready' | 'unconfigured' | 'telegram_required' | 'static_host' | 'error';
 
 export default function App() {
@@ -86,6 +91,7 @@ export default function App() {
   const [ownerPlayer, setOwnerPlayer] = useState<Player | null>(null);
   const [allPlayers, setAllPlayers] = useState<Player[]>([]);
   const [activeTab, setActiveTab] = useState<Tab>('feed');
+  const [storeSubTab, setStoreSubTab] = useState<'border' | 'gift' | 'coin'>('border');
   const [viewingUsername, setViewingUsername] = useState<string | null>(null);
   const [isTelegramMiniApp, setIsTelegramMiniApp] = useState(false);
   const isTelegramMiniAppRef = useRef(false);
@@ -119,6 +125,8 @@ export default function App() {
   const [createMode, setCreateMode] = useState<'post' | 'story' | null>(null);
   const [chatOpen, setChatOpen] = useState(false);
   const [chatInitialPeer, setChatInitialPeer] = useState<Player | null>(null);
+  const [chatInitialDraft, setChatInitialDraft] = useState<string | null>(null);
+  const [activeGiftCelebration, setActiveGiftCelebration] = useState<ActiveGiftCelebration | null>(null);
   const [notifOpen, setNotifOpen] = useState(false);
   const [focusedPost, setFocusedPost] = useState<Post | null>(null);
   const [transferOpen, setTransferOpen] = useState(false);
@@ -288,7 +296,7 @@ export default function App() {
         api.getNotifications(),
         api.getConversations(),
       ]);
-      const internalTypes = new Set(['post_view', 'post_pin', 'chat_pin', 'border_drop_meta']);
+      const internalTypes = new Set(['post_view', 'post_pin', 'chat_pin', 'border_drop_meta', 'gift_bag']);
       const mergedNotifs = (notifRes.notifications || [])
         .filter((n) => !internalTypes.has(String(n.type || '')))
         .map((n) => {
@@ -639,13 +647,6 @@ export default function App() {
           meRes.ownerPlayer ||
           (meRes.players || []).find((p) => p.is_owner || p.telegram_id === 6189849073) ||
           null;
-        if (resolvedPlayer.telegram_id && (resolvedPlayer.is_owner || resolvedPlayer.follows_owner === true)) {
-          try {
-            localStorage.setItem(`nz_follows_owner_${resolvedPlayer.telegram_id}`, '1');
-          } catch {
-            // ignore storage errors
-          }
-        }
         setOwnerPlayer(resolvedOwner);
         setCurrentUser(resolvedPlayer);
         setAllPlayers(meRes.players || [resolvedPlayer]);
@@ -725,7 +726,7 @@ export default function App() {
       if (rawPath === '/nobar') setActiveTab('nobar');
       else if (rawPath === '/game' || rawPath === '/mabar') setActiveTab('game');
       else if (rawPath === '/search' || rawPath === '/explore') setActiveTab('explore');
-      else if (rawPath === '/border' || rawPath === '/borders') setActiveTab('borders');
+      else if (rawPath === '/store' || rawPath === '/border' || rawPath === '/borders') setActiveTab('store');
       else if (rawPath === '/profil' || rawPath === '/profile') setActiveTab('profile');
       else if (rawPath === '/chat') setChatOpen(true);
       else if (rawPath === '/post') setCreateMode('post');
@@ -742,9 +743,9 @@ export default function App() {
   useEffect(() => {
     document.title = 'NONGKRONG ZONE - Tempat Nongkrong Anak Muda';
     initTelegramWebAppSafe();
-    const minTimer = setTimeout(() => setSplashMinElapsed(true), 1350);
-    const maxFade = setTimeout(() => setSplashPhase((p) => (p === 'showing' ? 'fading' : p)), 3400);
-    const maxDone = setTimeout(() => setSplashPhase('done'), 3650);
+    const minTimer = setTimeout(() => setSplashMinElapsed(true), 150);
+    const maxFade = setTimeout(() => setSplashPhase((p) => (p === 'showing' ? 'fading' : p)), 900);
+    const maxDone = setTimeout(() => setSplashPhase('done'), 1100);
     return () => {
       clearTimeout(minTimer);
       clearTimeout(maxFade);
@@ -754,14 +755,13 @@ export default function App() {
 
   useEffect(() => {
     if (!splashMinElapsed || bootState === 'loading' || splashPhase !== 'showing') return;
-    if (bootState === 'ready' && !initialFeedReady && posts.length === 0) return;
-    const tFade = setTimeout(() => setSplashPhase('fading'), 20);
+    const tFade = setTimeout(() => setSplashPhase('fading'), 10);
     return () => clearTimeout(tFade);
-  }, [bootState, initialFeedReady, posts.length, splashMinElapsed, splashPhase]);
+  }, [bootState, splashMinElapsed, splashPhase]);
 
   useEffect(() => {
     if (splashPhase !== 'fading') return;
-    const tDone = setTimeout(() => setSplashPhase('done'), 200);
+    const tDone = setTimeout(() => setSplashPhase('done'), 150);
     return () => clearTimeout(tDone);
   }, [splashPhase]);
 
@@ -788,9 +788,71 @@ export default function App() {
     return () => clearInterval(timer);
   }, [bootState, bootstrap, extractTelegramAuth]);
 
-  // Universal background sync & foreground resume sync across all phones/devices (works on Node, Cloud Run, & Vercel)
+  // Universal background sync, foreground resume sync, & strict Owner+Channel gate re-check
   useEffect(() => {
     if (bootState !== 'ready' || !currentUser || isStaticSpaHost()) return;
+    const isOwnerViewer = Boolean(
+      currentUser.is_owner ||
+        currentUser.role === 'owner' ||
+        currentUser.telegram_id === 6189849073
+    );
+
+    const checkGateAndKickIfInvalid = () => {
+      if (currentUser.is_guest || isOwnerViewer) return;
+      api
+        .getGateStatus(true)
+        .then((gate) => {
+          if (!gate.follows_owner || !gate.joined_channel) {
+            setViewingUsername(null);
+            setChatOpen(false);
+            setNotifOpen(false);
+            setCreateMode(null);
+            setCommentsPost(null);
+            setFocusedPost(null);
+            setStoryViewerIndex(null);
+            setTransferOpen(false);
+            setTransferInitialRecipient(null);
+            setOwnerPanelOpen(false);
+            setActiveTab('feed');
+            if (gate.ownerPlayer) setOwnerPlayer(gate.ownerPlayer);
+            setCurrentUser((prev) =>
+              prev && !prev.is_owner
+                ? {
+                    ...prev,
+                    follows_owner: Boolean(gate.follows_owner),
+                    joined_channel: Boolean(gate.joined_channel),
+                  }
+                : prev
+            );
+          }
+        })
+        .catch(() => {});
+    };
+
+    const onGateRequiredEvent = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ follows_owner?: boolean; joined_channel?: boolean }>)?.detail;
+      setViewingUsername(null);
+      setChatOpen(false);
+      setNotifOpen(false);
+      setCreateMode(null);
+      setCommentsPost(null);
+      setFocusedPost(null);
+      setStoryViewerIndex(null);
+      setTransferOpen(false);
+      setTransferInitialRecipient(null);
+      setOwnerPanelOpen(false);
+      setActiveTab('feed');
+      setCurrentUser((prev) =>
+        prev && !prev.is_owner
+          ? {
+              ...prev,
+              follows_owner: detail?.follows_owner ?? false,
+              joined_channel: detail?.joined_channel ?? false,
+            }
+          : prev
+      );
+    };
+
     const runSync = (force = false) => {
       const now = Date.now();
       if (!force && now - lastBackgroundSyncRef.current < 3500) return;
@@ -798,18 +860,21 @@ export default function App() {
       loadFeedAndStories(true);
       if (!currentUser.is_guest) {
         loadNotificationsAndChats();
+        checkGateAndKickIfInvalid();
       }
       setActivitySyncVersion((v) => v + 1);
     };
-    const syncTimer = setInterval(() => runSync(true), 15000);
+    const syncTimer = setInterval(() => runSync(true), 12000);
     const onFocusOrVisible = () => {
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       runSync(false);
     };
+    window.addEventListener('nz:owner-gate-required', onGateRequiredEvent);
     window.addEventListener('focus', onFocusOrVisible);
     document.addEventListener('visibilitychange', onFocusOrVisible);
     return () => {
       clearInterval(syncTimer);
+      window.removeEventListener('nz:owner-gate-required', onGateRequiredEvent);
       window.removeEventListener('focus', onFocusOrVisible);
       document.removeEventListener('visibilitychange', onFocusOrVisible);
     };
@@ -922,7 +987,7 @@ export default function App() {
 
             if (parsed.event === 'notification:new' && parsed.payload) {
               const notif = parsed.payload as NotificationItem;
-              const internalTypes = new Set(['post_view', 'post_pin', 'chat_pin', 'border_drop_meta']);
+              const internalTypes = new Set(['post_view', 'post_pin', 'chat_pin', 'border_drop_meta', 'gift_bag']);
               if (internalTypes.has(String(notif.type || ''))) return;
               if (!seenWsNotifIdsRef.current.has(notif.id)) {
                 seenWsNotifIdsRef.current.add(notif.id);
@@ -953,6 +1018,20 @@ export default function App() {
                     `Kamu menerima coin dari @${notif.from_player?.username || 'pengguna'}`,
                   fromPlayer: notif.from_player || null,
                 });
+              }
+            } else if (parsed.event === 'gift:received' && parsed.payload) {
+              const payload = parsed.payload;
+              if (payload?.gift) {
+                setActiveGiftCelebration({
+                  id: payload.notification_id || `gift-ws-${Date.now()}`,
+                  gift: payload.gift,
+                  sender: payload.from_player || null,
+                  recipientName: payload.recipient_username || currentUser.username,
+                  note: payload.note || null,
+                  combo: 1,
+                });
+                setActivitySyncVersion((v) => v + 1);
+                loadNotificationsAndChats();
               }
             } else if (parsed.event === 'coin:transfer_received' && parsed.payload) {
               const payload = parsed.payload;
@@ -1200,6 +1279,7 @@ export default function App() {
                   row.type !== 'post_pin' &&
                   row.type !== 'chat_pin' &&
                   row.type !== 'border_drop_meta' &&
+                  row.type !== 'gift_bag' &&
                   !seenWsNotifIdsRef.current.has(row.id)
                 ) {
                   loadNotificationsAndChats();
@@ -1812,6 +1892,21 @@ export default function App() {
                 onCurrentUserUpdated={handleCurrentUserUpdated}
                 onOwnerUnfollowed={handleOwnerUnfollowed}
                 onOpenComments={setCommentsPost}
+                onOpenStore={(subTab = 'border') => {
+                  setViewingUsername(null);
+                  setStoreSubTab(subTab);
+                  setActiveTab('store');
+                }}
+                onGiftCelebration={({ gift, sender, recipientName }) => {
+                  setActiveGiftCelebration({
+                    id: `gift-profile-${Date.now()}`,
+                    gift,
+                    sender,
+                    recipientName,
+                    combo: 1,
+                  });
+                  setActivitySyncVersion((v) => v + 1);
+                }}
                 onOpenTransferCoin={openTransferModal}
                 onRequireTelegram={requireTelegramToast}
                 onPostCreatedOrReposted={(newPost) => {
@@ -1934,6 +2029,25 @@ export default function App() {
                       kind: 'received',
                       text: `Selamat! Kamu dapat border "${res.border?.name || 'Baru'}" dari Bagi-Bagi Border!`,
                     });
+                  } else if (res.rewardType === 'gift') {
+                    if (res.gift) {
+                      setActiveGiftCelebration({
+                        id: `claim-gift-${giveawayId}-${Date.now()}`,
+                        gift: res.gift,
+                        sender:
+                          ownerPlayer ||
+                          allPlayers.find((p) => p.is_owner || p.telegram_id === 6189849073) ||
+                          null,
+                        recipientName: currentUser.username,
+                        note: 'Hadiah Bagi-Bagi Gift dari Owner',
+                        combo: 1,
+                      });
+                    }
+                    showTransferToast({
+                      id: `claim-gift-toast-${giveawayId}-${Date.now()}`,
+                      kind: 'received',
+                      text: `Selamat! Kamu dapat gift "${res.gift?.name || 'Baru'}" dari Bagi-Bagi Gift!`,
+                    });
                   } else {
                     setCurrentUser((prev) =>
                       prev && !prev.is_owner
@@ -2042,20 +2156,46 @@ export default function App() {
                 }}
               />
             </Suspense>
-          ) : activeTab === 'borders' ? (
+          ) : activeTab === 'store' ? (
             <Suspense
               fallback={
                 <div className="py-16 text-center text-[13px]" style={{ color: 'var(--nz-text-muted)' }}>
-                  Memuat border...
+                  Memuat store...
                 </div>
               }
             >
-              <BordersView
+              <StoreView
                 currentUser={currentUser}
-                onBack={() => setActiveTab('profile')}
+                allPlayers={allPlayers}
+                ownerPlayer={ownerPlayer}
+                initialSubTab={storeSubTab}
                 onPlayerUpdated={(updated) => {
                   setCurrentUser(updated);
                   loadFeedAndStories(true);
+                }}
+                onRequireTelegram={requireTelegramToast}
+                onOpenChatWithOwner={(prefillText) => {
+                  const targetOwner =
+                    ownerPlayer ||
+                    allPlayers.find((p) => p.is_owner || p.telegram_id === 6189849073) ||
+                    null;
+                  if (!targetOwner) {
+                    requireTelegramToast();
+                    return;
+                  }
+                  setChatInitialPeer(targetOwner);
+                  setChatInitialDraft(prefillText || null);
+                  setChatOpen(true);
+                }}
+                onGiftCelebration={({ gift, sender, recipientName }) => {
+                  setActiveGiftCelebration({
+                    id: `gift-store-${Date.now()}`,
+                    gift,
+                    sender,
+                    recipientName,
+                    combo: 1,
+                  });
+                  setActivitySyncVersion((v) => v + 1);
                 }}
               />
             </Suspense>
@@ -2080,9 +2220,20 @@ export default function App() {
                 onCurrentUserUpdated={handleCurrentUserUpdated}
                 onOwnerUnfollowed={handleOwnerUnfollowed}
                 onOpenComments={setCommentsPost}
-                onOpenBorders={() => {
+                onOpenStore={(subTab = 'border') => {
                   setViewingUsername(null);
-                  setActiveTab('borders');
+                  setStoreSubTab(subTab);
+                  setActiveTab('store');
+                }}
+                onGiftCelebration={({ gift, sender, recipientName }) => {
+                  setActiveGiftCelebration({
+                    id: `gift-profile-${Date.now()}`,
+                    gift,
+                    sender,
+                    recipientName,
+                    combo: 1,
+                  });
+                  setActivitySyncVersion((v) => v + 1);
                 }}
                 onOpenTransferCoin={openTransferModal}
                 onOpenOwnerPanel={() => {
@@ -2109,19 +2260,19 @@ export default function App() {
           )}
         </main>
 
-        {/* Bottom Navigation Bar: Home | Nobar | Post (+) | Game | Profil */}
+        {/* Bottom Navigation Bar: Home | Nobar | Post (+) | Game | Store | Profil */}
         <nav
           className="sticky bottom-0 z-30 border-t pb-safe"
           style={{ background: 'var(--nz-header-bg)', borderColor: 'var(--nz-border)' }}
         >
-          <div className="grid grid-cols-5 h-[56px] items-center">
+          <div className="grid grid-cols-6 h-[56px] items-center">
             <button
               type="button"
               onClick={() => {
                 setViewingUsername(null);
                 setActiveTab('feed');
               }}
-              className="h-full flex flex-col items-center justify-center gap-0.5 transition-colors"
+              className="h-full flex flex-col items-center justify-center gap-0.5 transition-colors whitespace-nowrap"
               style={{
                 color: !viewingUsername && activeTab === 'feed' ? 'var(--nz-text)' : 'var(--nz-text-muted)',
               }}
@@ -2137,7 +2288,7 @@ export default function App() {
                 setViewingUsername(null);
                 setActiveTab('nobar');
               }}
-              className="h-full flex flex-col items-center justify-center gap-0.5 transition-colors"
+              className="h-full flex flex-col items-center justify-center gap-0.5 transition-colors whitespace-nowrap"
               style={{
                 color: !viewingUsername && activeTab === 'nobar' ? 'var(--nz-text)' : 'var(--nz-text-muted)',
               }}
@@ -2156,7 +2307,7 @@ export default function App() {
                 }
                 setCreateMode('post');
               }}
-              className="h-full flex flex-col items-center justify-center gap-0.5 transition-colors"
+              className="h-full flex flex-col items-center justify-center gap-0.5 transition-colors whitespace-nowrap"
               style={{ color: 'var(--nz-text-muted)' }}
               aria-label="Post"
             >
@@ -2170,7 +2321,7 @@ export default function App() {
                 setViewingUsername(null);
                 setActiveTab('game');
               }}
-              className="h-full flex flex-col items-center justify-center gap-0.5 transition-colors"
+              className="h-full flex flex-col items-center justify-center gap-0.5 transition-colors whitespace-nowrap"
               style={{
                 color: !viewingUsername && activeTab === 'game' ? 'var(--nz-text)' : 'var(--nz-text-muted)',
               }}
@@ -2184,9 +2335,25 @@ export default function App() {
               type="button"
               onClick={() => {
                 setViewingUsername(null);
+                setActiveTab('store');
+              }}
+              className="h-full flex flex-col items-center justify-center gap-0.5 transition-colors whitespace-nowrap"
+              style={{
+                color: !viewingUsername && activeTab === 'store' ? 'var(--nz-text)' : 'var(--nz-text-muted)',
+              }}
+              aria-label="Store"
+            >
+              <ShoppingBag className="w-[21px] h-[21px]" strokeWidth={1.6} />
+              <span className="text-[10px] font-semibold leading-none">Store</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setViewingUsername(null);
                 setActiveTab('profile');
               }}
-              className="h-full flex flex-col items-center justify-center gap-0.5 transition-colors"
+              className="h-full flex flex-col items-center justify-center gap-0.5 transition-colors whitespace-nowrap"
               style={{
                 color: !viewingUsername && activeTab === 'profile' ? 'var(--nz-text)' : 'var(--nz-text-muted)',
               }}
@@ -2291,10 +2458,12 @@ export default function App() {
               currentUser={currentUser}
               allPlayers={allPlayers}
               initialDmPeer={chatInitialPeer}
+              initialDraftText={chatInitialDraft}
               wsEvents={wsEvent}
               onClose={() => {
                 setChatOpen(false);
                 setChatInitialPeer(null);
+                setChatInitialDraft(null);
                 loadNotificationsAndChats();
               }}
               onOpenProfile={handleOpenProfile}
@@ -2479,6 +2648,11 @@ export default function App() {
             </div>
           </div>
         )}
+        {/* TikTok-Live Gift Celebration Overlay */}
+        <GiftCelebrationOverlay
+          celebration={activeGiftCelebration}
+          onDone={() => setActiveGiftCelebration(null)}
+        />
       </div>
     </div>
     )}

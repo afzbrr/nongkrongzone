@@ -47,6 +47,7 @@ const telegramHasUsernameCache = new Map<string, boolean>();
 const REQUIRED_CHANNEL_USERNAME = '@infonongkrongzone';
 const REQUIRED_CHANNEL_URL = 'https://t.me/infonongkrongzone';
 const channelMemberCache = new Map<number, { ts: number; joined: boolean; status: string }>();
+const gateStatusCache = new Map<string, { ts: number; ok: boolean }>();
 let bordersCatalogCache: { ts: number; rows: any[] } | null = null;
 let ownerRowCache: { ts: number; row: any | null } | null = null;
 const schemaCaps = {
@@ -579,6 +580,7 @@ interface OwnerPanelFallbackData {
   giveaways: GiveawayRow[];
   claims: GiveawayClaimRow[];
   borderMeta?: Record<string, string>;
+  giftMeta?: Record<string, string>;
 }
 
 function isMissingRelationError(err: any): boolean {
@@ -595,7 +597,7 @@ function isMissingRelationError(err: any): boolean {
 function readOwnerPanelFallback(): OwnerPanelFallbackData {
   try {
     if (!fs.existsSync(OWNER_PANEL_STORE_PATH)) {
-      return { broadcasts: [], giveaways: [], claims: [], borderMeta: {} };
+      return { broadcasts: [], giveaways: [], claims: [], borderMeta: {}, giftMeta: {} };
     }
     const raw = fs.readFileSync(OWNER_PANEL_STORE_PATH, 'utf8');
     const parsed = JSON.parse(raw);
@@ -605,9 +607,11 @@ function readOwnerPanelFallback(): OwnerPanelFallbackData {
       claims: Array.isArray(parsed?.claims) ? parsed.claims : [],
       borderMeta:
         parsed?.borderMeta && typeof parsed.borderMeta === 'object' ? parsed.borderMeta : {},
+      giftMeta:
+        parsed?.giftMeta && typeof parsed.giftMeta === 'object' ? parsed.giftMeta : {},
     };
   } catch {
-    return { broadcasts: [], giveaways: [], claims: [], borderMeta: {} };
+    return { broadcasts: [], giveaways: [], claims: [], borderMeta: {}, giftMeta: {} };
   }
 }
 
@@ -1399,7 +1403,7 @@ async function checkTelegramChannelMembership(
   }
 
   const cached = !forceRefresh ? channelMemberCache.get(tgId) : undefined;
-  if (cached && cached.joined && Date.now() - cached.ts < 30 * 1000) {
+  if (cached && cached.joined && Date.now() - cached.ts < 10 * 1000) {
     return { joined: true, status: cached.status || 'member', reason: 'CACHE_OK', error: null };
   }
 
@@ -1415,7 +1419,7 @@ async function checkTelegramChannelMembership(
   }
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 3500);
+  const timer = setTimeout(() => controller.abort(), forceRefresh ? 2400 : 1600);
   try {
     const apiRes = await fetch(
       `https://api.telegram.org/bot${rawBotToken}/getChatMember?chat_id=${encodeURIComponent(
@@ -1550,6 +1554,48 @@ async function resolveOwnerAndFollowStatus(
     channelCheckError: channelRes.error,
     channelUrl: REQUIRED_CHANNEL_URL,
     channelUsername: 'infonongkrongzone',
+  };
+}
+
+async function requireOwnerAndChannelGate(
+  sb: SupabaseClient,
+  player: any
+): Promise<
+  | { ok: true }
+  | {
+      ok: false;
+      follows_owner: boolean;
+      joined_channel: boolean;
+      message: string;
+    }
+> {
+  if (!player || isUnlimitedOwner(player)) {
+    return { ok: true };
+  }
+  const playerId = String(player.id || '');
+  const cached = playerId ? gateStatusCache.get(playerId) : undefined;
+  if (cached && cached.ok && Date.now() - cached.ts < 10 * 1000) {
+    return { ok: true };
+  }
+
+  const gate = await resolveOwnerAndFollowStatus(sb, player, { forceChannelRefresh: false });
+  if (gate.followsOwner && gate.joinedChannel) {
+    if (playerId) {
+      gateStatusCache.set(playerId, { ts: Date.now(), ok: true });
+    }
+    return { ok: true };
+  }
+
+  if (playerId) {
+    gateStatusCache.delete(playerId);
+  }
+  return {
+    ok: false,
+    follows_owner: gate.followsOwner,
+    joined_channel: gate.joinedChannel,
+    message: !gate.followsOwner
+      ? 'Kamu wajib follow akun Owner Faiz terlebih dahulu untuk menggunakan Nongkrong Zone.'
+      : 'Kamu wajib bergabung ke channel @infonongkrongzone terlebih dahulu untuk menggunakan Nongkrong Zone.',
   };
 }
 
@@ -2050,6 +2096,15 @@ export async function createApp(): Promise<express.Express> {
     if (!sb) return res.status(503).json({ error: 'SUPABASE_NOT_CONFIGURED' });
     try {
       const me = await ensureOwnerAndResolvePlayer(sb, req);
+      const gate = await requireOwnerAndChannelGate(sb, me);
+      if (!gate.ok) {
+        return res.status(403).json({
+          error: 'OWNER_GATE_REQUIRED',
+          message: gate.message,
+          follows_owner: gate.follows_owner,
+          joined_channel: gate.joined_channel,
+        });
+      }
       const borderId = typeof req.body?.border_id === 'string' ? req.body.border_id.trim() : '';
       if (!borderId) return res.status(400).json({ error: 'Border tidak valid' });
 
@@ -2133,6 +2188,15 @@ export async function createApp(): Promise<express.Express> {
     if (!sb) return res.status(503).json({ error: 'SUPABASE_NOT_CONFIGURED' });
     try {
       const me = await ensureOwnerAndResolvePlayer(sb, req);
+      const gate = await requireOwnerAndChannelGate(sb, me);
+      if (!gate.ok) {
+        return res.status(403).json({
+          error: 'OWNER_GATE_REQUIRED',
+          message: gate.message,
+          follows_owner: gate.follows_owner,
+          joined_channel: gate.joined_channel,
+        });
+      }
       const borderId = typeof req.body?.border_id === 'string' ? req.body.border_id.trim() : '';
       if (!borderId) return res.status(400).json({ error: 'Border tidak valid' });
 
@@ -2194,6 +2258,15 @@ export async function createApp(): Promise<express.Express> {
     if (!sb) return res.status(503).json({ error: 'SUPABASE_NOT_CONFIGURED' });
     try {
       const me = await ensureOwnerAndResolvePlayer(sb, req);
+      const gate = await requireOwnerAndChannelGate(sb, me);
+      if (!gate.ok) {
+        return res.status(403).json({
+          error: 'OWNER_GATE_REQUIRED',
+          message: gate.message,
+          follows_owner: gate.follows_owner,
+          joined_channel: gate.joined_channel,
+        });
+      }
       const rawAmount = Number(req.body?.amount);
       if (!Number.isFinite(rawAmount) || !Number.isInteger(rawAmount) || rawAmount <= 0) {
         return res.status(400).json({ error: 'Jumlah coin harus lebih dari 0' });
@@ -2531,14 +2604,74 @@ export async function createApp(): Promise<express.Express> {
     }
   }
 
+  async function fetchGiftDropMetaMap(sb: SupabaseClient): Promise<Map<string, string>> {
+    const map = new Map<string, string>();
+    const fb = readOwnerPanelFallback();
+    if (fb.giftMeta) {
+      for (const [gid, giftId] of Object.entries(fb.giftMeta)) {
+        if (gid && giftId) map.set(gid, String(giftId));
+      }
+    }
+    const { data } = await sb
+      .from('notifications')
+      .select('title, message')
+      .eq('type', 'gift_drop_meta')
+      .limit(500);
+    for (const row of data || []) {
+      const rawTitle = String(row.title || '').trim();
+      const rawMsg = String(row.message || '').trim();
+      if (rawTitle.includes('::')) {
+        const [gid, giftId] = rawTitle.split('::');
+        if (gid && (rawMsg || giftId)) {
+          map.set(gid, rawMsg || giftId);
+        }
+      } else if (rawTitle && rawMsg) {
+        map.set(rawTitle, rawMsg);
+      }
+    }
+    return map;
+  }
+
+  async function saveGiftDropMeta(sb: SupabaseClient, ownerPlayerId: string, giveawayId: string, giftId: string) {
+    const fb = readOwnerPanelFallback();
+    fb.giftMeta = { ...(fb.giftMeta || {}), [giveawayId]: giftId };
+    writeOwnerPanelFallback(fb);
+
+    const payloads: Array<Record<string, any>> = [
+      {
+        user_id: ownerPlayerId,
+        to_player_id: ownerPlayerId,
+        from_player_id: ownerPlayerId,
+        type: 'gift_drop_meta',
+        title: `${giveawayId}::${giftId}`,
+        message: giftId,
+        is_read: true,
+      },
+      {
+        to_player_id: ownerPlayerId,
+        from_player_id: ownerPlayerId,
+        type: 'gift_drop_meta',
+        title: `${giveawayId}::${giftId}`,
+        is_read: true,
+      },
+    ];
+    for (const payload of payloads) {
+      const { error } = await sb.from('notifications').insert(payload);
+      if (!error) return;
+      const msg = String(error.message || '');
+      if (!/column|schema cache|PGRST204|null value/i.test(msg)) return;
+    }
+  }
+
   async function buildHydratedOwnerPanelState(sb: SupabaseClient, me: any | null) {
     const nowMs = Date.now();
     const isOwnerCaller = isUnlimitedOwner(me);
-    const [allBroadcasts, { giveaways, claims }, borderMetaMap, bordersRes, ownedBordersRes, stats] =
+    const [allBroadcasts, { giveaways, claims }, borderMetaMap, giftMetaMap, bordersRes, ownedBordersRes, stats] =
       await Promise.all([
         fetchAllBroadcasts(sb),
         fetchAllGiveaways(sb),
         fetchBorderDropMetaMap(sb),
+        fetchGiftDropMetaMap(sb),
         getCachedBorders(sb),
         me?.id && !isOwnerCaller
           ? sb.from('player_borders').select('border_id').eq('player_id', me.id)
@@ -2599,11 +2732,15 @@ export async function createApp(): Promise<express.Express> {
         }
         const borderId = borderMetaMap.get(g.id) || null;
         const borderObj = borderId ? bordersById.get(borderId) || null : null;
+        const giftId = !borderId ? giftMetaMap.get(g.id) || null : null;
+        const giftObj = giftId ? SERVER_GIFT_BY_ID.get(giftId) || null : null;
         return {
           ...g,
-          reward_type: borderId ? ('border' as const) : ('coin' as const),
+          reward_type: borderId ? ('border' as const) : giftId ? ('gift' as const) : ('coin' as const),
           border_id: borderId,
           border: borderObj,
+          gift_id: giftId,
+          gift: giftObj,
           already_owned: Boolean(borderId && (isOwnerCaller || ownedBorderSet.has(borderId))),
           claimed_count: effectiveClaimed,
           status: effectiveStatus,
@@ -3000,6 +3137,83 @@ export async function createApp(): Promise<express.Express> {
     }
   });
 
+  app.post('/api/owner/gift-giveaways', async (req: Request, res: Response) => {
+    const sb = getSupabase();
+    if (!sb) return res.status(503).json({ error: 'SUPABASE_NOT_CONFIGURED' });
+    try {
+      const me = await ensureOwnerAndResolvePlayer(sb, req);
+      if (!isUnlimitedOwner(me)) {
+        return res.status(403).json({ error: 'Hanya Owner yang dapat membuat event bagi-bagi gift' });
+      }
+
+      const giftId = typeof req.body?.gift_id === 'string' ? req.body.gift_id.trim() : '';
+      const maxWinners = Number(req.body?.max_winners);
+      if (!giftId) {
+        return res.status(400).json({ error: 'Pilih gift terlebih dahulu' });
+      }
+      const gift = SERVER_GIFT_BY_ID.get(giftId);
+      if (!gift) {
+        return res.status(404).json({ error: 'Gift tidak ditemukan' });
+      }
+      if (!Number.isInteger(maxWinners) || maxWinners <= 0 || maxWinners > 10_000) {
+        return res.status(400).json({ error: 'Jumlah penerima minimal 1 dan maksimal 10.000 orang' });
+      }
+
+      const rawSched = req.body?.scheduled_at ? new Date(String(req.body.scheduled_at)).getTime() : Date.now();
+      if (!Number.isFinite(rawSched)) {
+        return res.status(400).json({ error: 'Waktu bagi-bagi gift WIB tidak valid' });
+      }
+      const isLiveNow = rawSched <= Date.now();
+
+      const newRow: GiveawayRow = {
+        id: crypto.randomUUID(),
+        amount_per_user: Math.max(1, Math.trunc(Number(gift.price_coins || 1))),
+        max_winners: Math.trunc(maxWinners),
+        claimed_count: 0,
+        scheduled_at: new Date(rawSched).toISOString(),
+        status: isLiveNow ? 'live' : 'scheduled',
+        created_by: me.id,
+        created_at: new Date().toISOString(),
+      };
+
+      const { data: inserted, error: insErr } = await sb
+        .from('giveaways')
+        .insert(newRow)
+        .select('*')
+        .maybeSingle();
+
+      let saved = inserted as GiveawayRow | null;
+      if (insErr) {
+        if (!isMissingRelationError(insErr)) throw insErr;
+        const fb = readOwnerPanelFallback();
+        fb.giveaways.unshift(newRow);
+        writeOwnerPanelFallback(fb);
+        saved = newRow;
+      }
+
+      const giveawayId = saved?.id || newRow.id;
+      await saveGiftDropMeta(sb, me.id, giveawayId, gift.id);
+
+      broadcastToAll('owner_panel:updated', {
+        reason: 'gift_giveaway_created',
+        id: giveawayId,
+      });
+
+      return res.json({
+        giveaway: {
+          ...(saved || newRow),
+          reward_type: 'gift',
+          gift_id: gift.id,
+          gift,
+          claimed_by_me: false,
+          claims: [],
+        },
+      });
+    } catch (err: any) {
+      return res.status(err?.status || 500).json({ error: err?.message || 'Gagal membuat event bagi-bagi gift', ...(err?.code ? { code: err.code } : {}) });
+    }
+  });
+
   app.patch('/api/owner/giveaways/:id/cancel', async (req: Request, res: Response) => {
     const sb = getSupabase();
     if (!sb) return res.status(503).json({ error: 'SUPABASE_NOT_CONFIGURED' });
@@ -3046,6 +3260,8 @@ export async function createApp(): Promise<express.Express> {
       await Promise.allSettled([
         sb.from('notifications').delete().eq('type', 'border_drop_meta').like('title', `${id}::%`),
         sb.from('notifications').delete().eq('type', 'border_drop_meta').eq('title', id),
+        sb.from('notifications').delete().eq('type', 'gift_drop_meta').like('title', `${id}::%`),
+        sb.from('notifications').delete().eq('type', 'gift_drop_meta').eq('title', id),
       ]);
 
       const { error: delClaimErr } = await sb.from('giveaway_claims').delete().eq('giveaway_id', id);
@@ -3060,13 +3276,22 @@ export async function createApp(): Promise<express.Express> {
         if (fb.borderMeta && fb.borderMeta[id]) {
           delete fb.borderMeta[id];
         }
+        if (fb.giftMeta && fb.giftMeta[id]) {
+          delete fb.giftMeta[id];
+        }
         writeOwnerPanelFallback(fb);
       } else {
         const fb = readOwnerPanelFallback();
+        let dirty = false;
         if (fb.borderMeta && fb.borderMeta[id]) {
           delete fb.borderMeta[id];
-          writeOwnerPanelFallback(fb);
+          dirty = true;
         }
+        if (fb.giftMeta && fb.giftMeta[id]) {
+          delete fb.giftMeta[id];
+          dirty = true;
+        }
+        if (dirty) writeOwnerPanelFallback(fb);
       }
 
       broadcastToAll('owner_panel:updated', { reason: 'giveaway_deleted', id });
@@ -3084,14 +3309,24 @@ export async function createApp(): Promise<express.Express> {
 
     try {
       const me = await ensureOwnerAndResolvePlayer(sb, req);
+      const gate = await requireOwnerAndChannelGate(sb, me);
+      if (!gate.ok) {
+        return res.status(403).json({
+          error: 'OWNER_GATE_REQUIRED',
+          message: gate.message,
+          follows_owner: gate.follows_owner,
+          joined_channel: gate.joined_channel,
+        });
+      }
       if (isUnlimitedOwner(me)) {
         return res.status(400).json({ error: 'Akun Owner tidak mengambil kuota member' });
       }
 
       const result = await withDropLock(giveawayId, async () => {
-        const [{ giveaways, claims }, borderMetaMap] = await Promise.all([
+        const [{ giveaways, claims }, borderMetaMap, giftMetaMap] = await Promise.all([
           fetchAllGiveaways(sb),
           fetchBorderDropMetaMap(sb),
+          fetchGiftDropMetaMap(sb),
         ]);
         const giveaway = giveaways.find((g) => g.id === giveawayId);
         if (!giveaway) {
@@ -3123,6 +3358,12 @@ export async function createApp(): Promise<express.Express> {
             return { status: 404, body: { error: 'Border untuk event ini tidak ditemukan' } };
           }
           targetBorder = borderRow;
+        }
+
+        const targetGiftId = !targetBorderId ? giftMetaMap.get(giveawayId) || null : null;
+        const targetGift = targetGiftId ? SERVER_GIFT_BY_ID.get(targetGiftId) || null : null;
+        if (targetGiftId && !targetGift) {
+          return { status: 404, body: { error: 'Gift untuk event ini tidak ditemukan' } };
         }
 
         // Duplicate claim check directly against database claims
@@ -3159,7 +3400,7 @@ export async function createApp(): Promise<express.Express> {
           return { status: 400, body: { error: 'Slot Habis! Kuota bagi-bagi sudah penuh.' } };
         }
 
-        const claimAmount = targetBorder ? 0 : giveaway.amount_per_user;
+        const claimAmount = targetBorder || targetGift ? 0 : giveaway.amount_per_user;
         const newClaim: GiveawayClaimRow = {
           id: crypto.randomUUID(),
           giveaway_id: giveawayId,
@@ -3249,6 +3490,63 @@ export async function createApp(): Promise<express.Express> {
               ok: true,
               rewardType: 'border',
               border: targetBorder,
+              amount: 0,
+              newCoins: resolveRowBalance(me),
+              claimedCount: nextCount,
+            },
+          };
+        }
+
+        if (targetGift) {
+          const dropNote = 'Hadiah Bagi-Bagi Gift dari Owner';
+          const baseMsg = `Kamu mendapat gift "${targetGift.name}" gratis dari Bagi-Bagi Gift Owner!`;
+          const compactOwner = ownerPlayerRow
+            ? compactPlayerForClient(normalizePlayer(ownerPlayerRow))
+            : null;
+          const notif = await insertNotificationSafe(sb, {
+            toPlayerId: me.id,
+            fromPlayerId: ownerPlayerRow?.id || null,
+            type: 'gift_received',
+            title: targetGift.id,
+            message: encodeGiftNotificationMessage(baseMsg, dropNote),
+          });
+          await recordTransferTransaction(sb, {
+            senderId: ownerPlayerRow?.id || me.id,
+            recipientId: me.id,
+            amount: 0,
+            senderUsername: ownerPlayerRow?.username || OWNER_DEFAULT_USERNAME,
+            recipientUsername: me.username,
+            txType: 'giveaway',
+            note: `Bagi-Bagi Gift (${targetGift.name})`,
+          }).catch(() => null);
+
+          if (notif) {
+            broadcastToPlayer(me.id, 'notification:new', {
+              ...notif,
+              title: notif.title || targetGift.id,
+              message: `${baseMsg} — Catatan: "${dropNote}"`,
+              from_player: compactOwner,
+            });
+          }
+          broadcastToPlayer(me.id, 'gift:received', {
+            gift: targetGift,
+            from_player: compactOwner,
+            to_player_id: me.id,
+            recipient_username: me.username,
+            note: dropNote,
+            notification_id: notif?.id || null,
+          });
+          broadcastToAll('owner_panel:updated', {
+            reason: 'gift_giveaway_claimed',
+            giveawayId,
+          });
+
+          return {
+            status: 200,
+            body: {
+              ok: true,
+              rewardType: 'gift',
+              gift: targetGift,
               amount: 0,
               newCoins: resolveRowBalance(me),
               claimedCount: nextCount,
@@ -4035,7 +4333,11 @@ export async function createApp(): Promise<express.Express> {
         broadcastToPlayer(targetId, 'notification:new', { ...notif, from_player: me });
       }
 
+      gateStatusCache.delete(me.id);
       const ownerState = await resolveOwnerAndFollowStatus(sb, me);
+      if (ownerState.followsOwner && ownerState.joinedChannel) {
+        gateStatusCache.set(me.id, { ts: Date.now(), ok: true });
+      }
       broadcastToAll('player:updated', { id: targetId });
       return res.json({
         ok: true,
@@ -4060,6 +4362,7 @@ export async function createApp(): Promise<express.Express> {
         .eq('follower_id', me.id)
         .eq('following_id', targetId);
       if (error) throw error;
+      gateStatusCache.delete(me.id);
       const ownerState = await resolveOwnerAndFollowStatus(sb, me);
       broadcastToAll('player:updated', { id: targetId });
       return res.json({
@@ -4078,7 +4381,11 @@ export async function createApp(): Promise<express.Express> {
     if (!sb) return res.status(503).json({ error: 'SUPABASE_NOT_CONFIGURED' });
     try {
       const me = await ensureOwnerAndResolvePlayer(sb, req);
+      gateStatusCache.delete(me.id);
       const ownerState = await resolveOwnerAndFollowStatus(sb, me, { forceChannelRefresh: true });
+      if (ownerState.followsOwner && ownerState.joinedChannel) {
+        gateStatusCache.set(me.id, { ts: Date.now(), ok: true });
+      }
       return res.json({
         ok: true,
         joined_channel: ownerState.joinedChannel,
@@ -4099,6 +4406,40 @@ export async function createApp(): Promise<express.Express> {
 
   app.post('/api/channel/verify', handleVerifyChannelJoin);
   app.get('/api/channel/verify', handleVerifyChannelJoin);
+
+  app.get('/api/gate/status', async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const sb = getSupabase();
+    if (!sb) return res.status(503).json({ error: 'SUPABASE_NOT_CONFIGURED' });
+    try {
+      const me = await ensureOwnerAndResolvePlayer(sb, req);
+      const fresh = req.query.fresh === '1';
+      if (fresh) {
+        gateStatusCache.delete(me.id);
+      }
+      const ownerState = await resolveOwnerAndFollowStatus(sb, me, {
+        forceChannelRefresh: fresh,
+      });
+      if (ownerState.followsOwner && ownerState.joinedChannel) {
+        gateStatusCache.set(me.id, { ts: Date.now(), ok: true });
+      } else {
+        gateStatusCache.delete(me.id);
+      }
+      return res.json({
+        ok: Boolean(ownerState.followsOwner && ownerState.joinedChannel),
+        follows_owner: ownerState.followsOwner,
+        joined_channel: ownerState.joinedChannel,
+        ownerPlayer: ownerState.ownerPlayer ? compactPlayerForClient(ownerState.ownerPlayer) : null,
+        channel_check_error: ownerState.channelCheckError,
+        channel_check_reason: ownerState.channelCheckReason,
+      });
+    } catch (err: any) {
+      return res.status(err?.status || 500).json({
+        error: err?.message || 'Gagal mengecek status syarat masuk',
+        ...(err?.code ? { code: err.code } : {}),
+      });
+    }
+  });
 
   // Block / Unblock (automatically removes follows both directions)
   app.post('/api/blocks', async (req: Request, res: Response) => {
@@ -4121,6 +4462,8 @@ export async function createApp(): Promise<express.Express> {
         sb.from('follows').delete().eq('follower_id', targetId).eq('following_id', me.id),
       ]);
 
+      gateStatusCache.delete(me.id);
+      gateStatusCache.delete(targetId);
       const ownerState = await resolveOwnerAndFollowStatus(sb, me);
       broadcastToPlayer(targetId, 'player:updated', { id: me.id });
       broadcastToPlayer(me.id, 'player:updated', { id: targetId });
@@ -4219,7 +4562,14 @@ export async function createApp(): Promise<express.Express> {
       addViewer(r.post_id, r.player_id, r.created_at);
     }
     for (const r of notifRes?.data || []) {
-      if (r.type === 'post_pin' || r.type === 'chat_pin' || r.type === 'border_drop_meta') continue;
+      if (
+        r.type === 'post_pin' ||
+        r.type === 'chat_pin' ||
+        r.type === 'border_drop_meta' ||
+        r.type === 'gift_bag'
+      ) {
+        continue;
+      }
       addViewer(r.post_id, r.from_player_id, r.created_at);
     }
     for (const r of commentsRes?.data || []) {
@@ -4499,6 +4849,15 @@ export async function createApp(): Promise<express.Express> {
           error: 'Buka aplikasi langsung lewat Bot Telegram untuk memposting.',
         });
       }
+      const gate = await requireOwnerAndChannelGate(sb, me);
+      if (!gate.ok) {
+        return res.status(403).json({
+          error: 'OWNER_GATE_REQUIRED',
+          message: gate.message,
+          follows_owner: gate.follows_owner,
+          joined_channel: gate.joined_channel,
+        });
+      }
       const caption = typeof req.body?.caption === 'string' ? req.body.caption.trim() : '';
       const repostCaption =
         typeof req.body?.repost_caption === 'string' ? req.body.repost_caption.trim() : null;
@@ -4743,6 +5102,15 @@ export async function createApp(): Promise<express.Express> {
     try {
       const caps = await detectSchemaCaps(sb);
       const me = await ensureOwnerAndResolvePlayer(sb, req);
+      const gate = await requireOwnerAndChannelGate(sb, me);
+      if (!gate.ok) {
+        return res.status(403).json({
+          error: 'OWNER_GATE_REQUIRED',
+          message: gate.message,
+          follows_owner: gate.follows_owner,
+          joined_channel: gate.joined_channel,
+        });
+      }
       const postId = req.params.id;
       if (!isUuid(postId)) return res.status(400).json({ error: 'ID tidak valid' });
 
@@ -5060,6 +5428,15 @@ export async function createApp(): Promise<express.Express> {
         return res.status(401).json({
           code: 'TELEGRAM_AUTH_REQUIRED',
           error: 'Buka aplikasi langsung lewat Bot Telegram untuk berkomentar.',
+        });
+      }
+      const gate = await requireOwnerAndChannelGate(sb, me);
+      if (!gate.ok) {
+        return res.status(403).json({
+          error: 'OWNER_GATE_REQUIRED',
+          message: gate.message,
+          follows_owner: gate.follows_owner,
+          joined_channel: gate.joined_channel,
         });
       }
       const postId = req.params.id;
@@ -5432,6 +5809,15 @@ export async function createApp(): Promise<express.Express> {
         return res.status(401).json({
           code: 'TELEGRAM_AUTH_REQUIRED',
           error: 'Buka aplikasi langsung lewat Bot Telegram untuk membuat story.',
+        });
+      }
+      const gate = await requireOwnerAndChannelGate(sb, me);
+      if (!gate.ok) {
+        return res.status(403).json({
+          error: 'OWNER_GATE_REQUIRED',
+          message: gate.message,
+          follows_owner: gate.follows_owner,
+          joined_channel: gate.joined_channel,
         });
       }
 
@@ -6310,6 +6696,15 @@ export async function createApp(): Promise<express.Express> {
     if (!sb) return res.status(503).json({ error: 'SUPABASE_NOT_CONFIGURED' });
     try {
       const me = await ensureOwnerAndResolvePlayer(sb, req);
+      const gate = await requireOwnerAndChannelGate(sb, me);
+      if (!gate.ok) {
+        return res.status(403).json({
+          error: 'OWNER_GATE_REQUIRED',
+          message: gate.message,
+          follows_owner: gate.follows_owner,
+          joined_channel: gate.joined_channel,
+        });
+      }
       const receiverId = isUuid(req.body?.receiver_id) ? req.body.receiver_id : null;
       const groupId = isUuid(req.body?.group_id) ? req.body.group_id : null;
       const replyToId = isUuid(req.body?.reply_to_id) ? req.body.reply_to_id : null;
@@ -6514,8 +6909,15 @@ export async function createApp(): Promise<express.Express> {
     }
   });
 
-  // Notifications (supports both user_id & to_player_id + title & message columns; excludes internal post_view/post_pin/chat_pin/border_drop_meta records)
-  const INTERNAL_NOTIF_TYPES = new Set(['post_view', 'post_pin', 'chat_pin', 'border_drop_meta']);
+  // Notifications (supports both user_id & to_player_id + title & message columns; excludes internal post_view/post_pin/chat_pin/border_drop_meta/gift_bag records)
+  const INTERNAL_NOTIF_TYPES = new Set([
+    'post_view',
+    'post_pin',
+    'chat_pin',
+    'border_drop_meta',
+    'gift_drop_meta',
+    'gift_bag',
+  ]);
 
   app.get('/api/notifications', async (req: Request, res: Response) => {
     const sb = getSupabase();
@@ -6526,7 +6928,7 @@ export async function createApp(): Promise<express.Express> {
         .from('notifications')
         .select('*')
         .or(`user_id.eq.${me.id},to_player_id.eq.${me.id}`)
-        .or('type.is.null,type.not.in.(post_view,post_pin,chat_pin,border_drop_meta)')
+        .or('type.is.null,type.not.in.(post_view,post_pin,chat_pin,border_drop_meta,gift_drop_meta,gift_bag)')
         .order('created_at', { ascending: false })
         .limit(40);
       if (error && /column|schema cache|PGRST204/i.test(String(error.message || ''))) {
@@ -6534,7 +6936,7 @@ export async function createApp(): Promise<express.Express> {
           .from('notifications')
           .select('*')
           .eq('to_player_id', me.id)
-          .or('type.is.null,type.not.in.(post_view,post_pin,chat_pin,border_drop_meta)')
+          .or('type.is.null,type.not.in.(post_view,post_pin,chat_pin,border_drop_meta,gift_drop_meta,gift_bag)')
           .order('created_at', { ascending: false })
           .limit(40);
         rows = retry.data;
@@ -6547,8 +6949,13 @@ export async function createApp(): Promise<express.Express> {
       const pMap = await getPlayersMap(sb, fromIds);
       const notifications = visibleRows.map((n: any) => {
         const fromP = n.from_player_id ? pMap.get(n.from_player_id) || null : null;
+        const { cleanMessage, note } = parseGiftNotificationMessage(n.message);
+        const formattedMessage = note
+          ? `${cleanMessage} — Catatan: "${note}"`
+          : cleanMessage || n.message;
         return {
           ...n,
+          message: formattedMessage,
           from_player: fromP ? compactPlayerForClient(fromP) : null,
         };
       });
@@ -6568,14 +6975,14 @@ export async function createApp(): Promise<express.Express> {
         .from('notifications')
         .update({ is_read: true })
         .or(`user_id.eq.${me.id},to_player_id.eq.${me.id}`)
-        .or('type.is.null,type.not.in.(post_view,post_pin,chat_pin,border_drop_meta)')
+        .or('type.is.null,type.not.in.(post_view,post_pin,chat_pin,border_drop_meta,gift_drop_meta,gift_bag)')
         .eq('is_read', false);
       if (error && /column|schema cache|PGRST204/i.test(String(error.message || ''))) {
         await sb
           .from('notifications')
           .update({ is_read: true })
           .eq('to_player_id', me.id)
-          .or('type.is.null,type.not.in.(post_view,post_pin,chat_pin,border_drop_meta)')
+          .or('type.is.null,type.not.in.(post_view,post_pin,chat_pin,border_drop_meta,gift_drop_meta,gift_bag)')
           .eq('is_read', false);
       }
       return res.json({ ok: true });
@@ -6606,6 +7013,726 @@ export async function createApp(): Promise<express.Express> {
       return res.json({ ok: true, id: notifId, is_read: true });
     } catch (err: any) {
       return res.status(500).json({ error: err?.message || 'Gagal menandai notifikasi' });
+    }
+  });
+
+  // ==========================================
+  // STORE: GIFTS CATALOG, BAG & LIVE GIFTING
+  // ==========================================
+  const SERVER_GIFT_CATALOG = [
+    {
+      id: 'love',
+      name: 'Love',
+      price_coins: 200,
+      category: 'Romantis',
+      accent_color: '#FF2D55',
+      secondary_color: '#FF7EB6',
+      glow_color: 'rgba(255, 45, 85, 0.42)',
+      description: 'Hati cinta berdetak dengan kilau romantis',
+    },
+    {
+      id: 'bunga',
+      name: 'Buket Tulip Pink',
+      price_coins: 250,
+      category: 'Romantis',
+      accent_color: '#F472B6',
+      secondary_color: '#FBCFE8',
+      glow_color: 'rgba(244, 114, 182, 0.44)',
+      description: 'Buket bunga tulip pink lucu dengan pita pastel',
+    },
+    {
+      id: 'pita_pink',
+      name: 'Pita Pink',
+      price_coins: 250,
+      category: 'Lucu',
+      accent_color: '#EC4899',
+      secondary_color: '#F9A8D4',
+      glow_color: 'rgba(236, 72, 153, 0.4)',
+      description: 'Pita satin pink manis berkilau mutiara',
+    },
+    {
+      id: 'lolipop',
+      name: 'Lolipop',
+      price_coins: 300,
+      category: 'Lucu',
+      accent_color: '#F472B6',
+      secondary_color: '#38BDF8',
+      glow_color: 'rgba(244, 114, 182, 0.4)',
+      description: 'Permen lolipop pelangi berputar manis',
+    },
+    {
+      id: 'coklat',
+      name: 'Coklat',
+      price_coins: 350,
+      category: 'Manis',
+      accent_color: '#D97706',
+      secondary_color: '#92400E',
+      glow_color: 'rgba(217, 119, 6, 0.42)',
+      description: 'Box coklat kotak kecil spesial penuh cinta',
+    },
+    {
+      id: 'bola',
+      name: 'Bola',
+      price_coins: 400,
+      category: 'Sport',
+      accent_color: '#22C55E',
+      secondary_color: '#E2E8F0',
+      glow_color: 'rgba(34, 197, 94, 0.38)',
+      description: 'Bola bintang berputar energik',
+    },
+    {
+      id: 'tongkat_sihir',
+      name: 'Tongkat Sihir',
+      price_coins: 450,
+      category: 'Lucu',
+      accent_color: '#A855F7',
+      secondary_color: '#FDE047',
+      glow_color: 'rgba(168, 85, 247, 0.46)',
+      description: 'Tongkat sihir ajaib berkilau bintang gemas',
+    },
+    {
+      id: 'beruang_coklat',
+      name: 'Beruang Coklat',
+      price_coins: 500,
+      category: 'Lucu',
+      accent_color: '#C27838',
+      secondary_color: '#FDE68A',
+      glow_color: 'rgba(194, 120, 56, 0.42)',
+      description: 'Boneka beruang coklat lucu melambaikan hati',
+    },
+    {
+      id: 'beruang_pink',
+      name: 'Beruang Pink',
+      price_coins: 550,
+      category: 'Lucu',
+      accent_color: '#FB7185',
+      secondary_color: '#FBCFE8',
+      glow_color: 'rgba(251, 113, 133, 0.44)',
+      description: 'Boneka beruang pink gemas penuh cinta',
+    },
+    {
+      id: 'kue_ultah',
+      name: 'Kue Ulang Tahun',
+      price_coins: 650,
+      category: 'Spesial',
+      accent_color: '#F59E0B',
+      secondary_color: '#F472B6',
+      glow_color: 'rgba(245, 158, 11, 0.44)',
+      description: 'Kue ulang tahun bertingkat dengan lilin menyala',
+    },
+    {
+      id: 'gelang_cewe',
+      name: 'Gelang Couple Cewe',
+      price_coins: 700,
+      category: 'Couple',
+      accent_color: '#F472B6',
+      secondary_color: '#FDE68A',
+      glow_color: 'rgba(244, 114, 182, 0.44)',
+      description: 'Gelang mutiara rose-gold dengan liontin hati',
+    },
+    {
+      id: 'gelang_cowo',
+      name: 'Gelang Couple Cowo',
+      price_coins: 700,
+      category: 'Couple',
+      accent_color: '#38BDF8',
+      secondary_color: '#6366F1',
+      glow_color: 'rgba(56, 189, 248, 0.44)',
+      description: 'Gelang rantai obsidian-biru dengan liontin mahkota',
+    },
+    {
+      id: 'medali',
+      name: 'Medali',
+      price_coins: 800,
+      category: 'Sultan',
+      accent_color: '#FACC15',
+      secondary_color: '#EF4444',
+      glow_color: 'rgba(250, 204, 21, 0.45)',
+      description: 'Medali juara emas 3D berkilau kehormatan',
+    },
+    {
+      id: 'cincin',
+      name: 'Cincin',
+      price_coins: 900,
+      category: 'Sultan',
+      accent_color: '#67E8F9',
+      secondary_color: '#A78BFA',
+      glow_color: 'rgba(103, 232, 249, 0.46)',
+      description: 'Cincin berlian mewah memancarkan cahaya',
+    },
+    {
+      id: 'kotak_cincin',
+      name: 'Kotak Cincin',
+      price_coins: 950,
+      category: 'Sultan',
+      tag: 'Luxury',
+      accent_color: '#F43F5E',
+      secondary_color: '#67E8F9',
+      glow_color: 'rgba(244, 63, 94, 0.48)',
+      description: 'Kotak beludru terbuka berisi cincin berlian berkilau',
+    },
+    {
+      id: 'mahkota',
+      name: 'Mahkota',
+      price_coins: 950,
+      category: 'Sultan',
+      accent_color: '#FFD60A',
+      secondary_color: '#F97316',
+      glow_color: 'rgba(255, 214, 10, 0.48)',
+      description: 'Mahkota emas kerajaan bertatahkan permata',
+    },
+    {
+      id: 'rocket',
+      name: 'Rocket',
+      price_coins: 1000,
+      category: 'Sultan',
+      accent_color: '#EF4444',
+      secondary_color: '#38BDF8',
+      glow_color: 'rgba(239, 68, 68, 0.48)',
+      description: 'Roket luar angkasa meluncur dengan api menyala',
+    },
+    {
+      id: 'kemerdekaan',
+      name: 'Semarak Merdeka',
+      price_coins: 450,
+      category: 'Perayaan',
+      tag: '17 Agustus',
+      accent_color: '#EF4444',
+      secondary_color: '#F8FAFC',
+      glow_color: 'rgba(239, 68, 68, 0.44)',
+      description: 'Bendera Merah Putih & keseruan lomba 17an meriah',
+    },
+    {
+      id: 'lebaran',
+      name: 'Ketupat Lebaran',
+      price_coins: 500,
+      category: 'Perayaan',
+      tag: 'Idul Fitri',
+      accent_color: '#22C55E',
+      secondary_color: '#FACC15',
+      glow_color: 'rgba(34, 197, 94, 0.42)',
+      description: 'Ketupat janur hijau dan bulan sabit spesial Lebaran',
+    },
+    {
+      id: 'natal',
+      name: 'Pohon Natal',
+      price_coins: 550,
+      category: 'Perayaan',
+      tag: 'Hari Natal',
+      accent_color: '#16A34A',
+      secondary_color: '#EF4444',
+      glow_color: 'rgba(22, 163, 74, 0.44)',
+      description: 'Pohon Natal bercahaya bintang dan kado meriah',
+    },
+    {
+      id: 'valentine',
+      name: 'Kado Valentine',
+      price_coins: 600,
+      category: 'Perayaan',
+      tag: 'Kasih Sayang',
+      accent_color: '#FB7185',
+      secondary_color: '#F43F5E',
+      glow_color: 'rgba(251, 113, 133, 0.46)',
+      description: 'Buket bunga cantik & box coklat manis spesial Valentine',
+    },
+    {
+      id: 'tahun_baru',
+      name: 'Tahun Baru',
+      price_coins: 750,
+      category: 'Perayaan',
+      tag: 'New Year',
+      accent_color: '#F59E0B',
+      secondary_color: '#38BDF8',
+      glow_color: 'rgba(245, 158, 11, 0.46)',
+      description: 'Ledakan kembang api emas & bintang meriah Tahun Baru',
+    },
+    {
+      id: 'girlfriend_day',
+      name: 'Girlfriend Day',
+      price_coins: 850,
+      category: 'Perayaan',
+      tag: 'Girlfriend',
+      accent_color: '#F472B6',
+      secondary_color: '#FDA4AF',
+      glow_color: 'rgba(244, 114, 182, 0.46)',
+      description: 'Hadiah tiara cinta & pita pink manis Girlfriend Day',
+    },
+    {
+      id: 'boyfriend_day',
+      name: 'Boyfriend Day',
+      price_coins: 850,
+      category: 'Perayaan',
+      tag: 'Boyfriend',
+      accent_color: '#38BDF8',
+      secondary_color: '#818CF8',
+      glow_color: 'rgba(56, 189, 248, 0.46)',
+      description: 'Kado jam elegan & mahkota biru spesial Boyfriend Day',
+    },
+  ] as const;
+
+  const SERVER_GIFT_BY_ID = new Map<string, (typeof SERVER_GIFT_CATALOG)[number]>(
+    SERVER_GIFT_CATALOG.map((g) => [g.id, g])
+  );
+
+  const GIFT_NOTE_MARKER = '\n[NOTE]:';
+  function encodeGiftNotificationMessage(baseMessage: string, rawNote?: string | null): string {
+    const cleanNote = String(rawNote || '')
+      .replace(/[\r\n]+/g, ' ')
+      .trim()
+      .slice(0, 120);
+    if (!cleanNote) return baseMessage;
+    return `${baseMessage}${GIFT_NOTE_MARKER}${cleanNote}`;
+  }
+
+  function parseGiftNotificationMessage(rawMessage?: string | null): {
+    cleanMessage: string;
+    note: string | null;
+  } {
+    const str = String(rawMessage || '');
+    const idx = str.indexOf(GIFT_NOTE_MARKER);
+    if (idx === -1) {
+      return { cleanMessage: str, note: null };
+    }
+    const cleanMessage = str.slice(0, idx).trim();
+    const note = str.slice(idx + GIFT_NOTE_MARKER.length).trim() || null;
+    return { cleanMessage, note };
+  }
+
+  function resolveGiftIdFromRow(row: any): string | null {
+    const rawTitle = String(row?.title || '').trim();
+    if (SERVER_GIFT_BY_ID.has(rawTitle)) return rawTitle;
+    const rawMsg = String(row?.message || '').trim().toLowerCase();
+    if (rawTitle.toLowerCase() === 'bunga mawar' || rawMsg.includes('gift bunga mawar')) {
+      return 'bunga';
+    }
+    for (const g of SERVER_GIFT_CATALOG) {
+      if (rawTitle.toLowerCase() === g.name.toLowerCase()) return g.id;
+      if (rawMsg.includes(`gift ${g.name.toLowerCase()}`)) return g.id;
+    }
+    return null;
+  }
+
+  async function fetchPlayerGiftBagRows(sb: SupabaseClient, playerId: string): Promise<any[]> {
+    let { data: rows, error } = await sb
+      .from('notifications')
+      .select('id, title, message, created_at')
+      .eq('type', 'gift_bag')
+      .or(`user_id.eq.${playerId},to_player_id.eq.${playerId}`)
+      .order('created_at', { ascending: true })
+      .limit(500);
+    if (error && /column|schema cache|PGRST204/i.test(String(error.message || ''))) {
+      const retry = await sb
+        .from('notifications')
+        .select('id, title, message, created_at')
+        .eq('type', 'gift_bag')
+        .eq('to_player_id', playerId)
+        .order('created_at', { ascending: true })
+        .limit(500);
+      rows = retry.data;
+    }
+    return rows || [];
+  }
+
+  async function fetchPlayerGiftBagCounts(
+    sb: SupabaseClient,
+    playerId: string
+  ): Promise<Record<string, number>> {
+    const rows = await fetchPlayerGiftBagRows(sb, playerId);
+    const counts: Record<string, number> = {};
+    for (const r of rows) {
+      const gid = resolveGiftIdFromRow(r);
+      if (gid) {
+        counts[gid] = (counts[gid] || 0) + 1;
+      }
+    }
+    return counts;
+  }
+
+  async function insertGiftBagRow(
+    sb: SupabaseClient,
+    playerId: string,
+    gift: (typeof SERVER_GIFT_CATALOG)[number]
+  ) {
+    const payloads: Array<Record<string, any>> = [
+      {
+        user_id: playerId,
+        to_player_id: playerId,
+        from_player_id: playerId,
+        type: 'gift_bag',
+        title: gift.id,
+        message: gift.name,
+        is_read: true,
+      },
+      {
+        to_player_id: playerId,
+        from_player_id: playerId,
+        type: 'gift_bag',
+        title: gift.id,
+        message: gift.name,
+        is_read: true,
+      },
+      {
+        user_id: playerId,
+        type: 'gift_bag',
+        title: gift.id,
+        message: gift.name,
+        is_read: true,
+      },
+    ];
+    for (const payload of payloads) {
+      const { data, error } = await sb.from('notifications').insert(payload).select('id').maybeSingle();
+      if (!error && data) return data;
+      const msg = String(error?.message || '');
+      if (!/column|schema cache|PGRST204|null value/i.test(msg)) {
+        throw error;
+      }
+    }
+    throw new Error('Gagal menyimpan gift ke Tas Gift');
+  }
+
+  app.get('/api/gifts/catalog', async (req: Request, res: Response) => {
+    const sb = getSupabase();
+    if (!sb) return res.status(503).json({ error: 'SUPABASE_NOT_CONFIGURED' });
+    try {
+      const me = await resolveViewerOrGuest(sb, req);
+      if (!me) {
+        return res.json({ bagCounts: {}, coins: 0 });
+      }
+      const bagCounts = await fetchPlayerGiftBagCounts(sb, me.id);
+      return res.json({
+        bagCounts,
+        coins: resolveRowBalance(me),
+      });
+    } catch (err: any) {
+      return res.status(500).json({ error: err?.message || 'Gagal memuat katalog gift' });
+    }
+  });
+
+  app.get('/api/players/:id/gifts', async (req: Request, res: Response) => {
+    const sb = getSupabase();
+    if (!sb) return res.status(503).json({ error: 'SUPABASE_NOT_CONFIGURED' });
+    try {
+      const me = await resolveViewerOrGuest(sb, req);
+      const rawParam = String(req.params.id || '').trim();
+      if (!rawParam) return res.status(400).json({ error: 'ID atau username diperlukan' });
+      const cleanParam = rawParam.replace(/^@/, '');
+
+      let targetPlayer: any = null;
+      if (isUuid(rawParam)) {
+        const { data } = await sb.from('players').select('*').eq('id', rawParam).maybeSingle();
+        targetPlayer = data;
+      } else {
+        const { data } = await sb
+          .from('players')
+          .select('*')
+          .ilike('username', cleanParam)
+          .maybeSingle();
+        targetPlayer = data;
+      }
+
+      if (!targetPlayer) {
+        return res.json({ receivedCount: 0, summaryByGift: {}, recentGifts: [] });
+      }
+
+      let { data: rows, error } = await sb
+        .from('notifications')
+        .select('*')
+        .eq('type', 'gift_received')
+        .or(`user_id.eq.${targetPlayer.id},to_player_id.eq.${targetPlayer.id}`)
+        .order('created_at', { ascending: false })
+        .limit(200);
+      if (error && /column|schema cache|PGRST204/i.test(String(error.message || ''))) {
+        const retry = await sb
+          .from('notifications')
+          .select('*')
+          .eq('type', 'gift_received')
+          .eq('to_player_id', targetPlayer.id)
+          .order('created_at', { ascending: false })
+          .limit(200);
+        rows = retry.data;
+        error = retry.error;
+      }
+      if (error) throw error;
+
+      const list = rows || [];
+      const fromIds = list.map((r: any) => r.from_player_id).filter(Boolean);
+      const pMap = await getPlayersMap(sb, fromIds);
+
+      const summaryByGift: Record<string, number> = {};
+      const recentGifts: any[] = [];
+      let receivedCount = 0;
+
+      for (const r of list) {
+        const gid = resolveGiftIdFromRow(r);
+        if (!gid) continue;
+        receivedCount += 1;
+        summaryByGift[gid] = (summaryByGift[gid] || 0) + 1;
+        if (recentGifts.length < 40) {
+          const fromP = r.from_player_id ? pMap.get(r.from_player_id) || null : null;
+          const { cleanMessage, note } = parseGiftNotificationMessage(r.message);
+          recentGifts.push({
+            id: r.id,
+            gift_id: gid,
+            from_player_id: r.from_player_id || '',
+            to_player_id: targetPlayer.id,
+            from_player: fromP ? compactPlayerForClient(fromP) : null,
+            note,
+            message: cleanMessage,
+            created_at: r.created_at,
+          });
+        }
+      }
+
+      const bagCounts =
+        me && me.id === targetPlayer.id ? await fetchPlayerGiftBagCounts(sb, targetPlayer.id) : undefined;
+
+      return res.json({
+        receivedCount,
+        summaryByGift,
+        recentGifts,
+        ...(bagCounts !== undefined ? { bagCounts } : {}),
+      });
+    } catch (err: any) {
+      return res.status(500).json({ error: err?.message || 'Gagal memuat riwayat gift' });
+    }
+  });
+
+  app.post('/api/gifts/buy', async (req: Request, res: Response) => {
+    const sb = getSupabase();
+    if (!sb) return res.status(503).json({ error: 'SUPABASE_NOT_CONFIGURED' });
+    try {
+      const me = await ensureOwnerAndResolvePlayer(sb, req);
+      const gate = await requireOwnerAndChannelGate(sb, me);
+      if (!gate.ok) {
+        return res.status(403).json({
+          error: 'OWNER_GATE_REQUIRED',
+          message: gate.message,
+          follows_owner: gate.follows_owner,
+          joined_channel: gate.joined_channel,
+        });
+      }
+      const giftId = String(req.body?.gift_id || '').trim();
+      const gift = SERVER_GIFT_BY_ID.get(giftId);
+      if (!gift) {
+        return res.status(400).json({ error: 'Gift tidak ditemukan' });
+      }
+      const rawQty = Number(req.body?.quantity ?? 1);
+      const quantity = Number.isFinite(rawQty) ? Math.max(1, Math.min(20, Math.trunc(rawQty))) : 1;
+      const totalCost = gift.price_coins * quantity;
+
+      const { data: freshPlayer, error: fetchErr } = await sb
+        .from('players')
+        .select('*')
+        .eq('id', me.id)
+        .eq('is_banned', false)
+        .maybeSingle();
+      if (fetchErr) throw fetchErr;
+      if (!freshPlayer) return res.status(404).json({ error: 'Akun tidak ditemukan' });
+
+      const callerIsOwner = isUnlimitedOwner(freshPlayer);
+      let nextCoins = OWNER_COINS;
+
+      if (!callerIsOwner) {
+        const currentCoins = resolveRowBalance(freshPlayer);
+        if (currentCoins < totalCost) {
+          return res.status(400).json({ error: 'Coin kamu tidak cukup untuk membeli gift ini' });
+        }
+        nextCoins = currentCoins - totalCost;
+        const updatedRow = await updatePlayerCoinsAndBalance(sb, me.id, nextCoins);
+        if (updatedRow) {
+          await syncProfilesTable(sb, updatedRow).catch(() => null);
+        }
+      }
+
+      for (let i = 0; i < quantity; i++) {
+        await insertGiftBagRow(sb, me.id, gift);
+      }
+
+      const bagCounts = await fetchPlayerGiftBagCounts(sb, me.id);
+      return res.json({
+        ok: true,
+        gift,
+        quantity,
+        coins: nextCoins,
+        bagCounts,
+      });
+    } catch (err: any) {
+      const status = typeof err?.status === 'number' ? err.status : 500;
+      return res.status(status).json({ error: err?.message || 'Gagal membeli gift', code: err?.code });
+    }
+  });
+
+  app.post('/api/gifts/send', async (req: Request, res: Response) => {
+    const sb = getSupabase();
+    if (!sb) return res.status(503).json({ error: 'SUPABASE_NOT_CONFIGURED' });
+    try {
+      const me = await ensureOwnerAndResolvePlayer(sb, req);
+      const gate = await requireOwnerAndChannelGate(sb, me);
+      if (!gate.ok) {
+        return res.status(403).json({
+          error: 'OWNER_GATE_REQUIRED',
+          message: gate.message,
+          follows_owner: gate.follows_owner,
+          joined_channel: gate.joined_channel,
+        });
+      }
+      const buyForFriend = Boolean(req.body?.buy_for_friend);
+      const giftId = String(req.body?.gift_id || '').trim();
+      const gift = SERVER_GIFT_BY_ID.get(giftId);
+      if (!gift) {
+        return res.status(400).json({ error: 'Gift tidak ditemukan' });
+      }
+
+      const rawToId = typeof req.body?.to_player_id === 'string' ? req.body.to_player_id.trim() : '';
+      const rawToUsername =
+        typeof req.body?.to_username === 'string'
+          ? req.body.to_username.trim().replace(/^@/, '')
+          : '';
+      if (!rawToId && !rawToUsername) {
+        return res.status(400).json({ error: 'Pilih penerima gift terlebih dahulu' });
+      }
+
+      let recipientRow: any = null;
+      if (rawToId && isUuid(rawToId)) {
+        const { data } = await sb
+          .from('players')
+          .select('*')
+          .eq('id', rawToId)
+          .eq('is_banned', false)
+          .maybeSingle();
+        recipientRow = data;
+      } else if (rawToUsername) {
+        const { data } = await sb
+          .from('players')
+          .select('*')
+          .ilike('username', rawToUsername)
+          .eq('is_banned', false)
+          .maybeSingle();
+        recipientRow = data;
+      }
+
+      if (!recipientRow) {
+        return res.status(404).json({ error: 'Pengguna tujuan tidak ditemukan' });
+      }
+      if (recipientRow.id === me.id) {
+        return res.status(400).json({ error: 'Tidak bisa mengirim gift ke diri sendiri' });
+      }
+
+      const { data: freshSender, error: senderFetchErr } = await sb
+        .from('players')
+        .select('*')
+        .eq('id', me.id)
+        .eq('is_banned', false)
+        .maybeSingle();
+      if (senderFetchErr) throw senderFetchErr;
+      if (!freshSender) return res.status(404).json({ error: 'Akun pengirim tidak ditemukan' });
+
+      const bagRows = buyForFriend ? [] : await fetchPlayerGiftBagRows(sb, me.id);
+      const matchingBagRow = bagRows.find((r) => resolveGiftIdFromRow(r) === gift.id) || null;
+      let usedFromBag = false;
+      let senderCoinsAfter = isUnlimitedOwner(freshSender)
+        ? OWNER_COINS
+        : resolveRowBalance(freshSender);
+      let updatedSenderRow = freshSender;
+
+      if (!buyForFriend && matchingBagRow?.id) {
+        const { error: delErr } = await sb.from('notifications').delete().eq('id', matchingBagRow.id);
+        if (!delErr) {
+          usedFromBag = true;
+        }
+      }
+
+      if (!usedFromBag && !isUnlimitedOwner(freshSender)) {
+        const currentBalance = resolveRowBalance(freshSender);
+        if (currentBalance < gift.price_coins) {
+          return res.status(400).json({ error: 'Coin kamu tidak cukup untuk mengirim gift ini' });
+        }
+        const nextCoins = currentBalance - gift.price_coins;
+        const deductedSender = await updatePlayerCoinsAndBalance(sb, me.id, nextCoins);
+        if (!deductedSender) {
+          return res.status(400).json({ error: 'Coin tidak cukup' });
+        }
+        updatedSenderRow = deductedSender;
+        senderCoinsAfter = resolveRowBalance(deductedSender);
+        await syncProfilesTable(sb, deductedSender).catch(() => null);
+      }
+
+      const normSender = normalizePlayer(updatedSenderRow);
+      const compactSender = compactPlayerForClient(normSender);
+      const normRecipient = normalizePlayer(recipientRow);
+      const compactRecipient = compactPlayerForClient(normRecipient);
+
+      const cleanNote =
+        typeof req.body?.note === 'string'
+          ? req.body.note.replace(/[\r\n]+/g, ' ').trim().slice(0, 120)
+          : '';
+      const baseNotifMsg = `${normSender.name || normSender.username} mengirim gift ${gift.name}`;
+      const encodedNotifMsg = encodeGiftNotificationMessage(baseNotifMsg, cleanNote);
+      const humanNotifMsg = cleanNote
+        ? `${baseNotifMsg} — Catatan: "${cleanNote}"`
+        : baseNotifMsg;
+      const notif = await insertNotificationSafe(sb, {
+        toPlayerId: recipientRow.id,
+        fromPlayerId: me.id,
+        type: 'gift_received',
+        title: gift.id,
+        message: encodedNotifMsg,
+      });
+
+      await recordTransferTransaction(sb, {
+        senderId: me.id,
+        recipientId: recipientRow.id,
+        amount: gift.price_coins,
+        senderUsername: normSender.username,
+        recipientUsername: normRecipient.username,
+        txType: 'gift',
+        note: cleanNote
+          ? `Gift ${gift.name} ke @${normRecipient.username}: ${cleanNote}`
+          : `Gift ${gift.name} ke @${normRecipient.username}`,
+      }).catch(() => false);
+
+      if (notif) {
+        broadcastToPlayer(recipientRow.id, 'notification:new', {
+          ...notif,
+          title: notif.title || gift.id,
+          message: humanNotifMsg,
+          from_player: compactSender,
+        });
+      }
+
+      broadcastToPlayer(recipientRow.id, 'gift:received', {
+        gift,
+        from_player: compactSender,
+        to_player_id: recipientRow.id,
+        recipient_username: normRecipient.username,
+        note: cleanNote || null,
+        notification_id: notif?.id || null,
+      });
+
+      const bagCounts = await fetchPlayerGiftBagCounts(sb, me.id);
+      const record = {
+        id: notif?.id || `gift-${Date.now()}`,
+        gift_id: gift.id,
+        from_player_id: me.id,
+        to_player_id: recipientRow.id,
+        from_player: compactSender,
+        note: cleanNote || null,
+        message: baseNotifMsg,
+        created_at: notif?.created_at || new Date().toISOString(),
+      };
+
+      return res.json({
+        ok: true,
+        gift,
+        usedFromBag,
+        senderCoins: senderCoinsAfter,
+        bagCounts,
+        recipient: compactRecipient,
+        record,
+      });
+    } catch (err: any) {
+      const status = typeof err?.status === 'number' ? err.status : 500;
+      return res.status(status).json({ error: err?.message || 'Gagal mengirim gift', code: err?.code });
     }
   });
 

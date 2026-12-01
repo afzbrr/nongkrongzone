@@ -150,7 +150,19 @@ export function readTelegramClientAuthSafe(options?: { debug?: boolean }): Teleg
         fullUrl.includes('tgWebAppData') ||
         fullUrl.includes('tgWebAppVersion') ||
         fullUrl.includes('tgWebAppPlatform');
-      hasSessionTgParams = Boolean(window.sessionStorage.getItem('__telegram__initParams'));
+      const rawSessionInit = window.sessionStorage.getItem('__telegram__initParams');
+      if (rawSessionInit) {
+        try {
+          const parsedSessionInit = JSON.parse(rawSessionInit);
+          const sessPlatform = String(parsedSessionInit?.tgWebAppPlatform || '').toLowerCase();
+          hasSessionTgParams = Boolean(
+            (typeof parsedSessionInit?.tgWebAppData === 'string' && parsedSessionInit.tgWebAppData.trim()) ||
+              (sessPlatform && sessPlatform !== 'unknown')
+          );
+        } catch {
+          hasSessionTgParams = false;
+        }
+      }
     }
     if (typeof navigator !== 'undefined') {
       isTgUa = /Telegram/i.test(navigator.userAgent);

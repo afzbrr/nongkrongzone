@@ -1,0 +1,1163 @@
+import React, { useId } from 'react';
+import { GIFT_BY_ID } from '../data/storeCatalog';
+
+interface GiftVisualProps {
+  giftId: string;
+  size?: number;
+  animate?: boolean;
+  className?: string;
+}
+
+export const GiftVisual: React.FC<GiftVisualProps> = ({
+  giftId,
+  size = 64,
+  animate = true,
+  className = '',
+}) => {
+  const uid = useId().replace(/:/g, '');
+  const meta = GIFT_BY_ID.get(giftId);
+  const glowColor = meta?.glow_color || 'rgba(250, 204, 21, 0.36)';
+
+  const renderArtwork = () => {
+    switch (giftId) {
+      case 'love':
+        return (
+          <svg
+            viewBox="0 0 80 80"
+            className={`w-full h-full ${animate ? 'nz-heartbeat' : ''}`}
+            aria-hidden="true"
+          >
+            <defs>
+              <radialGradient id={`lv-${uid}`} cx="35%" cy="30%" r="70%">
+                <stop offset="0%" stopColor="#FF9EBB" />
+                <stop offset="45%" stopColor="#FF2D55" />
+                <stop offset="100%" stopColor="#9F1239" />
+              </radialGradient>
+            </defs>
+            <circle cx="40" cy="40" r="32" fill={glowColor} opacity="0.35" />
+            <path
+              d="M40 67C38.5 67 12 49.5 12 29.5 12 19.8 19.6 12 28.8 12c5.2 0 9.8 2.6 11.2 6.5C41.4 14.6 46 12 51.2 12 60.4 12 68 19.8 68 29.5 68 49.5 41.5 67 40 67z"
+              fill={`url(#lv-${uid})`}
+              stroke="#FFE4E6"
+              strokeWidth="1.4"
+            />
+            <ellipse
+              cx="27"
+              cy="25"
+              rx="6.5"
+              ry="3.6"
+              transform="rotate(-32 27 25)"
+              fill="#FFFFFF"
+              opacity="0.6"
+            />
+            <path
+              d="M64 13l1.6 4 4 1.6-4 1.6-1.6 4-1.6-4-4-1.6 4-1.6z"
+              fill="#FEF08A"
+              style={animate ? { animation: 'twinkle 1.6s ease-in-out infinite' } : undefined}
+            />
+            <path
+              d="M15 53l1.2 3 3 1.2-3 1.2-1.2 3-1.2-3-3-1.2 3-1.2z"
+              fill="#FBCFE8"
+              style={animate ? { animation: 'twinkle 1.9s ease-in-out 0.5s infinite' } : undefined}
+            />
+          </svg>
+        );
+
+      case 'bunga':
+        return (
+          <svg
+            viewBox="0 0 80 80"
+            className={`w-full h-full ${animate ? 'nz-gift-sway' : ''}`}
+            aria-hidden="true"
+          >
+            <defs>
+              <linearGradient id={`tp-${uid}`} x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#FBCFE8" />
+                <stop offset="55%" stopColor="#F472B6" />
+                <stop offset="100%" stopColor="#DB2777" />
+              </linearGradient>
+              <linearGradient id={`wr-${uid}`} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#FFF1F2" />
+                <stop offset="55%" stopColor="#FCE7F3" />
+                <stop offset="100%" stopColor="#FBCFE8" />
+              </linearGradient>
+            </defs>
+            {/* Back Pastel Wrap Flare */}
+            <path
+              d="M17 34c7-6 39-6 46 0l-9 18H26z"
+              fill="#F9A8D4"
+              stroke="#FFF1F2"
+              strokeWidth="1.2"
+            />
+            {/* Tulip Leaves */}
+            <path d="M26 39c-6-6-10-12-7-17 5 1 10 7 10 15z" fill="#22C55E" />
+            <path d="M54 39c6-6 10-12 7-17-5 1-10 7-10 15z" fill="#4ADE80" />
+            {/* Tulip Stems */}
+            <path d="M29 33l7 15M40 28v20M51 33l-7 15" stroke="#16A34A" strokeWidth="2.8" strokeLinecap="round" />
+            {/* Left Pink Tulip */}
+            <g transform="rotate(-14 27 25)">
+              <path
+                d="M27 14c-4.5 2-7 6.5-7 11.5 0 4.5 3.2 7.5 7 7.5s7-3 7-7.5C34 20.5 31.5 16 27 14z"
+                fill={`url(#tp-${uid})`}
+                stroke="#FFF1F2"
+                strokeWidth="1.1"
+              />
+              <path d="M23 18c1.5-2 4-2.5 5.5 0" stroke="#FDF2F8" strokeWidth="1.2" fill="none" opacity="0.85" />
+            </g>
+            {/* Right Pink Tulip */}
+            <g transform="rotate(14 53 25)">
+              <path
+                d="M53 14c-4.5 2-7 6.5-7 11.5 0 4.5 3.2 7.5 7 7.5s7-3 7-7.5C60 20.5 57.5 16 53 14z"
+                fill={`url(#tp-${uid})`}
+                stroke="#FFF1F2"
+                strokeWidth="1.1"
+              />
+              <path d="M49 18c1.5-2 4-2.5 5.5 0" stroke="#FDF2F8" strokeWidth="1.2" fill="none" opacity="0.85" />
+            </g>
+            {/* Center Hero Pink Tulip */}
+            <path
+              d="M40 10c-5.5 2.5-8.5 7.5-8.5 13.5 0 5.2 3.8 8.8 8.5 8.8s8.5-3.6 8.5-8.8C48.5 17.5 45.5 12.5 40 10z"
+              fill={`url(#tp-${uid})`}
+              stroke="#FFFFFF"
+              strokeWidth="1.3"
+            />
+            <path d="M35.5 15c2-3 7-3 9 0" stroke="#FFFFFF" strokeWidth="1.4" strokeLinecap="round" fill="none" opacity="0.85" />
+            {/* Cute Baby's Breath Dots */}
+            <circle cx="21" cy="34" r="2" fill="#FFFFFF" />
+            <circle cx="59" cy="34" r="2" fill="#FFFFFF" />
+            <circle cx="34" cy="34" r="1.8" fill="#FEF08A" />
+            <circle cx="46" cy="34" r="1.8" fill="#FEF08A" />
+            {/* Bouquet Wrap Cone */}
+            <path
+              d="M21 38c6-3 32-3 38 0L43.5 69c-1.5 2.8-5.5 2.8-7 0L21 38z"
+              fill={`url(#wr-${uid})`}
+              stroke="#F472B6"
+              strokeWidth="1.3"
+              strokeLinejoin="round"
+            />
+            <path d="M27 42l13 24M53 42L40 66" stroke="#F9A8D4" strokeWidth="1.1" opacity="0.7" />
+            {/* Cute Ribbon Bow */}
+            <path d="M40 53l-9-5v10zM40 53l9-5v10z" fill="#EC4899" stroke="#FFF1F2" strokeWidth="0.9" />
+            <path d="M38 55l-4 9M42 55l4 9" stroke="#EC4899" strokeWidth="2.2" strokeLinecap="round" />
+            <circle cx="40" cy="53" r="3" fill="#F472B6" stroke="#FFFFFF" strokeWidth="1" />
+            {/* Sparkles */}
+            <path
+              d="M14 17l1.3 3.2 3.2 1.3-3.2 1.3-1.3 3.2-1.3-3.2-3.2-1.3 3.2-1.3z"
+              fill="#FEF08A"
+              style={animate ? { animation: 'twinkle 1.7s ease-in-out infinite' } : undefined}
+            />
+            <path
+              d="M65 15l1.1 2.7 2.7 1.1-2.7 1.1-1.1 2.7-1.1-2.7-2.7-1.1 2.7-1.1z"
+              fill="#FDE68A"
+              style={animate ? { animation: 'twinkle 2s ease-in-out 0.55s infinite' } : undefined}
+            />
+          </svg>
+        );
+
+      case 'pita_pink':
+        return (
+          <svg
+            viewBox="0 0 80 80"
+            className={`w-full h-full ${animate ? 'nz-gift-bob' : ''}`}
+            aria-hidden="true"
+          >
+            <defs>
+              <linearGradient id={`rb-${uid}`} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#FBCFE8" />
+                <stop offset="50%" stopColor="#EC4899" />
+                <stop offset="100%" stopColor="#BE185D" />
+              </linearGradient>
+            </defs>
+            {/* Tails */}
+            <path d="M35 42L20 67l9-3 3 7 8-24z" fill="#DB2777" />
+            <path d="M45 42l15 25-9-3-3 7-8-24z" fill="#EC4899" />
+            {/* Left & Right Wings */}
+            <path
+              d="M38 38C25 18 8 20 10 35c2 14 19 14 28 5z"
+              fill={`url(#rb-${uid})`}
+              stroke="#FCE7F3"
+              strokeWidth="1.4"
+            />
+            <path
+              d="M42 38c13-20 30-18 28-3-2 14-19 14-28 5z"
+              fill={`url(#rb-${uid})`}
+              stroke="#FCE7F3"
+              strokeWidth="1.4"
+            />
+            {/* Inner folds */}
+            <path d="M17 33c5-4 13-1 18 4" stroke="#FDF2F8" strokeWidth="1.6" strokeLinecap="round" fill="none" opacity="0.7" />
+            <path d="M63 33c-5-4-13-1-18 4" stroke="#FDF2F8" strokeWidth="1.6" strokeLinecap="round" fill="none" opacity="0.7" />
+            {/* Center Pearl Knot */}
+            <circle cx="40" cy="39" r="7.5" fill="#F9A8D4" stroke="#FFF1F2" strokeWidth="1.8" />
+            <circle cx="38" cy="37" r="2.2" fill="#FFFFFF" opacity="0.85" />
+          </svg>
+        );
+
+      case 'lolipop':
+        return (
+          <svg
+            viewBox="0 0 80 80"
+            className={`w-full h-full ${animate ? 'nz-gift-sway' : ''}`}
+            aria-hidden="true"
+          >
+            {/* Stick */}
+            <rect x="37.5" y="42" width="5" height="30" rx="2.5" fill="#F8FAFC" stroke="#CBD5E1" strokeWidth="1" />
+            {/* Rotating Candy Swirl */}
+            <g className={animate ? 'nz-gift-candy' : ''} style={{ transformOrigin: '40px 29px' }}>
+              <circle cx="40" cy="29" r="20" fill="#F472B6" stroke="#FFF1F2" strokeWidth="1.6" />
+              <path
+                d="M40 29c0-4 5-6 8-3 4 4 2 11-4 13-8 2-15-4-15-12 0-10 9-17 18-15"
+                fill="none"
+                stroke="#FEF08A"
+                strokeWidth="3.2"
+                strokeLinecap="round"
+              />
+              <path
+                d="M40 29c-3 2-6-1-5-5 1-5 7-7 11-5 6 3 7 11 3 16"
+                fill="none"
+                stroke="#38BDF8"
+                strokeWidth="2.8"
+                strokeLinecap="round"
+              />
+              <ellipse cx="32" cy="19" rx="5" ry="2.6" transform="rotate(-30 32 19)" fill="#FFFFFF" opacity="0.55" />
+            </g>
+            {/* Mini Bow on Stick */}
+            <path d="M40 50l-7-4v8zM40 50l7-4v8z" fill="#EC4899" />
+            <circle cx="40" cy="50" r="2.5" fill="#FDE68A" />
+          </svg>
+        );
+
+      case 'coklat':
+        return (
+          <svg
+            viewBox="0 0 80 80"
+            className={`w-full h-full ${animate ? 'nz-gift-bob' : ''}`}
+            aria-hidden="true"
+          >
+            <defs>
+              <linearGradient id={`chb-${uid}`} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#FDE68A" />
+                <stop offset="50%" stopColor="#D97706" />
+                <stop offset="100%" stopColor="#92400E" />
+              </linearGradient>
+              <linearGradient id={`chd-${uid}`} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#7C2D12" />
+                <stop offset="100%" stopColor="#431407" />
+              </linearGradient>
+              <linearGradient id={`chm-${uid}`} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#B45309" />
+                <stop offset="100%" stopColor="#78350F" />
+              </linearGradient>
+            </defs>
+            {/* Outer Square Chocolate Gift Box */}
+            <rect
+              x="10"
+              y="18"
+              width="60"
+              height="48"
+              rx="8"
+              fill={`url(#chb-${uid})`}
+              stroke="#FEF08A"
+              strokeWidth="1.6"
+            />
+            {/* Inner Box Tray */}
+            <rect
+              x="14"
+              y="22"
+              width="52"
+              height="40"
+              rx="5"
+              fill="#3B170B"
+              stroke="#F59E0B"
+              strokeWidth="1"
+            />
+            {/* 6 Small Square Chocolate Cubes (3x2 Grid) */}
+            {/* Top Left Square */}
+            <rect x="17" y="25" width="14" height="15" rx="2.5" fill={`url(#chd-${uid})`} stroke="#A16207" strokeWidth="0.9" />
+            <rect x="20" y="28" width="8" height="9" rx="1.2" fill="#92400E" opacity="0.7" />
+            {/* Top Center Square */}
+            <rect x="33" y="25" width="14" height="15" rx="2.5" fill={`url(#chm-${uid})`} stroke="#FDE68A" strokeWidth="0.9" />
+            <path d="M35 29l10 3M35 34l10 3" stroke="#FEF3C7" strokeWidth="1.4" strokeLinecap="round" />
+            {/* Top Right Square */}
+            <rect x="49" y="25" width="14" height="15" rx="2.5" fill={`url(#chd-${uid})`} stroke="#A16207" strokeWidth="0.9" />
+            <rect x="52" y="28" width="8" height="9" rx="1.2" fill="#9A3412" opacity="0.8" />
+            {/* Bottom Left Square */}
+            <rect x="17" y="43" width="14" height="15" rx="2.5" fill={`url(#chm-${uid})`} stroke="#FDE68A" strokeWidth="0.9" />
+            <rect x="20" y="46" width="8" height="9" rx="1.2" fill="#D97706" opacity="0.6" />
+            {/* Bottom Center Square */}
+            <rect x="33" y="43" width="14" height="15" rx="2.5" fill={`url(#chd-${uid})`} stroke="#A16207" strokeWidth="0.9" />
+            <circle cx="40" cy="50.5" r="2.8" fill="#FDE68A" />
+            {/* Bottom Right Square */}
+            <rect x="49" y="43" width="14" height="15" rx="2.5" fill={`url(#chm-${uid})`} stroke="#FDE68A" strokeWidth="0.9" />
+            <path d="M51 47l10 3M51 52l10 3" stroke="#FEF3C7" strokeWidth="1.4" strokeLinecap="round" />
+            {/* Satin Ribbon Corner Bow */}
+            <path d="M55 18l11-7-3 10z" fill="#EF4444" stroke="#FECACA" strokeWidth="0.8" />
+            <path d="M55 18l3-11 7 7z" fill="#DC2626" stroke="#FECACA" strokeWidth="0.8" />
+            <circle cx="55.5" cy="18" r="2.5" fill="#FEF08A" />
+          </svg>
+        );
+
+      case 'bola':
+        return (
+          <svg viewBox="0 0 80 80" className="w-full h-full" aria-hidden="true">
+            <ellipse cx="40" cy="69" rx="18" ry="4" fill="#000000" opacity="0.32" />
+            <g className={animate ? 'nz-gift-ball' : ''} style={{ transformOrigin: '40px 38px' }}>
+              <defs>
+                <radialGradient id={`bl-${uid}`} cx="34%" cy="30%" r="68%">
+                  <stop offset="0%" stopColor="#FFFFFF" />
+                  <stop offset="70%" stopColor="#E2E8F0" />
+                  <stop offset="100%" stopColor="#94A3B8" />
+                </radialGradient>
+              </defs>
+              <circle cx="40" cy="38" r="22" fill={`url(#bl-${uid})`} stroke="#334155" strokeWidth="1.6" />
+              {/* Center Pentagon */}
+              <polygon points="40,29 48,35 45,44 35,44 32,35" fill="#1E293B" />
+              {/* Outer Patches */}
+              <polygon points="40,16 45,21 35,21" fill="#1E293B" />
+              <polygon points="60,31 55,37 58,43 62,38" fill="#1E293B" />
+              <polygon points="20,31 25,37 22,43 18,38" fill="#1E293B" />
+              <polygon points="32,57 36,52 44,52 48,57" fill="#1E293B" />
+              <path
+                d="M40 29V21M48 35l7 2M45 44l-1 8M35 44l1 8M32 35l-7 2"
+                stroke="#334155"
+                strokeWidth="1.6"
+              />
+            </g>
+            <path
+              d="M64 16l1.5 3.5 3.5 1.5-3.5 1.5-1.5 3.5-1.5-3.5-3.5-1.5 3.5-1.5z"
+              fill="#4ADE80"
+              style={animate ? { animation: 'twinkle 1.6s ease-in-out infinite' } : undefined}
+            />
+          </svg>
+        );
+
+      case 'beruang_coklat':
+      case 'beruang_pink': {
+        const isPink = giftId === 'beruang_pink';
+        const furMain = isPink ? '#FB7185' : '#C27838';
+        const furDark = isPink ? '#E11D48' : '#854D0E';
+        const furInner = isPink ? '#FCE7F3' : '#FDE68A';
+        return (
+          <svg
+            viewBox="0 0 80 80"
+            className={`w-full h-full ${animate ? 'nz-gift-bob' : ''}`}
+            aria-hidden="true"
+          >
+            {/* Ears */}
+            <circle cx="23" cy="22" r="9" fill={furMain} stroke={furDark} strokeWidth="1.2" />
+            <circle cx="23" cy="22" r="5" fill={furInner} />
+            <circle cx="57" cy="22" r="9" fill={furMain} stroke={furDark} strokeWidth="1.2" />
+            <circle cx="57" cy="22" r="5" fill={furInner} />
+            {/* Body */}
+            <ellipse cx="40" cy="56" rx="18" ry="15" fill={furMain} stroke={furDark} strokeWidth="1.2" />
+            <ellipse cx="40" cy="57" rx="11" ry="10" fill={furInner} opacity="0.9" />
+            {/* Head */}
+            <circle cx="40" cy="34" r="19" fill={furMain} stroke={furDark} strokeWidth="1.2" />
+            {/* Muzzle */}
+            <ellipse cx="40" cy="39" rx="8.5" ry="6.5" fill={furInner} />
+            <ellipse cx="40" cy="36.5" rx="3.2" ry="2.2" fill="#1F2937" />
+            <path d="M40 38.7v2.2M37.5 41.5c1.5 1.3 3.5 1.3 5 0" stroke="#1F2937" strokeWidth="1.5" strokeLinecap="round" fill="none" />
+            {/* Eyes + Blush */}
+            <circle cx="32" cy="31" r="2.6" fill="#111827" />
+            <circle cx="31.2" cy="30.2" r="0.9" fill="#FFFFFF" />
+            <circle cx="48" cy="31" r="2.6" fill="#111827" />
+            <circle cx="47.2" cy="30.2" r="0.9" fill="#FFFFFF" />
+            <ellipse cx="27" cy="36" rx="3.2" ry="1.8" fill="#F43F5E" opacity="0.45" />
+            <ellipse cx="53" cy="36" rx="3.2" ry="1.8" fill="#F43F5E" opacity="0.45" />
+            {/* Paws & Held Heart */}
+            <circle cx="25" cy="54" r="6" fill={furMain} stroke={furDark} strokeWidth="1" />
+            <circle cx="55" cy="54" r="6" fill={furMain} stroke={furDark} strokeWidth="1" />
+            <path
+              d="M40 63c-.6 0-9-5.5-9-11.5 0-3 2.3-5.2 5-5.2 1.7 0 3.2.9 4 2.2.8-1.3 2.3-2.2 4-2.2 2.7 0 5 2.2 5 5.2 0 6-8.4 11.5-9 11.5z"
+              fill={isPink ? '#EC4899' : '#EF4444'}
+              stroke="#FFF1F2"
+              strokeWidth="1.2"
+              style={animate ? { animation: 'heart-bounce 1.6s ease-in-out infinite', transformOrigin: '40px 55px' } : undefined}
+            />
+          </svg>
+        );
+      }
+
+      case 'kue_ultah':
+        return (
+          <svg
+            viewBox="0 0 80 80"
+            className={`w-full h-full ${animate ? 'nz-gift-bob' : ''}`}
+            aria-hidden="true"
+          >
+            {/* Plate */}
+            <ellipse cx="40" cy="68" rx="28" ry="5" fill="#E2E8F0" />
+            {/* Bottom Tier */}
+            <rect x="17" y="46" width="46" height="20" rx="5" fill="#F472B6" stroke="#FCE7F3" strokeWidth="1.2" />
+            <path d="M17 50c4 4 8 4 11 0s8 4 12 0 8 4 12 0 7 4 11 0v-4H17v4z" fill="#FFFBEB" />
+            {/* Top Tier */}
+            <rect x="24" y="30" width="32" height="16" rx="4" fill="#FBBF24" stroke="#FEF3C7" strokeWidth="1.2" />
+            <path d="M24 34c4 3 7 3 11 0s7 3 10 0 7 3 11 0v-4H24v4z" fill="#FFFFFF" />
+            {/* Strawberries */}
+            <circle cx="30" cy="29" r="3" fill="#EF4444" />
+            <circle cx="50" cy="29" r="3" fill="#EF4444" />
+            {/* Candle */}
+            <rect x="38" y="17" width="4" height="13" rx="1.5" fill="#38BDF8" />
+            {/* Animated Flame */}
+            <path
+              d="M40 6c2.5 3.2 3.8 5.4 3.8 7.6a3.8 3.8 0 1 1-7.6 0c0-2.2 1.3-4.4 3.8-7.6z"
+              fill="#F59E0B"
+              style={animate ? { animation: 'flicker 0.9s ease-in-out infinite', transformOrigin: '40px 15px' } : undefined}
+            />
+            <circle cx="40" cy="13.2" r="1.7" fill="#FEF08A" />
+            {/* Confetti */}
+            <circle cx="16" cy="22" r="2" fill="#38BDF8" />
+            <circle cx="64" cy="20" r="2" fill="#FACC15" />
+            <circle cx="66" cy="36" r="1.8" fill="#4ADE80" />
+          </svg>
+        );
+
+      case 'gelang_cewe':
+        return (
+          <svg
+            viewBox="0 0 80 80"
+            className={`w-full h-full ${animate ? 'nz-gift-bob' : ''}`}
+            aria-hidden="true"
+          >
+            {/* Pearl & Rose-gold Ring */}
+            <ellipse cx="40" cy="36" rx="23" ry="17" fill="none" stroke="#F9A8D4" strokeWidth="4.5" />
+            {[0, 30, 60, 120, 150, 180, 210, 240, 270, 300, 330].map((deg) => {
+              const rad = (deg * Math.PI) / 180;
+              const cx = 40 + Math.cos(rad) * 23;
+              const cy = 36 + Math.sin(rad) * 17;
+              return <circle key={deg} cx={cx} cy={cy} r="3.8" fill="#FFF1F2" stroke="#F472B6" strokeWidth="1.2" />;
+            })}
+            {/* Dangling Heart Charm */}
+            <g className={animate ? 'nz-gift-charm' : ''} style={{ transformOrigin: '40px 52px' }}>
+              <circle cx="40" cy="53" r="2.5" fill="#FDE68A" />
+              <path
+                d="M40 72c-.8 0-11-6.5-11-13 0-3.5 2.8-6 6-6 2 0 3.8 1 5 2.6 1.2-1.6 3-2.6 5-2.6 3.2 0 6 2.5 6 6 0 6.5-10.2 13-11 13z"
+                fill="#EC4899"
+                stroke="#FDE68A"
+                strokeWidth="1.6"
+              />
+              <circle cx="36" cy="59" r="1.5" fill="#FFFFFF" opacity="0.7" />
+            </g>
+          </svg>
+        );
+
+      case 'gelang_cowo':
+        return (
+          <svg
+            viewBox="0 0 80 80"
+            className={`w-full h-full ${animate ? 'nz-gift-bob' : ''}`}
+            aria-hidden="true"
+          >
+            {/* Obsidian & Blue Metallic Bracelet */}
+            <ellipse cx="40" cy="36" rx="23" ry="17" fill="none" stroke="#1E293B" strokeWidth="7" />
+            <ellipse cx="40" cy="36" rx="23" ry="17" fill="none" stroke="#38BDF8" strokeWidth="2" strokeDasharray="7 5" />
+            {/* Metallic Clasp */}
+            <rect x="33" y="16" width="14" height="6" rx="2.5" fill="#94A3B8" stroke="#E2E8F0" strokeWidth="1" />
+            {/* Dangling Crown/Shield Charm */}
+            <g className={animate ? 'nz-gift-charm' : ''} style={{ transformOrigin: '40px 52px' }}>
+              <circle cx="40" cy="53" r="2.5" fill="#38BDF8" />
+              <path
+                d="M31 57h18l-2 11-7 5-7-5-2-11z"
+                fill="#0F172A"
+                stroke="#38BDF8"
+                strokeWidth="1.8"
+              />
+              <path d="M35 63l3-4 2 2 2-2 3 4z" fill="#60A5FA" />
+            </g>
+          </svg>
+        );
+
+      case 'medali':
+        return (
+          <svg
+            viewBox="0 0 80 80"
+            className={`w-full h-full ${animate ? 'nz-gift-charm' : ''}`}
+            aria-hidden="true"
+          >
+            <defs>
+              <linearGradient id={`md-${uid}`} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#FEF08A" />
+                <stop offset="50%" stopColor="#FACC15" />
+                <stop offset="100%" stopColor="#B45309" />
+              </linearGradient>
+            </defs>
+            {/* Ribbon */}
+            <path d="M24 10h12l6 24H32z" fill="#EF4444" />
+            <path d="M56 10H44l-6 24h10z" fill="#2563EB" />
+            {/* Medal */}
+            <circle cx="40" cy="50" r="20" fill={`url(#md-${uid})`} stroke="#FEF9C3" strokeWidth="2" />
+            <circle cx="40" cy="50" r="15" fill="none" stroke="#D97706" strokeWidth="1.5" />
+            {/* Star */}
+            <path
+              d="M40 38l3.3 6.8 7.5 1.1-5.4 5.3 1.3 7.4L40 55l-6.7 3.6 1.3-7.4-5.4-5.3 7.5-1.1z"
+              fill="#FFFBEB"
+            />
+            <path
+              d="M61 31l1.5 3.5 3.5 1.5-3.5 1.5-1.5 3.5-1.5-3.5-3.5-1.5 3.5-1.5z"
+              fill="#FEF08A"
+              style={animate ? { animation: 'twinkle 1.6s ease-in-out infinite' } : undefined}
+            />
+          </svg>
+        );
+
+      case 'cincin':
+        return (
+          <svg
+            viewBox="0 0 80 80"
+            className={`w-full h-full ${animate ? 'nz-gift-bob' : ''}`}
+            aria-hidden="true"
+          >
+            <defs>
+              <linearGradient id={`dm-${uid}`} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#ECFEFF" />
+                <stop offset="50%" stopColor="#67E8F9" />
+                <stop offset="100%" stopColor="#818CF8" />
+              </linearGradient>
+            </defs>
+            {/* Ring Band */}
+            <circle cx="40" cy="49" r="19" fill="none" stroke="#CBD5E1" strokeWidth="6" />
+            <circle cx="40" cy="49" r="19" fill="none" stroke="#F8FAFC" strokeWidth="2" />
+            {/* Diamond */}
+            <polygon
+              points="40,12 53,23 40,36 27,23"
+              fill={`url(#dm-${uid})`}
+              stroke="#FFFFFF"
+              strokeWidth="1.5"
+            />
+            <path d="M27 23h26M34 17l6 19 6-19" stroke="#FFFFFF" strokeWidth="1.1" fill="none" opacity="0.8" />
+            {/* Sparkles */}
+            <path
+              d="M19 15l1.6 3.8 3.8 1.6-3.8 1.6-1.6 3.8-1.6-3.8-3.8-1.6 3.8-1.6z"
+              fill="#A5F3FC"
+              style={animate ? { animation: 'twinkle 1.4s ease-in-out infinite' } : undefined}
+            />
+            <path
+              d="M61 15l1.4 3.4 3.4 1.4-3.4 1.4-1.4 3.4-1.4-3.4-3.4-1.4 3.4-1.4z"
+              fill="#FEF08A"
+              style={animate ? { animation: 'twinkle 1.7s ease-in-out 0.4s infinite' } : undefined}
+            />
+          </svg>
+        );
+
+      case 'kotak_cincin':
+        return (
+          <svg
+            viewBox="0 0 80 80"
+            className={`w-full h-full ${animate ? 'nz-gift-bob' : ''}`}
+            aria-hidden="true"
+          >
+            <defs>
+              <linearGradient id={`rbx-${uid}`} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#FB7185" />
+                <stop offset="50%" stopColor="#E11D48" />
+                <stop offset="100%" stopColor="#881337" />
+              </linearGradient>
+              <linearGradient id={`rbl-${uid}`} x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#FFF1F2" />
+                <stop offset="100%" stopColor="#FECDD3" />
+              </linearGradient>
+              <linearGradient id={`rdm-${uid}`} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#ECFEFF" />
+                <stop offset="45%" stopColor="#67E8F9" />
+                <stop offset="100%" stopColor="#818CF8" />
+              </linearGradient>
+            </defs>
+            {/* Open Hinged Velvet Lid */}
+            <path
+              d="M17 34c0-11 8-20 23-20s23 9 23 20v6H17v-6z"
+              fill={`url(#rbx-${uid})`}
+              stroke="#FDA4AF"
+              strokeWidth="1.4"
+            />
+            {/* Soft Satin Lid Interior */}
+            <path
+              d="M21 34c0-8.5 6.5-15.5 19-15.5s19 7 19 15.5v4H21v-4z"
+              fill={`url(#rbl-${uid})`}
+            />
+            {/* Velvet Base Box */}
+            <rect
+              x="13"
+              y="38"
+              width="54"
+              height="27"
+              rx="8"
+              fill={`url(#rbx-${uid})`}
+              stroke="#FECDD3"
+              strokeWidth="1.4"
+            />
+            {/* Inner Cushion Bed */}
+            <rect x="18" y="38" width="44" height="10" rx="4.5" fill="#9F1239" stroke="#FB7185" strokeWidth="0.9" />
+            <path d="M25 43h30" stroke="#4C0519" strokeWidth="2.4" strokeLinecap="round" />
+            {/* Gold Clasp & Trim */}
+            <rect x="13" y="48" width="54" height="2" fill="#FACC15" opacity="0.7" />
+            <circle cx="40" cy="49" r="3.4" fill="#FDE047" stroke="#FFFBEB" strokeWidth="1" />
+            {/* Platinum Ring Rising from Slot */}
+            <path
+              d="M29 44c0-7.5 4.9-13 11-13s11 5.5 11 13"
+              fill="none"
+              stroke="#E2E8F0"
+              strokeWidth="4.6"
+              strokeLinecap="round"
+            />
+            <path
+              d="M30.5 43c0-6.2 4.3-11 9.5-11s9.5 4.8 9.5 11"
+              fill="none"
+              stroke="#FFFFFF"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+            />
+            {/* Solitaire Diamond */}
+            <polygon
+              points="40,18 49,25 40,34 31,25"
+              fill={`url(#rdm-${uid})`}
+              stroke="#FFFFFF"
+              strokeWidth="1.3"
+            />
+            <path d="M31 25h18M36 21l4 13 4-13" stroke="#FFFFFF" strokeWidth="0.95" fill="none" opacity="0.85" />
+            {/* Sparkles & Mini Heart */}
+            <path
+              d="M17 17l1.5 3.6 3.6 1.5-3.6 1.5-1.5 3.6-1.5-3.6-3.6-1.5 3.6-1.5z"
+              fill="#A5F3FC"
+              style={animate ? { animation: 'twinkle 1.35s ease-in-out infinite' } : undefined}
+            />
+            <path
+              d="M63 18l1.4 3.2 3.2 1.4-3.2 1.4-1.4 3.2-1.4-3.2-3.2-1.4 3.2-1.4z"
+              fill="#FEF08A"
+              style={animate ? { animation: 'twinkle 1.65s ease-in-out 0.35s infinite' } : undefined}
+            />
+            <path
+              d="M62 61c-.4 0-4.5-2.8-4.5-5.8 0-1.6 1.2-2.8 2.6-2.8.9 0 1.6.4 1.9 1.1.3-.7 1-1.1 1.9-1.1 1.4 0 2.6 1.2 2.6 2.8 0 3-4.1 5.8-4.5 5.8z"
+              fill="#FDA4AF"
+              style={animate ? { animation: 'heart-bounce 1.6s ease-in-out infinite', transformOrigin: '62px 57px' } : undefined}
+            />
+          </svg>
+        );
+
+      case 'mahkota':
+        return (
+          <svg
+            viewBox="0 0 80 80"
+            className={`w-full h-full ${animate ? 'nz-gift-bob' : ''}`}
+            aria-hidden="true"
+          >
+            <defs>
+              <linearGradient id={`cr-${uid}`} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#FEF08A" />
+                <stop offset="50%" stopColor="#FACC15" />
+                <stop offset="100%" stopColor="#EA580C" />
+              </linearGradient>
+            </defs>
+            <path
+              d="M14 55L10 26l17 12 13-18 13 18 17-12-4 29H14z"
+              fill={`url(#cr-${uid})`}
+              stroke="#FFFBEB"
+              strokeWidth="1.6"
+              strokeLinejoin="round"
+            />
+            <rect x="14" y="55" width="52" height="9" rx="3.5" fill="#D97706" stroke="#FEF08A" strokeWidth="1.3" />
+            {/* Crown Gems */}
+            <circle cx="10" cy="24" r="3" fill="#FEF08A" />
+            <circle cx="40" cy="18" r="3.8" fill="#FEF08A" />
+            <circle cx="70" cy="24" r="3" fill="#FEF08A" />
+            <circle cx="40" cy="45" r="4.2" fill="#EF4444" stroke="#FFF1F2" strokeWidth="1.2" />
+            <circle cx="25" cy="47" r="3" fill="#38BDF8" stroke="#E0F2FE" strokeWidth="1" />
+            <circle cx="55" cy="47" r="3" fill="#38BDF8" stroke="#E0F2FE" strokeWidth="1" />
+          </svg>
+        );
+
+      case 'tongkat_sihir':
+        return (
+          <svg
+            viewBox="0 0 80 80"
+            className={`w-full h-full ${animate ? 'nz-gift-bob' : ''}`}
+            aria-hidden="true"
+          >
+            <defs>
+              <linearGradient id={`wd-${uid}`} x1="0" y1="1" x2="1" y2="0">
+                <stop offset="0%" stopColor="#1E1B4B" />
+                <stop offset="60%" stopColor="#312E81" />
+                <stop offset="100%" stopColor="#6366F1" />
+              </linearGradient>
+              <radialGradient id={`ws-${uid}`} cx="40%" cy="35%" r="70%">
+                <stop offset="0%" stopColor="#FEF9C3" />
+                <stop offset="50%" stopColor="#FACC15" />
+                <stop offset="100%" stopColor="#F59E0B" />
+              </radialGradient>
+              <linearGradient id={`wt-${uid}`} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#FDE047" />
+                <stop offset="50%" stopColor="#EC4899" />
+                <stop offset="100%" stopColor="#38BDF8" />
+              </linearGradient>
+            </defs>
+            {/* Magic Stardust Ribbon Swirl */}
+            <path
+              d="M52 24c10-6 18 4 12 13-5 8-18 6-22 14-3 6 4 12 11 10"
+              fill="none"
+              stroke={`url(#wt-${uid})`}
+              strokeWidth="3.2"
+              strokeLinecap="round"
+              opacity="0.88"
+            />
+            {/* Wand Shaft */}
+            <g transform="rotate(-42 40 42)">
+              <rect
+                x="11"
+                y="38.5"
+                width="44"
+                height="6.4"
+                rx="3.2"
+                fill={`url(#wd-${uid})`}
+                stroke="#C7D2FE"
+                strokeWidth="1"
+              />
+              {/* Classic White Tip & Gold Collar */}
+              <rect x="11" y="38.5" width="9" height="6.4" rx="2.5" fill="#F8FAFC" />
+              <rect x="48" y="38" width="5" height="7.4" rx="1.5" fill="#FACC15" />
+            </g>
+            {/* Glowing 5-Point Star Tip */}
+            <circle cx="53" cy="25" r="13" fill="#FDE047" opacity="0.24" />
+            <path
+              d="M53 10l4 8.5 9.2 1.2-6.7 6.4 1.7 9.1L53 30.8l-8.2 4.4 1.7-9.1-6.7-6.4 9.2-1.2z"
+              fill={`url(#ws-${uid})`}
+              stroke="#FFFBEB"
+              strokeWidth="1.4"
+              strokeLinejoin="round"
+            />
+            <circle cx="50.5" cy="21.5" r="2.2" fill="#FFFFFF" opacity="0.75" />
+            {/* Twinkling 4-point Stardust */}
+            <path
+              d="M27 17l1.8 4.2 4.2 1.8-4.2 1.8-1.8 4.2-1.8-4.2-4.2-1.8 4.2-1.8z"
+              fill="#FEF08A"
+              style={animate ? { animation: 'twinkle 1.4s ease-in-out infinite' } : undefined}
+            />
+            <path
+              d="M65 44l1.4 3.4 3.4 1.4-3.4 1.4-1.4 3.4-1.4-3.4-3.4-1.4 3.4-1.4z"
+              fill="#A5F3FC"
+              style={animate ? { animation: 'twinkle 1.7s ease-in-out 0.45s infinite' } : undefined}
+            />
+            <circle
+              cx="38"
+              cy="61"
+              r="2.3"
+              fill="#F9A8D4"
+              style={animate ? { animation: 'twinkle 1.9s ease-in-out 0.8s infinite' } : undefined}
+            />
+            <circle
+              cx="19"
+              cy="34"
+              r="1.9"
+              fill="#C4B5FD"
+              style={animate ? { animation: 'twinkle 1.6s ease-in-out 0.3s infinite' } : undefined}
+            />
+          </svg>
+        );
+
+      case 'kemerdekaan':
+        return (
+          <svg
+            viewBox="0 0 80 80"
+            className={`w-full h-full ${animate ? 'nz-gift-bob' : ''}`}
+            aria-hidden="true"
+          >
+            <defs>
+              <linearGradient id={`id-pole-${uid}`} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#FEF08A" />
+                <stop offset="100%" stopColor="#D97706" />
+              </linearGradient>
+            </defs>
+            {/* Festive Bunting Rope Top Right */}
+            <path d="M14 14Q46 21 71 13" fill="none" stroke="#FEF08A" strokeWidth="1.4" />
+            <polygon points="36,16 42,16 39,23" fill="#EF4444" />
+            <polygon points="44,16 50,16 47,23" fill="#F8FAFC" />
+            <polygon points="52,16 58,15 55,22" fill="#EF4444" />
+            <polygon points="60,15 66,14 63,21" fill="#F8FAFC" />
+
+            {/* Flagpole & Waving Merah Putih Flag (Left) */}
+            <rect x="11" y="12" width="3.5" height="56" rx="1.75" fill={`url(#id-pole-${uid})`} />
+            <circle cx="12.75" cy="11" r="3" fill="#FACC15" stroke="#FFFBEB" strokeWidth="0.9" />
+            <rect x="7" y="65" width="12" height="4.5" rx="2" fill="#B45309" />
+            <path
+              d="M14.5 14c7.5-3 15 3 22.5 0 4-1.6 7-1 9.5.8v9.5c-2.5-1.8-5.5-2.4-9.5-.8-7.5 3-15-3-22.5 0z"
+              fill="#EF4444"
+              stroke="#FCA5A5"
+              strokeWidth="0.8"
+            />
+            <path
+              d="M14.5 23.5c7.5-3 15 3 22.5 0 4-1.6 7-1 9.5.8v9.5c-2.5-1.8-5.5-2.4-9.5-.8-7.5 3-15-3-22.5 0z"
+              fill="#F8FAFC"
+              stroke="#E2E8F0"
+              strokeWidth="0.8"
+            />
+
+            {/* Lomba Makan Kerupuk (Top-Right Hanging Kerupuk) */}
+            <line x1="60" y1="15" x2="60" y2="27" stroke="#EF4444" strokeWidth="1.4" />
+            <path
+              d="M54 31c0-3.8 2.8-6 6-6s6 2.2 6 6c0 2.2-1.2 3.8-1.8 4.8 1 1.4.4 4.2-2 4.6-1.4.2-2.2-.3-2.2-.3s-.8.5-2.2.3c-2.4-.4-3-3.2-2-4.6-.6-1-1.8-2.6-1.8-4.8z"
+              fill="#FEF3C7"
+              stroke="#F59E0B"
+              strokeWidth="1.3"
+            />
+            <circle cx="58" cy="31" r="1.3" fill="#FDE68A" />
+            <circle cx="62" cy="33" r="1.2" fill="#FDE68A" />
+
+            {/* Lomba Balap Karung (Cute Contestant Hopping in Burlap Sack) */}
+            {/* Cheering Arms */}
+            <path d="M35 47l-6-6M53 47l6-6" stroke="#FDBA74" strokeWidth="3.6" strokeLinecap="round" />
+            {/* Head + Merah Putih Headband */}
+            <circle cx="44" cy="40" r="7.5" fill="#FDBA74" stroke="#9A3412" strokeWidth="1" />
+            <rect x="36.5" y="34.5" width="15" height="3" rx="1.2" fill="#EF4444" />
+            <rect x="36.5" y="37" width="15" height="2" rx="0.8" fill="#FFFFFF" />
+            <circle cx="41.5" cy="41.5" r="1.1" fill="#1E293B" />
+            <circle cx="46.5" cy="41.5" r="1.1" fill="#1E293B" />
+            <path d="M41.5 44.2c1.4 1.4 3.6 1.4 5 0" fill="none" stroke="#9A3412" strokeWidth="1.2" strokeLinecap="round" />
+            {/* Burlap Sack (Karung Goni) */}
+            <path
+              d="M34 49h20l3 16c.5 2.5-1.5 5-4.5 5h-17c-3 0-5-2.5-4.5-5l3-16z"
+              fill="#D97706"
+              stroke="#FEF3C7"
+              strokeWidth="1.2"
+              strokeLinejoin="round"
+            />
+            <path d="M33 50c4 2 18 2 22 0" fill="none" stroke="#92400E" strokeWidth="2" />
+            <path d="M38 56l12 8M50 56l-12 8" stroke="#92400E" strokeWidth="1.1" opacity="0.55" />
+
+            {/* Mini Trophy / Winner Sparkles */}
+            <path
+              d="M66 52l1.6 3.8 3.8 1.6-3.8 1.6-1.6 3.8-1.6-3.8-3.8-1.6 3.8-1.6z"
+              fill="#FACC15"
+              style={animate ? { animation: 'twinkle 1.4s ease-in-out infinite' } : undefined}
+            />
+            <circle
+              cx="24"
+              cy="55"
+              r="2.2"
+              fill="#EF4444"
+              style={animate ? { animation: 'twinkle 1.6s ease-in-out 0.35s infinite' } : undefined}
+            />
+          </svg>
+        );
+
+      case 'lebaran':
+        return (
+          <svg
+            viewBox="0 0 80 80"
+            className={`w-full h-full ${animate ? 'nz-gift-charm' : ''}`}
+            aria-hidden="true"
+          >
+            {/* Glowing Crescent Moon Top Right */}
+            <path
+              d="M58 12a10 10 0 1 0 11 14.5A8 8 0 0 1 58 12z"
+              fill="#FACC15"
+              stroke="#FEF08A"
+              strokeWidth="1"
+            />
+            {/* Hanging Palm Ribbon */}
+            <path d="M36 9c-2 6-1 11 0 15M44 9c2 6 1 11 0 15" stroke="#84CC16" strokeWidth="2.5" strokeLinecap="round" fill="none" />
+            {/* Diamond Woven Ketupat */}
+            <polygon
+              points="40,21 61,42 40,63 19,42"
+              fill="#22C55E"
+              stroke="#FEF08A"
+              strokeWidth="1.6"
+              strokeLinejoin="round"
+            />
+            {/* Weave Pattern */}
+            <polygon points="40,28 54,42 40,56 26,42" fill="#4ADE80" opacity="0.65" />
+            <path
+              d="M30 32l20 20M50 32L30 52M24 37l19 19M56 37L37 56"
+              stroke="#14532D"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+            />
+            {/* Bottom Tassel Ribbons */}
+            <path d="M37 62l-5 10M43 62l5 10" stroke="#84CC16" strokeWidth="2.8" strokeLinecap="round" />
+            <path
+              d="M17 22l1.5 3.5 3.5 1.5-3.5 1.5-1.5 3.5-1.5-3.5-3.5-1.5 3.5-1.5z"
+              fill="#FEF08A"
+              style={animate ? { animation: 'twinkle 1.5s ease-in-out infinite' } : undefined}
+            />
+          </svg>
+        );
+
+      case 'natal':
+        return (
+          <svg
+            viewBox="0 0 80 80"
+            className={`w-full h-full ${animate ? 'nz-gift-bob' : ''}`}
+            aria-hidden="true"
+          >
+            {/* Trunk & Base */}
+            <rect x="35" y="57" width="10" height="11" rx="2" fill="#92400E" />
+            {/* Tree Layers */}
+            <polygon points="40,33 65,59 15,59" fill="#15803D" stroke="#4ADE80" strokeWidth="1.2" strokeLinejoin="round" />
+            <polygon points="40,22 60,44 20,44" fill="#16A34A" stroke="#86EFAC" strokeWidth="1.2" strokeLinejoin="round" />
+            <polygon points="40,14 53,30 27,30" fill="#22C55E" stroke="#BBF7D0" strokeWidth="1.2" strokeLinejoin="round" />
+            {/* Garland */}
+            <path d="M29 30c6 4 16 4 22 0M23 44c9 5 25 5 34 0" fill="none" stroke="#FEF08A" strokeWidth="1.7" strokeLinecap="round" />
+            {/* Topper Star */}
+            <path
+              d="M40 5l2.3 4.8 5.2.7-3.8 3.6.9 5.2L40 16.8l-4.6 2.5.9-5.2-3.8-3.6 5.2-.7z"
+              fill="#FACC15"
+              stroke="#FFFBEB"
+              strokeWidth="1"
+              style={animate ? { animation: 'twinkle 1.4s ease-in-out infinite', transformOrigin: '40px 13px' } : undefined}
+            />
+            {/* Ornaments */}
+            <circle cx="34" cy="36" r="2.6" fill="#EF4444" />
+            <circle cx="46" cy="38" r="2.6" fill="#38BDF8" />
+            <circle cx="30" cy="51" r="2.8" fill="#FACC15" />
+            <circle cx="41" cy="49" r="2.8" fill="#EC4899" />
+            <circle cx="51" cy="52" r="2.8" fill="#EF4444" />
+            {/* Mini Gift Under Tree */}
+            <rect x="49" y="59" width="14" height="10" rx="2" fill="#EF4444" stroke="#FEF08A" strokeWidth="1" />
+            <path d="M56 59v10M49 64h14" stroke="#FACC15" strokeWidth="1.6" />
+          </svg>
+        );
+
+      case 'valentine':
+        return (
+          <svg
+            viewBox="0 0 80 80"
+            className={`w-full h-full ${animate ? 'nz-gift-bob' : ''}`}
+            aria-hidden="true"
+          >
+            <defs>
+              <linearGradient id={`vbq-${uid}`} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#FFF1F2" />
+                <stop offset="100%" stopColor="#F9A8D4" />
+              </linearGradient>
+              <linearGradient id={`vbx-${uid}`} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#FB7185" />
+                <stop offset="100%" stopColor="#E11D48" />
+              </linearGradient>
+            </defs>
+
+            {/* Left/Back: Buket Bunga Cantik */}
+            {/* Green Leaves */}
+            <path d="M16 32c-5-4-7-10-4-14 4 1 7 6 7 12z" fill="#22C55E" />
+            <path d="M36 30c5-5 6-11 3-15-4 1-7 6-6 13z" fill="#4ADE80" />
+            {/* Bouquet Wrap Flare */}
+            <path d="M11 32c5-4 25-4 30 0l-9 29H19z" fill="#F472B6" stroke="#FFF1F2" strokeWidth="1" />
+            <path d="M13 35l13 27 11-27c-6 3-18 3-24 0z" fill={`url(#vbq-${uid})`} stroke="#FECDD3" strokeWidth="1" />
+            {/* Roses / Tulips Inside Bouquet */}
+            <circle cx="19" cy="26" r="5.8" fill="#F43F5E" stroke="#FFE4E6" strokeWidth="1" />
+            <path d="M17 25c1.2-1.5 3.2-1.5 4.2 0" fill="none" stroke="#FFF1F2" strokeWidth="1.1" strokeLinecap="round" />
+            <circle cx="32" cy="25" r="5.8" fill="#EC4899" stroke="#FCE7F3" strokeWidth="1" />
+            <path d="M30 24c1.2-1.5 3.2-1.5 4.2 0" fill="none" stroke="#FFF1F2" strokeWidth="1.1" strokeLinecap="round" />
+            <circle cx="25.5" cy="19" r="6.6" fill="#E11D48" stroke="#FFF1F2" strokeWidth="1.1" />
+            <path d="M23 18.5c1.5-1.8 3.8-1.8 5 0" fill="none" stroke="#FFE4E6" strokeWidth="1.2" strokeLinecap="round" />
+            {/* Bouquet Bow */}
+            <path d="M26 48l-6-4v8zM26 48l6-4v8z" fill="#E11D48" stroke="#FFF1F2" strokeWidth="0.9" />
+            <circle cx="26" cy="48" r="2.3" fill="#FACC15" />
+
+            {/* Right/Front: Box Coklat Valentine */}
+            <rect
+              x="35"
+              y="39"
+              width="34"
+              height="27"
+              rx="6"
+              fill={`url(#vbx-${uid})`}
+              stroke="#FFF1F2"
+              strokeWidth="1.3"
+            />
+            {/* Cocoa Tray */}
+            <rect x="38.5" y="42.5" width="27" height="20" rx="4" fill="#451A03" stroke="#92400E" strokeWidth="1" />
+            {/* 4 Cute Chocolates Inside */}
+            {/* Top-left heart choco */}
+            <path
+              d="M45.5 51.5c-.3 0-4-2.4-4-5 0-1.4 1.1-2.4 2.4-2.4.8 0 1.4.4 1.6 1 .2-.6.8-1 1.6-1 1.3 0 2.4 1 2.4 2.4 0 2.6-3.7 5-4 5z"
+              fill="#F472B6"
+              stroke="#FDF2F8"
+              strokeWidth="0.8"
+            />
+            {/* Top-right square milk choco */}
+            <rect x="53" y="44.5" width="9.5" height="7" rx="1.8" fill="#B45309" stroke="#FDE68A" strokeWidth="0.7" />
+            <path d="M54.5 47.5l6.5 1.5" stroke="#FEF3C7" strokeWidth="1" strokeLinecap="round" />
+            {/* Bottom-left dark choco square */}
+            <rect x="41" y="53.5" width="9.5" height="7" rx="1.8" fill="#78350F" stroke="#D97706" strokeWidth="0.7" />
+            <path d="M43 56h5.5" stroke="#F472B6" strokeWidth="1" strokeLinecap="round" />
+            {/* Bottom-right caramel heart choco */}
+            <path
+              d="M58 61c-.3 0-4-2.4-4-5 0-1.4 1.1-2.4 2.4-2.4.8 0 1.4.4 1.6 1 .2-.6.8-1 1.6-1 1.3 0 2.4 1 2.4 2.4 0 2.6-3.7 5-4 5z"
+              fill="#D97706"
+              stroke="#FEF08A"
+              strokeWidth="0.8"
+            />
+
+            {/* Floating Love Hearts & Sparkles */}
+            <path
+              d="M52 24c-.4 0-5-3-5-6.2 0-1.8 1.4-3.1 3-3.1 1 0 1.7.5 2 1.2.3-.7 1-1.2 2-1.2 1.6 0 3 1.3 3 3.1 0 3.2-4.6 6.2-5 6.2z"
+              fill="#F43F5E"
+              stroke="#FFF1F2"
+              strokeWidth="0.9"
+              style={animate ? { animation: 'heart-bounce 1.5s ease-in-out infinite', transformOrigin: '52px 19px' } : undefined}
+            />
+            <path
+              d="M65 29l1.4 3.2 3.2 1.4-3.2 1.4-1.4 3.2-1.4-3.2-3.2-1.4 3.2-1.4z"
+              fill="#FEF08A"
+              style={animate ? { animation: 'twinkle 1.45s ease-in-out infinite' } : undefined}
+            />
+          </svg>
+        );
+
+      case 'tahun_baru':
+        return (
+          <svg
+            viewBox="0 0 80 80"
+            className={`w-full h-full ${animate ? 'nz-gift-bob' : ''}`}
+            aria-hidden="true"
+          >
+            {/* Bursting Fireworks Rays */}
+            <g strokeLinecap="round">
+              <path d="M42 32V12M42 32l14-14M42 32h20M42 32l14 14M42 32l-14-14M42 32H22" stroke="#FACC15" strokeWidth="2.6" />
+              <path d="M42 32l8-18M42 32l19-7M42 32l-8-18M42 32l-19-7" stroke="#38BDF8" strokeWidth="2.2" />
+            </g>
+            {/* Burst Dots */}
+            <circle cx="42" cy="11" r="2.6" fill="#FEF08A" />
+            <circle cx="57" cy="17" r="2.6" fill="#F472B6" />
+            <circle cx="63" cy="32" r="2.6" fill="#38BDF8" />
+            <circle cx="27" cy="17" r="2.6" fill="#4ADE80" />
+            <circle cx="21" cy="32" r="2.6" fill="#FACC15" />
+            {/* Party Popper Cone */}
+            <polygon points="15,66 26,42 39,55" fill="#F59E0B" stroke="#FEF08A" strokeWidth="1.5" strokeLinejoin="round" />
+            <path d="M21 53l10 10M24 47l10 10" stroke="#EF4444" strokeWidth="2.4" />
+            {/* Twinkling Stars */}
+            <path
+              d="M61 52l1.6 3.8 3.8 1.6-3.8 1.6-1.6 3.8-1.6-3.8-3.8-1.6 3.8-1.6z"
+              fill="#FEF08A"
+              style={animate ? { animation: 'twinkle 1.3s ease-in-out infinite' } : undefined}
+            />
+            <circle cx="42" cy="32" r="4" fill="#FFFBEB" />
+          </svg>
+        );
+
+      case 'girlfriend_day':
+        return (
+          <svg
+            viewBox="0 0 80 80"
+            className={`w-full h-full ${animate ? 'nz-gift-bob' : ''}`}
+            aria-hidden="true"
+          >
+            {/* Soft Pink Glow Ring */}
+            <circle cx="40" cy="43" r="24" fill="#EC4899" opacity="0.18" />
+            {/* Mini Tiara Crown on Heart */}
+            <path
+              d="M27 25l-3-10 9 5 7-8 7 8 9-5-3 10z"
+              fill="#FDE047"
+              stroke="#FFFBEB"
+              strokeWidth="1.3"
+              strokeLinejoin="round"
+            />
+            <circle cx="40" cy="21" r="2.2" fill="#EC4899" />
+            {/* Main Plush Pink Heart */}
+            <path
+              d="M40 67c-1.2 0-23-13.5-23-28 0-8 6-14 13-14 4.2 0 8 2.1 10 5.5C42 27.1 45.8 25 50 25c7 0 13 6 13 14 0 14.5-21.8 28-23 28z"
+              fill="#F472B6"
+              stroke="#FFF1F2"
+              strokeWidth="1.6"
+              style={animate ? { animation: 'heart-bounce 1.5s ease-in-out infinite', transformOrigin: '40px 44px' } : undefined}
+            />
+            {/* Satin Bow on Heart */}
+            <path d="M40 53l-9-5v10zM40 53l9-5v10z" fill="#FDE68A" stroke="#F59E0B" strokeWidth="1" />
+            <circle cx="40" cy="53" r="3" fill="#EC4899" stroke="#FFFBEB" strokeWidth="1" />
+            <path
+              d="M64 20l1.5 3.5 3.5 1.5-3.5 1.5-1.5 3.5-1.5-3.5-3.5-1.5 3.5-1.5z"
+              fill="#FBCFE8"
+              style={animate ? { animation: 'twinkle 1.5s ease-in-out infinite' } : undefined}
+            />
+          </svg>
+        );
+
+      case 'boyfriend_day':
+        return (
+          <svg
+            viewBox="0 0 80 80"
+            className={`w-full h-full ${animate ? 'nz-gift-bob' : ''}`}
+            aria-hidden="true"
+          >
+            {/* Cyan Glow Aura */}
+            <circle cx="40" cy="43" r="24" fill="#38BDF8" opacity="0.16" />
+            {/* Watch / Luxury Emblem Strap */}
+            <rect x="31" y="10" width="18" height="60" rx="5" fill="#1E293B" stroke="#38BDF8" strokeWidth="1.4" />
+            {/* Sleek Dial Circle */}
+            <circle cx="40" cy="40" r="18" fill="#0F172A" stroke="#60A5FA" strokeWidth="2.4" />
+            <circle cx="40" cy="40" r="13.5" fill="none" stroke="#818CF8" strokeWidth="1" />
+            {/* Watch Hands + Crown Accent */}
+            <path d="M40 40V30M40 40l7 4" stroke="#FACC15" strokeWidth="2.2" strokeLinecap="round" />
+            <circle cx="40" cy="40" r="2.2" fill="#38BDF8" />
+            {/* Blue Heart Badge */}
+            <path
+              d="M57 59c-.4 0-6-3.8-6-7.6 0-2.1 1.6-3.6 3.5-3.6 1.1 0 2 .6 2.5 1.4.5-.8 1.4-1.4 2.5-1.4 1.9 0 3.5 1.5 3.5 3.6 0 3.8-5.6 7.6-6 7.6z"
+              fill="#38BDF8"
+              stroke="#E0F2FE"
+              strokeWidth="1.2"
+            />
+            <path
+              d="M17 20l1.5 3.5 3.5 1.5-3.5 1.5-1.5 3.5-1.5-3.5-3.5-1.5 3.5-1.5z"
+              fill="#67E8F9"
+              style={animate ? { animation: 'twinkle 1.5s ease-in-out infinite' } : undefined}
+            />
+          </svg>
+        );
+
+      case 'rocket':
+      default:
+        return (
+          <svg
+            viewBox="0 0 80 80"
+            className={`w-full h-full ${animate ? 'nz-gift-rocket' : ''}`}
+            aria-hidden="true"
+          >
+            <defs>
+              <linearGradient id={`rk-${uid}`} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#FFFFFF" />
+                <stop offset="65%" stopColor="#E2E8F0" />
+                <stop offset="100%" stopColor="#94A3B8" />
+              </linearGradient>
+            </defs>
+            {/* Exhaust Flame */}
+            <path
+              d="M23 51c-7 4-11 13-11 17 5 0 13-4 17-11z"
+              fill="#F97316"
+              style={animate ? { animation: 'flicker 0.65s ease-in-out infinite', transformOrigin: '25px 53px' } : undefined}
+            />
+            <path d="M24 51c-4 3-7 8-7 11 3 0 8-3 11-7z" fill="#FEF08A" />
+            {/* Fins */}
+            <path d="M29 33L16 39l10 10z" fill="#EF4444" />
+            <path d="M47 51l-6 13-10-10z" fill="#EF4444" />
+            {/* Rocket Body */}
+            <path
+              d="M65 15c-15 1-29 9-37 22l15 15c13-8 21-22 22-37z"
+              fill={`url(#rk-${uid})`}
+              stroke="#FFFFFF"
+              strokeWidth="1.3"
+            />
+            {/* Nose Cone */}
+            <path d="M65 15c-5 0-11 2-16 5l11 11c3-5 5-11 5-16z" fill="#EF4444" />
+            {/* Porthole */}
+            <circle cx="44" cy="36" r="6.5" fill="#38BDF8" stroke="#1E293B" strokeWidth="2.2" />
+            <circle cx="42.5" cy="34.5" r="2" fill="#FFFFFF" opacity="0.8" />
+          </svg>
+        );
+    }
+  };
+
+  return (
+    <div
+      className={`relative inline-flex items-center justify-center shrink-0 select-none ${className}`}
+      style={{ width: size, height: size }}
+    >
+      <div
+        aria-hidden="true"
+        className="absolute inset-1 rounded-full pointer-events-none"
+        style={{
+          background: `radial-gradient(circle, ${glowColor} 0%, transparent 72%)`,
+        }}
+      />
+      <div className="relative z-10 w-full h-full flex items-center justify-center">
+        {renderArtwork()}
+      </div>
+    </div>
+  );
+};

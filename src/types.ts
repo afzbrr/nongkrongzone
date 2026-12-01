@@ -186,6 +186,7 @@ export interface NotificationItem {
     | 'mention'
     | 'transfer'
     | 'coin_drop'
+    | 'gift_received'
     | string;
   title: string;
   message?: string | null;
@@ -195,12 +196,53 @@ export interface NotificationItem {
   from_player?: Player | null;
 }
 
+export interface GiftItem {
+  id: string;
+  name: string;
+  price_coins: number;
+  category:
+    | 'Romantis'
+    | 'Lucu'
+    | 'Manis'
+    | 'Sport'
+    | 'Spesial'
+    | 'Couple'
+    | 'Sultan'
+    | 'Perayaan'
+    | string;
+  tag?: string;
+  accent_color: string;
+  secondary_color: string;
+  glow_color: string;
+  description: string;
+}
+
+export interface GiftRecord {
+  id: string;
+  gift_id: string;
+  gift?: GiftItem | null;
+  from_player_id?: string | null;
+  from_player?: Player | null;
+  to_player_id?: string | null;
+  note?: string | null;
+  message?: string | null;
+  created_at: string;
+}
+
+export interface CoinPackage {
+  id: string;
+  coins: number;
+  price_idr: number;
+  popular?: boolean;
+  bonus_label?: string;
+}
+
 export interface TransactionItem {
   id: string;
   sender_id: string;
   receiver_id: string;
   amount: number;
-  tx_type: 'transfer' | 'giveaway' | string;
+  tx_type: 'transfer' | 'giveaway' | 'gift' | string;
   note?: string | null;
   created_at: string;
 }
@@ -226,10 +268,12 @@ export interface GiveawayClaim {
 
 export interface Giveaway {
   id: string;
-  reward_type?: 'coin' | 'border';
+  reward_type?: 'coin' | 'border' | 'gift';
   amount_per_user: number;
   border_id?: string | null;
   border?: BorderItem | null;
+  gift_id?: string | null;
+  gift?: GiftItem | null;
   max_winners: number;
   claimed_count: number;
   scheduled_at: string;
