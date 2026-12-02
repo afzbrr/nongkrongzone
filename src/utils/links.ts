@@ -163,6 +163,84 @@ export function tokenizeRichText(
   return tokens;
 }
 
+export function isDanaKagetUrl(rawUrl: string): boolean {
+  const safe = sanitizeExternalHttpUrl(rawUrl) || String(rawUrl || '').trim();
+  if (!safe) return false;
+  try {
+    const parsed = new URL(/^https?:\/\//i.test(safe) ? safe : `https://${safe}`);
+    const host = parsed.hostname.toLowerCase();
+    const full = `${host}${parsed.pathname}${parsed.search}`.toLowerCase();
+    if (host === 'link.dana.id' || host.endsWith('.link.dana.id')) return true;
+    if ((host === 'dana.id' || host.endsWith('.dana.id')) && /kaget|danakaget/i.test(full)) {
+      return true;
+    }
+    if (/danakaget|dana\.id\/kaget/i.test(full)) return true;
+    return false;
+  } catch {
+    return /link\.dana\.id|dana\.id\/[^\s]*kaget|danakaget/i.test(String(rawUrl || ''));
+  }
+}
+
+export function containsDanaKagetUrl(text?: string | null): boolean {
+  if (!text) return false;
+  const tokens = tokenizeRichText(text, { parseMentions: false });
+  return tokens.some((tok) => tok.type === 'link' && isDanaKagetUrl(tok.href));
+}
+
+export function maskDanaKagetUrlsInPreview(text?: string | null): string {
+  if (!text) return '';
+  const tokens = tokenizeRichText(text, { parseMentions: false });
+  let changed = false;
+  const mapped = tokens
+    .map((tok) => {
+      if (tok.type === 'link' && isDanaKagetUrl(tok.href)) {
+        changed = true;
+        return '🎁 [Link DANA Kaget Terlindungi]';
+      }
+      return tok.value;
+    })
+    .join('');
+  return changed ? mapped : text;
+}
+
+export function openProtectedExternalUrl(safeUrl: string): void {
+  try {
+    const win = typeof window !== 'undefined' ? (window as any) : null;
+    const tgWebApp = win?.Telegram?.WebApp;
+    const platform = String(tgWebApp?.platform || '').toLowerCase();
+    const inTelegramWebView = Boolean(
+      tgWebApp && (tgWebApp.initData || (platform && platform !== 'unknown'))
+    );
+    if (inTelegramWebView) {
+      const parsed = new URL(safeUrl);
+      const host = parsed.hostname.toLowerCase();
+      if (
+        (host === 't.me' || host.endsWith('.t.me') || host === 'telegram.me') &&
+        typeof tgWebApp.openTelegramLink === 'function'
+      ) {
+        tgWebApp.openTelegramLink(safeUrl);
+        return;
+      }
+      if (typeof tgWebApp.openLink === 'function') {
+        tgWebApp.openLink(safeUrl);
+        return;
+      }
+    }
+    if (typeof document !== 'undefined') {
+      const a = document.createElement('a');
+      a.href = safeUrl;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      a.style.display = 'none';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+    }
+  } catch {
+    // Ignore navigation errors
+  }
+}
+
 export function handleExternalLinkClick(e: React.MouseEvent, safeUrl: string): void {
   e.stopPropagation();
   try {

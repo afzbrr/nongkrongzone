@@ -2985,6 +2985,38 @@ export async function createApp(): Promise<express.Express> {
     }
   }
 
+  async function cleanupGiveawayById(sb: SupabaseClient, id: string) {
+    if (!id) return;
+    await Promise.allSettled([
+      sb.from('notifications').delete().eq('type', 'border_drop_meta').like('title', `${id}::%`),
+      sb.from('notifications').delete().eq('type', 'border_drop_meta').eq('title', id),
+      sb.from('notifications').delete().eq('type', 'gift_drop_meta').like('title', `${id}::%`),
+      sb.from('notifications').delete().eq('type', 'gift_drop_meta').eq('title', id),
+      sb.from('giveaway_claims').delete().eq('giveaway_id', id),
+      sb.from('giveaways').delete().eq('id', id),
+    ]);
+    try {
+      const fb = readOwnerPanelFallback();
+      const prevLen = fb.giveaways.length + fb.claims.length;
+      fb.giveaways = fb.giveaways.filter((g) => g.id !== id);
+      fb.claims = fb.claims.filter((c) => c.giveaway_id !== id);
+      let metaRemoved = false;
+      if (fb.borderMeta && fb.borderMeta[id]) {
+        delete fb.borderMeta[id];
+        metaRemoved = true;
+      }
+      if (fb.giftMeta && fb.giftMeta[id]) {
+        delete fb.giftMeta[id];
+        metaRemoved = true;
+      }
+      if (fb.giveaways.length + fb.claims.length !== prevLen || metaRemoved) {
+        writeOwnerPanelFallback(fb);
+      }
+    } catch {
+      // ignore fallback cleanup error
+    }
+  }
+
   async function buildHydratedOwnerPanelState(sb: SupabaseClient, me: any | null) {
     const nowMs = Date.now();
     const isOwnerCaller = isUnlimitedOwner(me);
@@ -3033,11 +3065,8 @@ export async function createApp(): Promise<express.Express> {
       }
     }
 
+    const staleIdsToCleanup: string[] = [];
     const hydratedGiveaways = giveaways
-      .filter((g) => {
-        if (isOwnerCaller) return true;
-        return g.status !== 'cancelled';
-      })
       .map((g) => {
         const gClaims = claimsByGiveaway.get(g.id) || [];
         const effectiveClaimed = Math.max(g.claimed_count || 0, gClaims.length);
@@ -3051,6 +3080,14 @@ export async function createApp(): Promise<express.Express> {
           } else {
             effectiveStatus = 'scheduled';
           }
+        }
+        const isDepletedOrEnded =
+          effectiveStatus === 'cancelled' ||
+          effectiveStatus === 'ended' ||
+          effectiveClaimed >= g.max_winners;
+        if (isDepletedOrEnded) {
+          staleIdsToCleanup.push(g.id);
+          return null;
         }
         const borderId = borderMetaMap.get(g.id) || null;
         const borderObj = borderId ? bordersById.get(borderId) || null : null;
@@ -3076,7 +3113,12 @@ export async function createApp(): Promise<express.Express> {
               }
             : {}),
         };
-      });
+      })
+      .filter((item): item is NonNullable<typeof item> => item !== null);
+
+    if (staleIdsToCleanup.length > 0) {
+      void Promise.allSettled(staleIdsToCleanup.map((id) => cleanupGiveawayById(sb, id)));
+    }
 
     return {
       activeBroadcasts,
@@ -3561,6 +3603,7 @@ export async function createApp(): Promise<express.Express> {
         writeOwnerPanelFallback(fb);
       }
 
+      await cleanupGiveawayById(sb, id);
       broadcastToAll('owner_panel:updated', { reason: 'giveaway_cancelled', id });
       return res.json({ ok: true, giveaway: updated || null });
     } catch (err: any) {
@@ -3801,8 +3844,11 @@ export async function createApp(): Promise<express.Express> {
               });
             }
           });
+          if (nextCount >= giveaway.max_winners) {
+            await cleanupGiveawayById(sb, giveawayId);
+          }
           broadcastToAll('owner_panel:updated', {
-            reason: 'border_giveaway_claimed',
+            reason: nextCount >= giveaway.max_winners ? 'giveaway_completed' : 'border_giveaway_claimed',
             giveawayId,
           });
 
@@ -3858,8 +3904,11 @@ export async function createApp(): Promise<express.Express> {
             note: dropNote,
             notification_id: notif?.id || null,
           });
+          if (nextCount >= giveaway.max_winners) {
+            await cleanupGiveawayById(sb, giveawayId);
+          }
           broadcastToAll('owner_panel:updated', {
-            reason: 'gift_giveaway_claimed',
+            reason: nextCount >= giveaway.max_winners ? 'giveaway_completed' : 'gift_giveaway_claimed',
             giveawayId,
           });
 
@@ -3929,8 +3978,11 @@ export async function createApp(): Promise<express.Express> {
           title: 'Terima Coin',
           message: notifMessage,
         });
+        if (nextCount >= giveaway.max_winners) {
+          await cleanupGiveawayById(sb, giveawayId);
+        }
         broadcastToAll('owner_panel:updated', {
-          reason: 'giveaway_claimed',
+          reason: nextCount >= giveaway.max_winners ? 'giveaway_completed' : 'giveaway_claimed',
           giveawayId,
         });
 
@@ -7854,6 +7906,28 @@ export async function createApp(): Promise<express.Express> {
       secondary_color: '#6366F1',
       glow_color: 'rgba(56, 189, 248, 0.44)',
       description: 'Gelang rantai obsidian-biru dengan liontin mahkota',
+    },
+    {
+      id: 'cincin_cewe',
+      name: 'Cincin Couple Cewe',
+      price_coins: 850,
+      category: 'Couple',
+      tag: 'Couple',
+      accent_color: '#F472B6',
+      secondary_color: '#FBCFE8',
+      glow_color: 'rgba(244, 114, 182, 0.48)',
+      description: 'Cincin couple pink lucu bermahkota permata hati berkilau',
+    },
+    {
+      id: 'cincin_cowo',
+      name: 'Cincin Couple Cowo',
+      price_coins: 850,
+      category: 'Couple',
+      tag: 'Couple',
+      accent_color: '#38BDF8',
+      secondary_color: '#1D4ED8',
+      glow_color: 'rgba(56, 189, 248, 0.48)',
+      description: 'Cincin couple biru keren bergaya sapphire armor berkilau',
     },
     {
       id: 'medali',

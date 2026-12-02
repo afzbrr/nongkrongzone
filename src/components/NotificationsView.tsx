@@ -2,6 +2,7 @@ import React from 'react';
 import { ArrowLeft, Bell, Check, CheckCheck, Coins } from 'lucide-react';
 import type { NotificationItem } from '../types';
 import { formatRelativeTime } from '../utils/format';
+import { maskDanaKagetUrlsInPreview } from '../utils/links';
 import { AppleEmojiText } from './AppleEmoji';
 import { Avatar } from './Avatar';
 
@@ -122,18 +123,18 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
                         className="text-[13px] font-semibold leading-[1.35]"
                         style={{ color: 'var(--nz-text)' }}
                       >
-                        <AppleEmojiText text={n.title} />
+                        <AppleEmojiText text={maskDanaKagetUrlsInPreview(n.title)} />
                       </p>
                       <p
                         className="text-[12.5px] leading-[1.4] mt-0.5"
                         style={{ color: 'var(--nz-text-body)' }}
                       >
-                        <AppleEmojiText text={n.message} />
+                        <AppleEmojiText text={maskDanaKagetUrlsInPreview(n.message)} />
                       </p>
                     </>
                   ) : (
                     <p className="text-[13px] leading-[1.45]" style={{ color: 'var(--nz-text-body)' }}>
-                      <AppleEmojiText text={n.title} />
+                      <AppleEmojiText text={maskDanaKagetUrlsInPreview(n.title)} />
                     </p>
                   )}
                   <span

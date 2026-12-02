@@ -467,6 +467,141 @@ export const GiftVisual: React.FC<GiftVisualProps> = ({
           </svg>
         );
 
+      case 'cincin_cewe':
+        return (
+          <svg
+            viewBox="0 0 80 80"
+            className={`w-full h-full ${animate ? 'nz-gift-bob' : ''}`}
+            aria-hidden="true"
+          >
+            <defs>
+              <radialGradient id={`ccw-glow-${uid}`} cx="50%" cy="46%" r="50%">
+                <stop offset="0%" stopColor="#F472B6" stopOpacity="0.46" />
+                <stop offset="60%" stopColor="#FBCFE8" stopOpacity="0.18" />
+                <stop offset="100%" stopColor="#F472B6" stopOpacity="0" />
+              </radialGradient>
+              <linearGradient id={`ccw-band-${uid}`} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#FFF1F2" />
+                <stop offset="40%" stopColor="#F9A8D4" />
+                <stop offset="100%" stopColor="#EC4899" />
+              </linearGradient>
+              <linearGradient id={`ccw-gem-${uid}`} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#FDF2F8" />
+                <stop offset="45%" stopColor="#F472B6" />
+                <stop offset="100%" stopColor="#DB2777" />
+              </linearGradient>
+            </defs>
+            {/* Soft Cute Pink Aura */}
+            <circle cx="40" cy="42" r="33" fill={`url(#ccw-glow-${uid})`} />
+            {/* Rose-Pink Ring Band */}
+            <circle cx="40" cy="50" r="18.5" fill="none" stroke="#BE185D" strokeWidth="7.2" opacity="0.32" />
+            <circle cx="40" cy="50" r="18.5" fill="none" stroke={`url(#ccw-band-${uid})`} strokeWidth="5.8" />
+            <circle cx="40" cy="50" r="18.5" fill="none" stroke="#FFF1F2" strokeWidth="1.6" />
+            {/* Tiny Pearl Studs on Band */}
+            <circle cx="24" cy="44" r="2.1" fill="#FFF1F2" stroke="#F472B6" strokeWidth="0.9" />
+            <circle cx="56" cy="44" r="2.1" fill="#FFF1F2" stroke="#F472B6" strokeWidth="0.9" />
+            <circle cx="23.5" cy="54" r="1.8" fill="#FDE68A" />
+            <circle cx="56.5" cy="54" r="1.8" fill="#FDE68A" />
+            {/* Cute Ribbon Bow on Lower Band */}
+            <path d="M35 66.5c-3.2-2.2-5.5.8-3 3 2 .8 4-.4 5-1.4z" fill="#EC4899" stroke="#FFF1F2" strokeWidth="0.8" />
+            <path d="M45 66.5c3.2-2.2 5.5.8 3 3-2 .8-4-.4-5-1.4z" fill="#EC4899" stroke="#FFF1F2" strokeWidth="0.8" />
+            <circle cx="40" cy="67.5" r="2" fill="#FDE047" stroke="#FFF1F2" strokeWidth="0.8" />
+            {/* Mini Crown Prongs Holding Gem */}
+            <path d="M31 32l3-5 6 3 6-3 3 5z" fill="#FDE68A" stroke="#F59E0B" strokeWidth="0.9" strokeLinejoin="round" />
+            {/* Heart-Cut Pink Gem */}
+            <path
+              d="M40 37.5c-.8 0-12.5-7.4-12.5-15 0-4 3.1-7 6.8-7 2.3 0 4.4 1.2 5.7 3 1.3-1.8 3.4-3 5.7-3 3.7 0 6.8 3 6.8 7 0 7.6-11.7 15-12.5 15z"
+              fill={`url(#ccw-gem-${uid})`}
+              stroke="#FFF1F2"
+              strokeWidth="1.5"
+              style={animate ? { animation: 'heart-bounce 1.6s ease-in-out infinite', transformOrigin: '40px 26px' } : undefined}
+            />
+            {/* Gem Facet Shine */}
+            <path d="M34 21.5c1.5-1.5 3.4-1.5 4.6-.4" fill="none" stroke="#FFFFFF" strokeWidth="1.6" strokeLinecap="round" opacity="0.85" />
+            <circle cx="35" cy="24.5" r="1.4" fill="#FFFFFF" opacity="0.75" />
+            {/* Twinkling Cute Sparkles */}
+            <path
+              d="M16 20l1.5 3.5 3.5 1.5-3.5 1.5-1.5 3.5-1.5-3.5-3.5-1.5 3.5-1.5z"
+              fill="#FBCFE8"
+              style={animate ? { animation: 'twinkle 1.4s ease-in-out infinite' } : undefined}
+            />
+            <path
+              d="M64 19l1.4 3.2 3.2 1.4-3.2 1.4-1.4 3.2-1.4-3.2-3.2-1.4 3.2-1.4z"
+              fill="#FEF08A"
+              style={animate ? { animation: 'twinkle 1.7s ease-in-out 0.4s infinite' } : undefined}
+            />
+          </svg>
+        );
+
+      case 'cincin_cowo':
+        return (
+          <svg
+            viewBox="0 0 80 80"
+            className={`w-full h-full ${animate ? 'nz-gift-bob' : ''}`}
+            aria-hidden="true"
+          >
+            <defs>
+              <radialGradient id={`ccv-glow-${uid}`} cx="50%" cy="46%" r="50%">
+                <stop offset="0%" stopColor="#38BDF8" stopOpacity="0.46" />
+                <stop offset="60%" stopColor="#1D4ED8" stopOpacity="0.22" />
+                <stop offset="100%" stopColor="#0F172A" stopOpacity="0" />
+              </radialGradient>
+              <linearGradient id={`ccv-band-${uid}`} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#E2E8F0" />
+                <stop offset="45%" stopColor="#334155" />
+                <stop offset="100%" stopColor="#0F172A" />
+              </linearGradient>
+              <linearGradient id={`ccv-gem-${uid}`} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#E0F2FE" />
+                <stop offset="45%" stopColor="#38BDF8" />
+                <stop offset="100%" stopColor="#1D4ED8" />
+              </linearGradient>
+            </defs>
+            {/* Electric Blue Aura */}
+            <circle cx="40" cy="43" r="33" fill={`url(#ccv-glow-${uid})`} />
+            {/* Bold Titanium Ring Band */}
+            <circle cx="40" cy="50" r="19" fill="none" stroke="#020617" strokeWidth="8.5" />
+            <circle cx="40" cy="50" r="19" fill="none" stroke={`url(#ccv-band-${uid})`} strokeWidth="6.8" />
+            {/* Neon Cyan Armor Inlay Groove */}
+            <circle cx="40" cy="50" r="19" fill="none" stroke="#38BDF8" strokeWidth="2" strokeDasharray="10 4" />
+            {/* Metallic Side Bevels */}
+            <path d="M21 48l3-5h5v6h-7z" fill="#64748B" stroke="#94A3B8" strokeWidth="0.7" />
+            <path d="M59 48l-3-5h-5v6h7z" fill="#64748B" stroke="#94A3B8" strokeWidth="0.7" />
+            {/* Silver Claw Prongs */}
+            <polygon points="27,31 32,27 33,35 28,36" fill="#CBD5E1" />
+            <polygon points="53,31 48,27 47,35 52,36" fill="#CBD5E1" />
+            {/* Angular Emerald-Cut Sapphire Crest */}
+            <polygon
+              points="33,13 47,13 53,20 49,33 40,38 31,33 27,20"
+              fill={`url(#ccv-gem-${uid})`}
+              stroke="#E0F2FE"
+              strokeWidth="1.5"
+              strokeLinejoin="round"
+            />
+            {/* Inner Geometric Facets */}
+            <polygon points="35,17 45,17 48,21 45,29 40,32 35,29 32,21" fill="#7DD3FC" opacity="0.42" />
+            <path d="M27 20h26M33 13l2 4M47 13l-2 4M40 32v6" stroke="#FFFFFF" strokeWidth="1" opacity="0.75" />
+            {/* Electric Spark Glints */}
+            <path
+              d="M17 17l1.6 3.8 3.8 1.6-3.8 1.6-1.6 3.8-1.6-3.8-3.8-1.6 3.8-1.6z"
+              fill="#7DD3FC"
+              style={animate ? { animation: 'twinkle 1.35s ease-in-out infinite' } : undefined}
+            />
+            <path
+              d="M63 18l1.4 3.4 3.4 1.4-3.4 1.4-1.4 3.4-1.4-3.4-3.4-1.4 3.4-1.4z"
+              fill="#60A5FA"
+              style={animate ? { animation: 'twinkle 1.65s ease-in-out 0.35s infinite' } : undefined}
+            />
+            <circle
+              cx="40"
+              cy="69"
+              r="2.1"
+              fill="#38BDF8"
+              style={animate ? { animation: 'twinkle 1.8s ease-in-out 0.5s infinite' } : undefined}
+            />
+          </svg>
+        );
+
       case 'medali':
         return (
           <svg

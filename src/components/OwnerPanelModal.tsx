@@ -215,18 +215,23 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
     );
   }, [giftSearch]);
 
+  const isActiveGiveaway = (g: Giveaway) =>
+    g.status !== 'cancelled' &&
+    g.status !== 'ended' &&
+    Math.max(0, Number(g.max_winners || 0) - Number(g.claimed_count || 0)) > 0;
+
   const coinGiveaways = useMemo(
-    () => giveaways.filter((g) => g.reward_type !== 'border' && g.reward_type !== 'gift'),
+    () => giveaways.filter((g) => isActiveGiveaway(g) && g.reward_type !== 'border' && g.reward_type !== 'gift'),
     [giveaways]
   );
 
   const borderGiveaways = useMemo(
-    () => giveaways.filter((g) => g.reward_type === 'border'),
+    () => giveaways.filter((g) => isActiveGiveaway(g) && g.reward_type === 'border'),
     [giveaways]
   );
 
   const giftGiveaways = useMemo(
-    () => giveaways.filter((g) => g.reward_type === 'gift'),
+    () => giveaways.filter((g) => isActiveGiveaway(g) && g.reward_type === 'gift'),
     [giveaways]
   );
 

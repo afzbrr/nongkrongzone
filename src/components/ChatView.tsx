@@ -24,6 +24,7 @@ import {
 import type { ChatGroup, ConversationItem, Message, Player } from '../types';
 import { api, uploadMediaFile } from '../services/api';
 import { formatClockTime, formatLastSeenWib, formatRelativeTime, sanitizeMediaUrl } from '../utils/format';
+import { maskDanaKagetUrlsInPreview } from '../utils/links';
 import { Avatar } from './Avatar';
 import { AppleEmoji, AppleEmojiText } from './AppleEmoji';
 import { AppleEmojiPicker } from './AppleEmojiPicker';
@@ -1252,10 +1253,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
                             <div className="font-semibold text-[11px]">
                               Membalas @{msg.reply_to.sender?.username || 'user'}
                             </div>
-                            <div className="truncate">
+                            <div className="truncate select-none">
                               <AppleEmojiText
                                 text={
-                                  msg.reply_to.text ||
+                                  maskDanaKagetUrlsInPreview(msg.reply_to.text) ||
                                   (msg.reply_to.media_type === 'audio' ? 'Pesan suara' : 'Media')
                                 }
                                 size={12}
@@ -1466,10 +1467,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
                     <span className="font-medium" style={{ color: 'var(--nz-accent-text)' }}>
                       Membalas @{replyTarget.sender?.username}
                     </span>
-                    <p className="truncate" style={{ color: 'var(--nz-text-muted)' }}>
+                    <p className="truncate select-none" style={{ color: 'var(--nz-text-muted)' }}>
                       <AppleEmojiText
                         text={
-                          replyTarget.text ||
+                          maskDanaKagetUrlsInPreview(replyTarget.text) ||
                           (replyTarget.media_type === 'audio' ? 'Pesan suara' : 'Media')
                         }
                         size={13}
@@ -1993,18 +1994,18 @@ export const ChatView: React.FC<ChatViewProps> = ({
                                 last.media_type === 'audio' ? (
                                   <>
                                     <Mic className="w-3 h-3 shrink-0" strokeWidth={1.8} />
-                                    <AppleEmojiText text={last.text || 'Pesan suara'} size={13} />
+                                    <AppleEmojiText text={maskDanaKagetUrlsInPreview(last.text) || 'Pesan suara'} size={13} />
                                   </>
                                 ) : last.media_url ? (
                                   <>
                                     <Camera className="w-3 h-3 shrink-0" strokeWidth={1.8} />
                                     <AppleEmojiText
-                                      text={last.text || (last.media_type === 'video' ? 'Video' : 'Foto')}
+                                      text={maskDanaKagetUrlsInPreview(last.text) || (last.media_type === 'video' ? 'Video' : 'Foto')}
                                       size={13}
                                     />
                                   </>
                                 ) : (
-                                  <AppleEmojiText text={last.text || 'Pesan'} size={13} />
+                                  <AppleEmojiText text={maskDanaKagetUrlsInPreview(last.text) || 'Pesan'} size={13} />
                                 )
                               ) : (
                                 'Belum ada pesan'
