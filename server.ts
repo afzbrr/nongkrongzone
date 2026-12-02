@@ -822,6 +822,23 @@ const SYNTHETIC_ROCKSTAR_BORDER = {
   icon_emoji: '🎸',
 };
 
+const SYNTHETIC_ROCKSTAR_PINK_BORDER = {
+  id: 'ROCKSTAR_PINK',
+  name: 'PINK ROCKSTAR',
+  category: 'Musik',
+  price_coins: 4500,
+  is_owner_only: false,
+  css_ring: 'conic-gradient(from 0deg, #FDF2F8, #F472B6, #EC4899, #FBCFE8, #FB7185)',
+  icon_emoji: '🎸',
+};
+
+function findSyntheticBorderById(borderId: string): any | null {
+  const upper = String(borderId || '').trim().toUpperCase();
+  if (upper === 'ROCKSTAR') return SYNTHETIC_ROCKSTAR_BORDER;
+  if (upper === 'ROCKSTAR_PINK') return SYNTHETIC_ROCKSTAR_PINK_BORDER;
+  return null;
+}
+
 async function getCachedBorders(sb: SupabaseClient): Promise<{ data: any[]; error: any }> {
   if (bordersCatalogCache && Date.now() - bordersCatalogCache.ts < 60_000) {
     return { data: bordersCatalogCache.rows, error: null };
@@ -829,23 +846,27 @@ async function getCachedBorders(sb: SupabaseClient): Promise<{ data: any[]; erro
   const res = await sb.from('borders').select('*').order('price_coins', { ascending: true });
   let rows = Array.isArray(res.data) ? [...res.data] : [];
   if (!res.error) {
-    const hasRockstar = rows.some(
-      (b: any) =>
-        String(b?.id || '').toUpperCase() === 'ROCKSTAR' ||
-        String(b?.name || '').toUpperCase().includes('ROCKSTAR')
-    );
-    if (!hasRockstar) {
-      try {
-        const up = await sb.from('borders').upsert(SYNTHETIC_ROCKSTAR_BORDER, { onConflict: 'id' }).select('*').maybeSingle();
-        if (up.data) {
-          rows.push(up.data);
-        } else {
-          rows.push(SYNTHETIC_ROCKSTAR_BORDER);
+    const ensureSyntheticBorder = async (synth: typeof SYNTHETIC_ROCKSTAR_BORDER) => {
+      const exists = rows.some(
+        (b: any) =>
+          String(b?.id || '').toUpperCase() === synth.id ||
+          String(b?.name || '').toUpperCase() === synth.name
+      );
+      if (!exists) {
+        try {
+          const up = await sb.from('borders').upsert(synth, { onConflict: 'id' }).select('*').maybeSingle();
+          if (up.data) {
+            rows.push(up.data);
+          } else {
+            rows.push(synth);
+          }
+        } catch {
+          rows.push(synth);
         }
-      } catch {
-        rows.push(SYNTHETIC_ROCKSTAR_BORDER);
       }
-    }
+    };
+    await ensureSyntheticBorder(SYNTHETIC_ROCKSTAR_BORDER);
+    await ensureSyntheticBorder(SYNTHETIC_ROCKSTAR_PINK_BORDER);
     bordersCatalogCache = { ts: Date.now(), rows };
   }
   return { data: rows, error: res.error };
@@ -2416,8 +2437,8 @@ export async function createApp(): Promise<express.Express> {
         .eq('id', borderId)
         .maybeSingle();
       if (bErr) throw bErr;
-      if (!border && borderId.toUpperCase() === 'ROCKSTAR') {
-        border = SYNTHETIC_ROCKSTAR_BORDER;
+      if (!border) {
+        border = findSyntheticBorderById(borderId);
       }
       if (!border) return res.status(404).json({ error: 'Border tidak ditemukan' });
 
@@ -2531,8 +2552,8 @@ export async function createApp(): Promise<express.Express> {
         .select('*')
         .eq('id', borderId)
         .maybeSingle();
-      if (!border && borderId.toUpperCase() === 'ROCKSTAR') {
-        border = SYNTHETIC_ROCKSTAR_BORDER;
+      if (!border) {
+        border = findSyntheticBorderById(borderId);
       }
       if (!border) return res.status(404).json({ error: 'Border tidak ditemukan' });
 
@@ -3447,12 +3468,15 @@ export async function createApp(): Promise<express.Express> {
         return res.status(400).json({ error: 'Jumlah penerima minimal 1 dan maksimal 10.000 orang' });
       }
 
-      const { data: border, error: bErr } = await sb
+      let { data: border, error: bErr } = await sb
         .from('borders')
         .select('*')
         .eq('id', borderId)
         .maybeSingle();
       if (bErr) throw bErr;
+      if (!border) {
+        border = findSyntheticBorderById(borderId);
+      }
       if (!border) return res.status(404).json({ error: 'Border tidak ditemukan' });
 
       const upperName = String(border.name || '').trim().toUpperCase();
@@ -3735,12 +3759,15 @@ export async function createApp(): Promise<express.Express> {
         const targetBorderId = borderMetaMap.get(giveawayId) || null;
         let targetBorder: any = null;
         if (targetBorderId) {
-          const { data: borderRow, error: bErr } = await sb
+          let { data: borderRow, error: bErr } = await sb
             .from('borders')
             .select('*')
             .eq('id', targetBorderId)
             .maybeSingle();
           if (bErr) throw bErr;
+          if (!borderRow) {
+            borderRow = findSyntheticBorderById(targetBorderId);
+          }
           if (!borderRow) {
             return { status: 404, body: { error: 'Border untuk event ini tidak ditemukan' } };
           }
@@ -8124,6 +8151,215 @@ export async function createApp(): Promise<express.Express> {
       secondary_color: '#FACC15',
       glow_color: 'rgba(239, 68, 68, 0.48)',
       description: 'Gitar listrik Rockstar menyala dengan efek panggung & nada musik',
+    },
+    {
+      id: 'rockstar_pink',
+      name: 'Pink Rockstar Guitar',
+      price_coins: 950,
+      category: 'Cewe',
+      tag: 'Pink Rockstar',
+      accent_color: '#F472B6',
+      secondary_color: '#FBCFE8',
+      glow_color: 'rgba(244, 114, 182, 0.5)',
+      description: 'Gitar listrik pink lucu dengan pita, hati berkilau & nada musik',
+    },
+    {
+      id: 'pink_keycap',
+      name: 'Pinky Keycap',
+      price_coins: 1200,
+      category: 'Cewe',
+      tag: 'Cute Pink',
+      accent_color: '#F472B6',
+      secondary_color: '#FBCFE8',
+      glow_color: 'rgba(244, 114, 182, 0.46)',
+      description: 'Tombol keyboard mekanik pink pastel lucu dengan kilau hati',
+    },
+    {
+      id: 'pastel_bouquet',
+      name: 'Blossom Bouquet',
+      price_coins: 1500,
+      category: 'Cewe',
+      tag: '3D Cute Pink',
+      accent_color: '#EC4899',
+      secondary_color: '#FDE68A',
+      glow_color: 'rgba(236, 72, 153, 0.52)',
+      description: 'Buket bunga 3D rimbun pastel pink dengan pita satin & kelopak melayang',
+    },
+    {
+      id: 'pink_locket',
+      name: 'Sweetheart Locket',
+      price_coins: 1800,
+      category: 'Cewe',
+      tag: 'Cute Pink',
+      accent_color: '#FB7185',
+      secondary_color: '#FDE047',
+      glow_color: 'rgba(251, 113, 133, 0.48)',
+      description: 'Liontin hati emas-pink keberuntungan dengan permata bercahaya',
+    },
+    {
+      id: 'frost_wreath',
+      name: 'Frosty Pink Wreath',
+      price_coins: 1800,
+      category: 'Cewe',
+      tag: 'Cute Pink',
+      accent_color: '#F472B6',
+      secondary_color: '#A5F3FC',
+      glow_color: 'rgba(244, 114, 182, 0.44)',
+      description: 'Karangan bunga musim dingin pastel pink dengan pita lucu',
+    },
+    {
+      id: 'sakura_bloom',
+      name: 'Sakura Petal',
+      price_coins: 2000,
+      category: 'Cewe',
+      tag: 'Cute Pink',
+      accent_color: '#F9A8D4',
+      secondary_color: '#FFF1F2',
+      glow_color: 'rgba(249, 168, 212, 0.5)',
+      description: 'Bunga sakura pink mekar dengan kelopak melayang lembut',
+    },
+    {
+      id: 'starlight_diary',
+      name: 'Starry Diary',
+      price_coins: 1300,
+      category: 'Cewe',
+      tag: 'Cute Pink',
+      accent_color: '#EC4899',
+      secondary_color: '#FDE047',
+      glow_color: 'rgba(236, 72, 153, 0.45)',
+      description: 'Buku catatan bintang pink gemas lengkap dengan pena berkilau',
+    },
+    {
+      id: 'berry_treat',
+      name: 'Strawberry Box',
+      price_coins: 1000,
+      category: 'Cewe',
+      tag: 'Cute Pink',
+      accent_color: '#F43F5E',
+      secondary_color: '#FBCFE8',
+      glow_color: 'rgba(244, 63, 94, 0.44)',
+      description: 'Kotak kado pink pastel penuh stroberi manis menggemaskan',
+    },
+    {
+      id: 'pink_bells',
+      name: 'Melody Bells',
+      price_coins: 1200,
+      category: 'Cewe',
+      tag: '3D Cute Pink',
+      accent_color: '#F472B6',
+      secondary_color: '#FACC15',
+      glow_color: 'rgba(244, 114, 182, 0.52)',
+      description: 'Sepasang lonceng 3D glossy pink-emas berdenting dengan pita satin & nada cinta',
+    },
+    {
+      id: 'pink_heels',
+      name: 'Cloud Heels',
+      price_coins: 2500,
+      category: 'Cewe',
+      tag: '3D Cute Pink',
+      accent_color: '#F472B6',
+      secondary_color: '#BAE6FD',
+      glow_color: 'rgba(244, 114, 182, 0.54)',
+      description: 'Sepatu hak tinggi kristal 3D pink pastel dengan pita manis di atas awan lembut',
+    },
+    {
+      id: 'pink_elixir',
+      name: 'Crush Elixir',
+      price_coins: 1500,
+      category: 'Cewe',
+      tag: 'Cute Pink',
+      accent_color: '#EC4899',
+      secondary_color: '#F9A8D4',
+      glow_color: 'rgba(236, 72, 153, 0.48)',
+      description: 'Botol ramuan hati pink bergelembung cinta ajaib',
+    },
+    {
+      id: 'pink_solitaire',
+      name: 'Rosy Diamond Ring',
+      price_coins: 3500,
+      category: 'Cewe',
+      tag: 'Cute Pink',
+      accent_color: '#F472B6',
+      secondary_color: '#E0F2FE',
+      glow_color: 'rgba(244, 114, 182, 0.52)',
+      description: 'Cincin berlian rose-pink mewah dengan kilau permata spektakuler',
+    },
+    {
+      id: 'crystal_rose',
+      name: 'Forever Rose',
+      price_coins: 2000,
+      category: 'Cewe',
+      tag: '3D Cute Pink',
+      accent_color: '#F43F5E',
+      secondary_color: '#FBCFE8',
+      glow_color: 'rgba(244, 63, 94, 0.54)',
+      description: 'Mawar pink 3D abadi bercahaya di dalam kubah kaca kristal berpita manis',
+    },
+    {
+      id: 'glam_dryer',
+      name: 'Glam Hairdryer',
+      price_coins: 2800,
+      category: 'Cewe',
+      tag: 'Cute Pink',
+      accent_color: '#F472B6',
+      secondary_color: '#FDE68A',
+      glow_color: 'rgba(244, 114, 182, 0.46)',
+      description: 'Hairdryer kecantikan pink pearl dengan hembusan kilau manis',
+    },
+    {
+      id: 'pink_parfum',
+      name: 'Florette Parfum',
+      price_coins: 2500,
+      category: 'Cewe',
+      tag: 'Cute Pink',
+      accent_color: '#EC4899',
+      secondary_color: '#FCE7F3',
+      glow_color: 'rgba(236, 72, 153, 0.48)',
+      description: 'Botol parfum kristal pink mewah dengan semprotan kilau bunga',
+    },
+    {
+      id: 'cyber_keycap',
+      name: 'Cyber Keycap',
+      price_coins: 1200,
+      category: 'Cowo',
+      tag: '3D Cool Men',
+      accent_color: '#38BDF8',
+      secondary_color: '#0F172A',
+      glow_color: 'rgba(56, 189, 248, 0.54)',
+      description: 'Tombol keyboard mekanik isometrik 3D dengan lampu RGB & hologram petir',
+    },
+    {
+      id: 'executive_pen',
+      name: 'Signature Fountain Pen',
+      price_coins: 2200,
+      category: 'Cowo',
+      tag: '3D Cool Men',
+      accent_color: '#94A3B8',
+      secondary_color: '#FACC15',
+      glow_color: 'rgba(56, 189, 248, 0.5)',
+      description: 'Pena tinta emas 18K & obsidian 3D dengan goresan cahaya neon biru',
+    },
+    {
+      id: 'retro_cruiser',
+      name: 'Chrome Cruiser',
+      price_coins: 3500,
+      category: 'Cowo',
+      tag: '3D Cool Men',
+      accent_color: '#3B82F6',
+      secondary_color: '#E2E8F0',
+      glow_color: 'rgba(59, 130, 246, 0.56)',
+      description: 'Mobil sport klasik 3D biru metalik, velg krom berputar & neon underglow',
+    },
+    {
+      id: 'chrono_watch',
+      name: 'Titanium Watch',
+      price_coins: 3000,
+      category: 'Cowo',
+      tag: '3D Cool Men',
+      accent_color: '#60A5FA',
+      secondary_color: '#CBD5E1',
+      glow_color: 'rgba(96, 165, 250, 0.54)',
+      description: 'Jam tangan mekanik titanium 3D dengan roda tourbillon & jarum berputar',
     },
   ] as const;
 

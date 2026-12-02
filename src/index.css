@@ -834,6 +834,80 @@
   }
 }
 
+@keyframes gift-3d-cool {
+  0%, 100% {
+    transform: perspective(280px) rotateX(6deg) rotateY(-9deg) translateY(0px) scale(1);
+  }
+  50% {
+    transform: perspective(280px) rotateX(-5deg) rotateY(9deg) translateY(-5px) scale(1.04);
+  }
+}
+
+@keyframes gift-3d-cruiser {
+  0%, 100% {
+    transform: perspective(260px) rotateX(7deg) rotateY(-7deg) translateY(0px) scale(1);
+  }
+  50% {
+    transform: perspective(260px) rotateX(2deg) rotateY(8deg) translateY(-4px) scale(1.035);
+  }
+}
+
+@keyframes gift-3d-press {
+  0%, 100% {
+    transform: perspective(250px) rotateX(9deg) rotateY(-7deg) translateY(0px) scale(1);
+  }
+  35% {
+    transform: perspective(250px) rotateX(15deg) rotateY(-3deg) translateY(3px) scale(0.96);
+  }
+  70% {
+    transform: perspective(250px) rotateX(4deg) rotateY(7deg) translateY(-4px) scale(1.045);
+  }
+}
+
+@keyframes gift-3d-cute {
+  0%, 100% {
+    transform: perspective(260px) rotateX(5deg) rotateY(-8deg) rotateZ(-2deg) translateY(0px) scale(1);
+  }
+  50% {
+    transform: perspective(260px) rotateX(-4deg) rotateY(8deg) rotateZ(2deg) translateY(-5px) scale(1.04);
+  }
+}
+
+@keyframes gift-3d-bell {
+  0%, 100% {
+    transform: perspective(260px) rotateX(4deg) rotateY(-7deg) rotateZ(-6deg) translateY(0px) scale(1);
+  }
+  50% {
+    transform: perspective(260px) rotateX(-4deg) rotateY(7deg) rotateZ(6deg) translateY(-3px) scale(1.035);
+  }
+}
+
+.nz-gift-3d-cool {
+  transform-style: preserve-3d;
+  animation: gift-3d-cool 3s ease-in-out infinite;
+}
+
+.nz-gift-3d-cruiser {
+  transform-style: preserve-3d;
+  animation: gift-3d-cruiser 2.6s ease-in-out infinite;
+}
+
+.nz-gift-3d-press {
+  transform-style: preserve-3d;
+  animation: gift-3d-press 2.5s ease-in-out infinite;
+}
+
+.nz-gift-3d-cute {
+  transform-style: preserve-3d;
+  animation: gift-3d-cute 2.8s ease-in-out infinite;
+}
+
+.nz-gift-3d-bell {
+  transform-origin: 50% 18%;
+  transform-style: preserve-3d;
+  animation: gift-3d-bell 2.2s ease-in-out infinite;
+}
+
 .nz-gift-bob {
   animation: gift-hover-bob 2.2s ease-in-out infinite;
 }
@@ -903,6 +977,11 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .nz-gift-3d-cool,
+  .nz-gift-3d-cruiser,
+  .nz-gift-3d-press,
+  .nz-gift-3d-cute,
+  .nz-gift-3d-bell,
   .nz-gift-bob,
   .nz-gift-sway,
   .nz-gift-rocket,

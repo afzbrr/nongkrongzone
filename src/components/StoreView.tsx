@@ -43,6 +43,8 @@ interface StoreViewProps {
 
 const GIFT_CATEGORIES = [
   'Semua',
+  'Cewe',
+  'Cowo',
   'Perayaan',
   'Superhero',
   'Musik',

@@ -53,7 +53,8 @@ export type BorderEffectKey =
   | 'kpop_pink'
   | 'gamers_neon'
   | 'gamers_pro'
-  | 'rockstar';
+  | 'rockstar'
+  | 'rockstar_pink';
 
 export interface ResolvedBorderVisual {
   effectKey: BorderEffectKey;
@@ -148,6 +149,14 @@ function detectEffectKey(
   if (upperId === 'KPOP_PINK' || upperName === 'KPOP PINK') return 'kpop_pink';
   if (upperId === 'GAMERS_NEON' || upperName === 'GAMERS NEON') return 'gamers_neon';
   if (upperId === 'GAMERS_PRO' || upperName === 'GAMERS PRO') return 'gamers_pro';
+  if (
+    upperId === 'ROCKSTAR_PINK' ||
+    upperId === 'ROCKSTAR_CEWE' ||
+    upperName.includes('PINK ROCKSTAR') ||
+    upperName.includes('ROCKSTAR PINK')
+  ) {
+    return 'rockstar_pink';
+  }
   if (upperId === 'ROCKSTAR' || upperId === 'ROCKSTAR_GUITAR' || upperName.includes('ROCKSTAR')) return 'rockstar';
 
   return 'default';
@@ -975,6 +984,22 @@ export function resolveBorderVisual(
         {
           outerRingColor: '#FACC15',
           outerRingPattern: 'dashed',
+          spinClass: 'nz-spin-2s',
+          outerSpinClass: 'nz-spin-reverse',
+          isThickGlow: true,
+        }
+      );
+
+    case 'rockstar_pink':
+      return buildVisual(
+        'rockstar_pink',
+        '#EC4899',
+        '#F9A8D4',
+        'conic-gradient(from 0deg, #FDF2F8, #EC4899, #FBCFE8, #F472B6, #FFF1F2, #DB2777, #FDE047, #FDF2F8)',
+        '#FDF2F8',
+        {
+          outerRingColor: '#F472B6',
+          outerRingPattern: 'dotted',
           spinClass: 'nz-spin-2s',
           outerSpinClass: 'nz-spin-reverse',
           isThickGlow: true,

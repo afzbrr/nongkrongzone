@@ -1664,6 +1664,67 @@ const BorderEffectStageComponent: React.FC<BorderEffectStageProps> = ({
             )}
           </>
         )}
+
+        {/* 49. ROCKSTAR PINK: Pastel Pink Spotlight Beams, Floating Notes, Hearts & Sparkles */}
+        {k === 'rockstar_pink' && (
+          <>
+            <div
+              className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-28 h-28 rounded-full opacity-55 nz-spin-4s"
+              style={{
+                background:
+                  'conic-gradient(from 0deg, rgba(244,114,182,0.55) 0deg 28deg, transparent 28deg 90deg, rgba(251,207,232,0.6) 90deg 118deg, transparent 118deg 180deg, rgba(236,72,153,0.52) 180deg 208deg, transparent 208deg 270deg, rgba(253,224,71,0.45) 270deg 298deg, transparent 298deg 360deg)',
+                filter: 'blur(2px)',
+              }}
+            />
+            {PARTICLE_SLOTS.slice(0, 12).map((p, idx) =>
+              idx % 3 === 0 ? (
+                <span
+                  key={idx}
+                  className="absolute bottom-2 text-[11px] font-black text-[#F472B6]"
+                  style={{
+                    left: p.left,
+                    textShadow: '0 0 7px #EC4899',
+                    animation: `float-up ${p.dur} ease-out infinite`,
+                    animationDelay: p.delay,
+                  }}
+                >
+                  {idx % 2 === 0 ? '♫' : '♪'}
+                </span>
+              ) : idx % 3 === 1 ? (
+                <div
+                  key={idx}
+                  className="absolute bottom-2"
+                  style={{
+                    left: p.left,
+                    animation: `float-up ${p.dur} ease-out infinite`,
+                    animationDelay: p.delay,
+                  }}
+                >
+                  <HeartSvg
+                    className="w-2.5 h-2.5 drop-shadow-[0_0_5px_#EC4899]"
+                    color={idx % 2 === 0 ? '#F472B6' : '#FBCFE8'}
+                  />
+                </div>
+              ) : (
+                <div
+                  key={idx}
+                  className="absolute"
+                  style={{
+                    top: p.top,
+                    left: p.left,
+                    animation: `twinkle ${p.dur} ease-in-out infinite`,
+                    animationDelay: p.delay,
+                  }}
+                >
+                  <StarSvg
+                    className="w-2.5 h-2.5 drop-shadow-[0_0_5px_#F472B6]"
+                    color={idx % 2 === 0 ? '#FDE047' : '#F9A8D4'}
+                  />
+                </div>
+              )
+            )}
+          </>
+        )}
       </div>
       )}
     </div>

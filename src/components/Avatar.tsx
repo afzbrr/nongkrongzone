@@ -68,6 +68,16 @@ const AvatarComponent: React.FC<AvatarProps> = ({
                 css_ring: null,
                 icon_emoji: '🎸',
               }
+            : String(playerBorderId).toUpperCase() === 'ROCKSTAR_PINK'
+              ? {
+                  id: 'ROCKSTAR_PINK',
+                  name: 'PINK ROCKSTAR',
+                  category: 'Musik',
+                  price_coins: 4500,
+                  is_owner_only: false,
+                  css_ring: null,
+                  icon_emoji: '🎸',
+                }
             : isOwner
               ? bordersById.get('FAIZ_OWNER') ||
                 Array.from(bordersById.values()).find((b) => b.is_owner_only) ||
@@ -1085,6 +1095,54 @@ const AvatarComponent: React.FC<AvatarProps> = ({
           </svg>
         )}
 
+        {visual.effectKey === 'rockstar_pink' && (
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 100 100"
+            className="absolute inset-0 w-full h-full z-[2] overflow-visible"
+            style={{ filter: 'drop-shadow(0 0 6px #F472B6)' }}
+          >
+            {/* Pearl-pink guitar fretboard track */}
+            <circle cx="50" cy="50" r="46" fill="none" stroke="#831843" strokeOpacity="0.45" strokeWidth="4.2" />
+            <circle
+              cx="50"
+              cy="50"
+              r="45.8"
+              fill="none"
+              stroke="url(#nzRockstarPinkGrad)"
+              strokeWidth="2.6"
+              strokeDasharray="16 6 5 6"
+              strokeLinecap="round"
+              className="origin-center nz-spin-3s"
+            />
+            {/* Spinning cute pink hearts & star studs along the ring */}
+            <g className="origin-center nz-spin-4s">
+              {[0, 120, 240].map((deg) => (
+                <g key={deg} transform={`rotate(${deg} 50 50) translate(50 4.2)`}>
+                  <path
+                    d="M0 2.7 C-2.6 0.3 -3.3 -1.7 -1.6 -2.7 C-0.6 -3.3 0 -2 0 -2 C0 -2 0.6 -3.3 1.6 -2.7 C3.3 -1.7 2.6 0.3 0 2.7 Z"
+                    fill="#F472B6"
+                    stroke="#FFFFFF"
+                    strokeWidth="0.55"
+                  />
+                </g>
+              ))}
+              {[60, 180, 300].map((deg) => (
+                <g key={deg} transform={`rotate(${deg} 50 50) translate(50 4.2)`}>
+                  <path d="M0 -3 L0.8 -0.8 L3 0 L0.8 0.8 L0 3 L-0.8 0.8 L-3 0 L-0.8 -0.8 Z" fill="#FDE047" />
+                </g>
+              ))}
+            </g>
+            <defs>
+              <linearGradient id="nzRockstarPinkGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stopColor="#FBCFE8" />
+                <stop offset="50%" stopColor="#EC4899" />
+                <stop offset="100%" stopColor="#FDE047" />
+              </linearGradient>
+            </defs>
+          </svg>
+        )}
+
         {/* White Glossy Specular Highlight on Top of Main Ring */}
         <div
           aria-hidden="true"
@@ -1435,6 +1493,84 @@ const AvatarComponent: React.FC<AvatarProps> = ({
                   fill="#FACC15"
                   stroke="#EA580C"
                   strokeWidth="0.8"
+                />
+              </svg>
+            )}
+          </>
+        )}
+
+        {/* PINK ROCKSTAR: Cute Pastel Pink Electric Guitar with Ribbon Bow & Heart */}
+        {visual.effectKey === 'rockstar_pink' && size >= 44 && (
+          <>
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 42 56"
+              className={
+                size >= 64
+                  ? 'absolute -right-6 -bottom-1 w-10 h-14 z-20 pointer-events-none rotate-[14deg]'
+                  : 'absolute -right-3 -bottom-1 w-6 h-8 z-20 pointer-events-none rotate-[14deg]'
+              }
+              style={{
+                animation: 'float 1.7s ease-in-out infinite',
+                filter: 'drop-shadow(0 0 8px rgba(244,114,182,0.9))',
+              }}
+            >
+              <defs>
+                <linearGradient id="nzPinkGuitarBody" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0%" stopColor="#FBCFE8" />
+                  <stop offset="52%" stopColor="#F472B6" />
+                  <stop offset="100%" stopColor="#DB2777" />
+                </linearGradient>
+              </defs>
+              {/* Headstock */}
+              <polygon points="27,3 35,2 33,10 28,11" fill="#EC4899" stroke="#FFFFFF" strokeWidth="1" />
+              <circle cx="34" cy="4.2" r="1.1" fill="#FDE047" />
+              <circle cx="33.5" cy="7.2" r="1.1" fill="#FDE047" />
+              {/* Guitar Neck */}
+              <rect x="20.5" y="9" width="4.4" height="20" rx="1.2" transform="rotate(24 22.7 19)" fill="#FDF2F8" stroke="#F472B6" strokeWidth="0.7" />
+              {/* Cute Ribbon Bow on Guitar Neck */}
+              <g transform="translate(24 14) rotate(24)">
+                <path d="M0 0 C-3.5 -2.5 -4.5 2 0 1.2 C4.5 2 3.5 -2.5 0 0 Z" fill="#EC4899" stroke="#FFFFFF" strokeWidth="0.6" />
+                <circle cx="0" cy="0.4" r="1.1" fill="#FDE047" />
+              </g>
+              {/* Cute Pink Electric Guitar Body */}
+              <path
+                d="M17 25 L26 29 L31 45 C31 49 27 51 23 48 L17 42 L11 49 C7 50 5 46 7 41 L12 28 C13.5 25 15.2 24.4 17 25 Z"
+                fill="url(#nzPinkGuitarBody)"
+                stroke="#FFFFFF"
+                strokeWidth="1.2"
+                strokeLinejoin="round"
+              />
+              {/* White Pearl Pickguard & Pink Pickups */}
+              <rect x="14.5" y="33" width="8" height="2.4" rx="1" transform="rotate(24 18.5 34.2)" fill="#FFFFFF" />
+              <rect x="13" y="37" width="8" height="2.4" rx="1" transform="rotate(24 17 38.2)" fill="#FDE047" stroke="#EC4899" strokeWidth="0.6" />
+              {/* Tiny Cute Heart Inlay */}
+              <path
+                d="M19.5 43.2 C17.8 41.8 17.5 40.3 18.5 39.7 C19.2 39.3 19.7 40.1 19.7 40.1 C19.7 40.1 20.4 39.4 21 39.9 C21.9 40.6 21.4 42.1 19.5 43.2 Z"
+                fill="#FFFFFF"
+                opacity="0.95"
+              />
+              {/* Gleaming Strings */}
+              <line x1="29.5" y1="9" x2="17" y2="39" stroke="#FDE047" strokeWidth="0.6" strokeOpacity="0.9" />
+              <line x1="30.8" y1="9.5" x2="18.5" y2="39.5" stroke="#FFFFFF" strokeWidth="0.55" strokeOpacity="0.85" />
+            </svg>
+
+            {/* Glowing Pink Music Note + Heart on top-left rim */}
+            {size >= 56 && (
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 24 24"
+                className="absolute -left-3.5 -top-2.5 w-6 h-6 z-20 pointer-events-none"
+                style={{
+                  animation: 'twinkle 1.5s ease-in-out infinite',
+                  filter: 'drop-shadow(0 0 6px #F472B6)',
+                }}
+              >
+                <path
+                  d="M9 17.5a2.5 2.5 0 1 1-1.5-2.3V6l11-2.5v10.2a2.5 2.5 0 1 1-1.5-2.3V6.8L9 8.6v8.9z"
+                  fill="#F472B6"
+                  stroke="#FFFFFF"
+                  strokeWidth="0.85"
                 />
               </svg>
             )}

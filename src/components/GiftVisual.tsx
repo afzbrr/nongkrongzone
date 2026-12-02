@@ -1770,6 +1770,1030 @@ export const GiftVisual: React.FC<GiftVisualProps> = ({
           </svg>
         );
 
+      case 'rockstar_pink':
+        return (
+          <svg
+            viewBox="0 0 80 80"
+            className={`w-full h-full ${animate ? 'nz-gift-bob' : ''}`}
+            aria-hidden="true"
+          >
+            <defs>
+              <radialGradient id={`rksp-bg-${uid}`} cx="50%" cy="50%" r="54%">
+                <stop offset="0%" stopColor="#F472B6" stopOpacity="0.48" />
+                <stop offset="55%" stopColor="#FBCFE8" stopOpacity="0.28" />
+                <stop offset="100%" stopColor="#831843" stopOpacity="0" />
+              </radialGradient>
+              <linearGradient id={`rksp-cone1-${uid}`} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#FBCFE8" stopOpacity="0.4" />
+                <stop offset="100%" stopColor="#EC4899" stopOpacity="0" />
+              </linearGradient>
+              <linearGradient id={`rksp-cone2-${uid}`} x1="1" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#F472B6" stopOpacity="0.36" />
+                <stop offset="100%" stopColor="#FDE047" stopOpacity="0" />
+              </linearGradient>
+              <linearGradient id={`rksp-body-${uid}`} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#FCE7F3" />
+                <stop offset="45%" stopColor="#F472B6" />
+                <stop offset="100%" stopColor="#DB2777" />
+              </linearGradient>
+              <linearGradient id={`rksp-neck-${uid}`} x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#FFF1F2" />
+                <stop offset="100%" stopColor="#FBCFE8" />
+              </linearGradient>
+            </defs>
+
+            {/* Pastel Pink Concert Stage Glow & Crossing Spotlights */}
+            <circle cx="40" cy="41" r="34" fill={`url(#rksp-bg-${uid})`} />
+            <polygon points="10,8 28,8 62,72 28,72" fill={`url(#rksp-cone1-${uid})`} />
+            <polygon points="70,8 52,8 18,72 52,72" fill={`url(#rksp-cone2-${uid})`} />
+
+            {/* Spinning Pearl-Pink Soundwave Ring */}
+            <circle
+              cx="40"
+              cy="45"
+              r="23"
+              fill="none"
+              stroke="#F9A8D4"
+              strokeWidth="1.4"
+              strokeDasharray="4 4"
+              opacity="0.7"
+              style={animate ? { animation: 'spin 8s linear infinite', transformOrigin: '40px 45px' } : undefined}
+            />
+
+            {/* Tilted Cute Pink Flying-V Electric Guitar */}
+            <g transform="rotate(32 40 42)">
+              {/* Headstock */}
+              <polygon
+                points="36.2,6 44.5,4.5 42.8,14 37.2,14"
+                fill="#EC4899"
+                stroke="#FFFFFF"
+                strokeWidth="1.2"
+                strokeLinejoin="round"
+              />
+              {/* Cute Heart Tuning Pegs */}
+              <circle cx="44.2" cy="6.4" r="1.3" fill="#FDE047" />
+              <circle cx="43.7" cy="9.2" r="1.3" fill="#FDE047" />
+              <circle cx="43.2" cy="12" r="1.3" fill="#FDE047" />
+
+              {/* Pearl Guitar Neck & Pink Frets */}
+              <rect
+                x="37.4"
+                y="13.5"
+                width="5.2"
+                height="24"
+                rx="1.2"
+                fill={`url(#rksp-neck-${uid})`}
+                stroke="#F472B6"
+                strokeWidth="0.9"
+              />
+              <g stroke="#F472B6" strokeWidth="0.7" opacity="0.75">
+                <line x1="37.6" y1="17" x2="42.4" y2="17" />
+                <line x1="37.6" y1="20.5" x2="42.4" y2="20.5" />
+                <line x1="37.6" y1="24" x2="42.4" y2="24" />
+                <line x1="37.6" y1="27.5" x2="42.4" y2="27.5" />
+                <line x1="37.6" y1="31" x2="42.4" y2="31" />
+                <line x1="37.6" y1="34.5" x2="42.4" y2="34.5" />
+              </g>
+
+              {/* Cute Ribbon Bow Tied on Guitar Neck */}
+              <g transform="translate(40 16)">
+                <path d="M0 0 C-5 -3.5 -6.5 2.8 0 1.6 C6.5 2.8 5 -3.5 0 0 Z" fill="#DB2777" stroke="#FFFFFF" strokeWidth="0.8" />
+                <path d="M-1 1.4 L-3.2 5.2 L-0.5 4 Z" fill="#EC4899" />
+                <path d="M1 1.4 L3.2 5.2 L0.5 4 Z" fill="#EC4899" />
+                <circle cx="0" cy="0.6" r="1.4" fill="#FDE047" stroke="#FFFFFF" strokeWidth="0.5" />
+              </g>
+
+              {/* Glossy Pink Flying-V Guitar Body (Rounded Cute Tips) */}
+              <path
+                d="M35.5 34.5 L44.5 34.5 L55.2 63.8 C56.2 67.4 52.4 70 49.2 67.4 L40 56.8 L30.8 67.4 C27.6 70 23.8 67.4 24.8 63.8 Z"
+                fill={`url(#rksp-body-${uid})`}
+                stroke="#FFFFFF"
+                strokeWidth="1.5"
+                strokeLinejoin="round"
+              />
+
+              {/* Glossy Highlight Strip */}
+              <path
+                d="M37 37.5 L43 37.5 L50.5 60.5 L45.8 57 L40 50.5 L34.2 57 L29.5 60.5 Z"
+                fill="#FFFFFF"
+                opacity="0.22"
+              />
+
+              {/* Pearl Pickguard & Pink/Gold Pickups */}
+              <polygon
+                points="36.5,38 43.5,38 45.5,48 34.5,48"
+                fill="#FFFFFF"
+                opacity="0.95"
+              />
+              <rect
+                x="35.8"
+                y="39.5"
+                width="8.4"
+                height="2.8"
+                rx="1"
+                fill="#F472B6"
+                stroke="#FFFFFF"
+                strokeWidth="0.7"
+              />
+              <rect
+                x="35.8"
+                y="45.2"
+                width="8.4"
+                height="3.2"
+                rx="1"
+                fill="#EC4899"
+                stroke="#FDE047"
+                strokeWidth="0.7"
+              />
+
+              {/* Cute Heart Emblem on Guitar Body */}
+              <path
+                d="M40 55.6 C37.2 53.5 36.8 51.4 38.3 50.5 C39.3 49.9 40 51 40 51 C40 51 40.7 49.9 41.7 50.5 C43.2 51.4 42.8 53.5 40 55.6 Z"
+                fill="#FFFFFF"
+                opacity="0.95"
+              />
+
+              {/* Bridge & Gold Star Control Knobs */}
+              <rect x="35.5" y="51" width="9" height="2" rx="0.9" fill="#FDE047" />
+              <circle cx="47.2" cy="54.2" r="1.4" fill="#FDE047" stroke="#FFFFFF" strokeWidth="0.6" />
+              <circle cx="49" cy="57.6" r="1.4" fill="#FDE047" stroke="#FFFFFF" strokeWidth="0.6" />
+
+              {/* Gleaming Strings */}
+              <line x1="38.8" y1="12" x2="38.5" y2="51.5" stroke="#FEF08A" strokeWidth="0.65" strokeOpacity="0.95" />
+              <line x1="40" y1="12" x2="40" y2="51.5" stroke="#FFFFFF" strokeWidth="0.7" strokeOpacity="0.95" />
+              <line x1="41.2" y1="12" x2="41.5" y2="51.5" stroke="#FEF08A" strokeWidth="0.65" strokeOpacity="0.95" />
+            </g>
+
+            {/* Floating Pink Music Notes */}
+            <path
+              d="M15 27.5a2.4 2.4 0 1 1-1.4-2.2V16l10-2.3v9.3a2.4 2.4 0 1 1-1.4-2.2v-5l-7.2 1.7v10z"
+              fill="#F472B6"
+              stroke="#FFFFFF"
+              strokeWidth="0.7"
+              style={animate ? { animation: 'gift-sway 1.7s ease-in-out infinite', transformOrigin: '18px 23px' } : undefined}
+            />
+            <path
+              d="M64 62a2.2 2.2 0 1 1-1.3-2v-7.5l6.5-1.5v2.2l-5.2 1.2V62z"
+              fill="#FBCFE8"
+              stroke="#EC4899"
+              strokeWidth="0.7"
+              style={animate ? { animation: 'twinkle 1.5s ease-in-out infinite', transformOrigin: '64px 58px' } : undefined}
+            />
+
+            {/* Floating Cute Pink Hearts & Sparkle Stars */}
+            <path
+              d="M18 63.5 C13.5 60 12.8 56.8 15 55.2 C16.6 54 18 55.8 18 55.8 C18 55.8 19.4 54 21 55.2 C23.2 56.8 22.5 60 18 63.5 Z"
+              fill="#EC4899"
+              stroke="#FFFFFF"
+              strokeWidth="0.7"
+              style={animate ? { animation: 'heart-bounce 1.4s ease-in-out infinite', transformOrigin: '18px 59px' } : undefined}
+            />
+            <path
+              d="M65 18l1.4 3.2 3.2 1.4-3.2 1.4-1.4 3.2-1.4-3.2-3.2-1.4 3.2-1.4z"
+              fill="#FDE047"
+              style={animate ? { animation: 'twinkle 1.45s ease-in-out 0.3s infinite' } : undefined}
+            />
+            <circle
+              cx="23"
+              cy="45"
+              r="1.8"
+              fill="#FBCFE8"
+              style={animate ? { animation: 'twinkle 1.6s ease-in-out 0.2s infinite' } : undefined}
+            />
+          </svg>
+        );
+
+      case 'pink_keycap':
+        return (
+          <svg viewBox="0 0 80 80" className={`w-full h-full ${animate ? 'nz-gift-bob' : ''}`} aria-hidden="true">
+            <defs>
+              <linearGradient id={`pkc-side-${uid}`} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#F472B6" />
+                <stop offset="100%" stopColor="#BE185D" />
+              </linearGradient>
+              <linearGradient id={`pkc-top-${uid}`} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#FFF1F2" />
+                <stop offset="100%" stopColor="#FBCFE8" />
+              </linearGradient>
+            </defs>
+            <ellipse cx="40" cy="65" rx="25" ry="6" fill="#EC4899" opacity="0.28" />
+            {/* Keycap 3D Base */}
+            <rect x="13" y="20" width="54" height="44" rx="12" fill={`url(#pkc-side-${uid})`} stroke="#FDF2F8" strokeWidth="1.4" />
+            {/* Keycap Top Face */}
+            <rect x="17" y="15" width="46" height="36" rx="10" fill={`url(#pkc-top-${uid})`} stroke="#F9A8D4" strokeWidth="1.3" />
+            {/* Cute Heart Symbol Inside Key */}
+            <path
+              d="M40 43c-.6 0-10-6.2-10-12 0-3.2 2.5-5.6 5.4-5.6 1.8 0 3.5 1 4.6 2.4 1.1-1.4 2.8-2.4 4.6-2.4 2.9 0 5.4 2.4 5.4 5.6 0 5.8-9.4 12-10 12z"
+              fill="#EC4899"
+              stroke="#FFF1F2"
+              strokeWidth="1.2"
+              style={animate ? { animation: 'heart-bounce 1.5s ease-in-out infinite', transformOrigin: '40px 33px' } : undefined}
+            />
+            <path d="M16 14l1.4 3.2 3.2 1.4-3.2 1.4-1.4 3.2-1.4-3.2-3.2-1.4 3.2-1.4z" fill="#FEF08A" style={animate ? { animation: 'twinkle 1.4s ease-in-out infinite' } : undefined} />
+            <circle cx="64" cy="18" r="2.2" fill="#FBCFE8" style={animate ? { animation: 'twinkle 1.7s ease-in-out 0.4s infinite' } : undefined} />
+          </svg>
+        );
+
+      case 'pastel_bouquet':
+        return (
+          <svg viewBox="0 0 80 80" className={`w-full h-full ${animate ? 'nz-gift-3d-cute' : ''}`} aria-hidden="true">
+            <defs>
+              <radialGradient id={`pbq-halo-${uid}`} cx="50%" cy="38%" r="52%">
+                <stop offset="0%" stopColor="#F9A8D4" stopOpacity="0.48" />
+                <stop offset="100%" stopColor="#EC4899" stopOpacity="0" />
+              </radialGradient>
+              <linearGradient id={`pbq-wrap-${uid}`} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#FFF1F2" />
+                <stop offset="48%" stopColor="#FBCFE8" />
+                <stop offset="100%" stopColor="#EC4899" />
+              </linearGradient>
+              <linearGradient id={`pbq-fold-${uid}`} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#FDF2F8" />
+                <stop offset="100%" stopColor="#F472B6" />
+              </linearGradient>
+              <radialGradient id={`pbq-rose1-${uid}`} cx="35%" cy="30%" r="70%">
+                <stop offset="0%" stopColor="#FFE4E6" />
+                <stop offset="52%" stopColor="#FB7185" />
+                <stop offset="100%" stopColor="#BE123C" />
+              </radialGradient>
+              <radialGradient id={`pbq-rose2-${uid}`} cx="35%" cy="30%" r="70%">
+                <stop offset="0%" stopColor="#FDF2F8" />
+                <stop offset="55%" stopColor="#F472B6" />
+                <stop offset="100%" stopColor="#BE185D" />
+              </radialGradient>
+            </defs>
+            <circle cx="40" cy="36" r="33" fill={`url(#pbq-halo-${uid})`} />
+            <ellipse cx="40" cy="72" rx="14" ry="3.5" fill="#BE185D" opacity="0.28" />
+
+            {/* Back Scalloped Pastel Wrapping Collar */}
+            <path
+              d="M15 32 Q22 18 32 23 Q40 13 48 23 Q58 18 65 32 L54 47 L26 47 Z"
+              fill="#FFF1F2"
+              stroke="#F472B6"
+              strokeWidth="1.2"
+              strokeLinejoin="round"
+            />
+            {/* Lush 3D Mint Leaves */}
+            <ellipse cx="20" cy="28" rx="8.5" ry="4" transform="rotate(-38 20 28)" fill="#22C55E" stroke="#BBF7D0" strokeWidth="0.9" />
+            <ellipse cx="60" cy="28" rx="8.5" ry="4" transform="rotate(38 60 28)" fill="#22C55E" stroke="#BBF7D0" strokeWidth="0.9" />
+            <ellipse cx="28" cy="17" rx="6" ry="3" transform="rotate(-18 28 17)" fill="#4ADE80" />
+            <ellipse cx="52" cy="17" rx="6" ry="3" transform="rotate(18 52 17)" fill="#4ADE80" />
+
+            {/* Layered 3D Shaded Flowers */}
+            {/* Top-left & Top-right Tulips/Sakura */}
+            <circle cx="26" cy="28" r="9.5" fill={`url(#pbq-rose1-${uid})`} stroke="#FFF1F2" strokeWidth="1.1" />
+            <path d="M22 27c2-3 7-2 7 1s-4 4-6 1.5" fill="none" stroke="#FFE4E6" strokeWidth="1.4" strokeLinecap="round" />
+            <circle cx="54" cy="28" r="9.5" fill={`url(#pbq-rose2-${uid})`} stroke="#FFF1F2" strokeWidth="1.1" />
+            <path d="M50 27c2-3 7-2 7 1s-4 4-6 1.5" fill="none" stroke="#FDF2F8" strokeWidth="1.4" strokeLinecap="round" />
+
+            {/* Center Crown Rose */}
+            <circle cx="40" cy="20" r="11" fill={`url(#pbq-rose2-${uid})`} stroke="#FFF1F2" strokeWidth="1.3" />
+            <path d="M35 19c2.5-4 8.5-3.5 9.5 1s-5.5 5.5-8 2.5" fill="none" stroke="#FFFFFF" strokeWidth="1.6" strokeLinecap="round" opacity="0.9" />
+            <circle cx="40" cy="20" r="2.3" fill="#FDE047" />
+
+            {/* Lower Side Mini Blossoms & Baby's Breath */}
+            <circle cx="33" cy="34" r="8.2" fill={`url(#pbq-rose2-${uid})`} stroke="#FFF1F2" strokeWidth="1.1" />
+            <circle cx="47" cy="34" r="8.2" fill={`url(#pbq-rose1-${uid})`} stroke="#FFF1F2" strokeWidth="1.1" />
+            <circle cx="40" cy="32" r="7.5" fill="#F9A8D4" stroke="#FFF1F2" strokeWidth="1.1" />
+            <circle cx="40" cy="32" r="2" fill="#FEF08A" />
+            <circle cx="22" cy="34" r="2.2" fill="#FFFFFF" />
+            <circle cx="58" cy="34" r="2.2" fill="#FFFFFF" />
+            <circle cx="32" cy="20" r="2" fill="#FFF1F2" />
+            <circle cx="48" cy="20" r="2" fill="#FFF1F2" />
+
+            {/* 3D Folded Pleated Wrapping Paper Cone */}
+            <polygon points="17,36 40,44 40,71" fill={`url(#pbq-fold-${uid})`} stroke="#EC4899" strokeWidth="1.2" strokeLinejoin="round" />
+            <polygon points="63,36 40,44 40,71" fill={`url(#pbq-wrap-${uid})`} stroke="#EC4899" strokeWidth="1.2" strokeLinejoin="round" />
+            <path d="M24 41l16 25 16-25" fill="none" stroke="#FFFFFF" strokeWidth="1" opacity="0.55" />
+
+            {/* Puffy 3D Pink Satin Ribbon Bow */}
+            <path d="M37 51c-6-5-12 0-7 6 3 2 7-1 9-4z" fill="#EC4899" stroke="#FFF1F2" strokeWidth="1.1" />
+            <path d="M43 51c6-5 12 0 7 6-3 2-7-1-9-4z" fill="#EC4899" stroke="#FFF1F2" strokeWidth="1.1" />
+            <path d="M38 55l-5 10 3.5-1.5 2.5-8z" fill="#DB2777" />
+            <path d="M42 55l5 10-3.5-1.5-2.5-8z" fill="#F472B6" />
+            <circle cx="40" cy="53" r="3.4" fill="#FDE047" stroke="#FFF1F2" strokeWidth="1.1" />
+
+            {/* Floating Cute Petals & Sparkles */}
+            <ellipse cx="14" cy="18" rx="3.4" ry="1.8" transform="rotate(-25 14 18)" fill="#F9A8D4" style={animate ? { animation: 'twinkle 1.5s ease-in-out infinite' } : undefined} />
+            <path d="M65 14l1.4 3.2 3.2 1.4-3.2 1.4-1.4 3.2-1.4-3.2-3.2-1.4 3.2-1.4z" fill="#FEF08A" style={animate ? { animation: 'twinkle 1.4s ease-in-out 0.3s infinite' } : undefined} />
+            <path
+              d="M66 49c-.5 0-5-3-5-6 0-1.6 1.3-2.8 2.8-2.8 1 0 1.8.5 2.2 1.3.4-.8 1.2-1.3 2.2-1.3 1.5 0 2.8 1.2 2.8 2.8 0 3-4.5 6-5 6z"
+              fill="#F472B6"
+              stroke="#FFFFFF"
+              strokeWidth="0.6"
+              style={animate ? { animation: 'heart-bounce 1.5s ease-in-out infinite', transformOrigin: '66px 45px' } : undefined}
+            />
+          </svg>
+        );
+
+      case 'pink_locket':
+        return (
+          <svg viewBox="0 0 80 80" className={`w-full h-full ${animate ? 'nz-gift-charm' : ''}`} style={{ transformOrigin: '40px 10px' }} aria-hidden="true">
+            <defs>
+              <linearGradient id={`plk-gold-${uid}`} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#FEF08A" />
+                <stop offset="50%" stopColor="#F59E0B" />
+                <stop offset="100%" stopColor="#F472B6" />
+              </linearGradient>
+            </defs>
+            {/* Pearl & Gold Chain */}
+            <path d="M22 6l18 20 18-20" fill="none" stroke="#FDE68A" strokeWidth="2.4" strokeDasharray="3 2.5" />
+            <circle cx="40" cy="26" r="3.2" fill="#FDE047" stroke="#FFFBEB" strokeWidth="1" />
+            {/* Heart Locket Body */}
+            <path
+              d="M40 70c-1.3 0-22-13.5-22-27.5 0-7.4 5.6-13 12.2-13 4.2 0 7.8 2.1 9.8 5.4 2-3.3 5.6-5.4 9.8-5.4 6.6 0 12.2 5.6 12.2 13C62 56.5 41.3 70 40 70z"
+              fill={`url(#plk-gold-${uid})`}
+              stroke="#FFFBEB"
+              strokeWidth="1.6"
+            />
+            {/* Inner Pink Gem Heart */}
+            <path
+              d="M40 61c-.8 0-13-8-13-16.5 0-4.4 3.4-7.8 7.3-7.8 2.5 0 4.6 1.2 5.7 3.2 1.1-2 3.2-3.2 5.7-3.2 3.9 0 7.3 3.4 7.3 7.8C53 53 40.8 61 40 61z"
+              fill="#EC4899"
+              stroke="#FDF2F8"
+              strokeWidth="1.2"
+            />
+            <circle cx="34" cy="43" r="2.2" fill="#FFFFFF" opacity="0.65" />
+            <path d="M62 24l1.4 3.4 3.4 1.4-3.4 1.4-1.4 3.4-1.4-3.4-3.4-1.4 3.4-1.4z" fill="#FEF08A" style={animate ? { animation: 'twinkle 1.4s ease-in-out infinite' } : undefined} />
+          </svg>
+        );
+
+      case 'frost_wreath':
+        return (
+          <svg viewBox="0 0 80 80" className={`w-full h-full ${animate ? 'nz-gift-bob' : ''}`} aria-hidden="true">
+            {/* Pastel Wreath Ring */}
+            <circle cx="40" cy="42" r="22" fill="none" stroke="#F9A8D4" strokeWidth="11" />
+            <circle cx="40" cy="42" r="22" fill="none" stroke="#EC4899" strokeWidth="6" strokeDasharray="8 6" opacity="0.55" />
+            <circle cx="40" cy="42" r="22" fill="none" stroke="#A5F3FC" strokeWidth="2.4" strokeDasharray="3 9" />
+            {/* Cute Pastel Ornaments */}
+            <circle cx="20" cy="34" r="3.4" fill="#FFF1F2" stroke="#F472B6" strokeWidth="1" />
+            <circle cx="60" cy="34" r="3.4" fill="#A5F3FC" stroke="#FFFFFF" strokeWidth="1" />
+            <circle cx="23" cy="54" r="3.4" fill="#FDE047" stroke="#FFFFFF" strokeWidth="1" />
+            <circle cx="57" cy="54" r="3.4" fill="#F43F5E" stroke="#FFF1F2" strokeWidth="1" />
+            {/* Top Pink Satin Bow */}
+            <path d="M36 18c-6-5-12 2-7 8 4 1 7-2 9-4z" fill="#EC4899" stroke="#FFF1F2" strokeWidth="1.1" />
+            <path d="M44 18c6-5 12 2 7 8-4 1-7-2-9-4z" fill="#EC4899" stroke="#FFF1F2" strokeWidth="1.1" />
+            <circle cx="40" cy="20" r="3.5" fill="#FBCFE8" stroke="#EC4899" strokeWidth="1.2" />
+            <path d="M40 36l1.4 3.4 3.4 1.4-3.4 1.4-1.4 3.4-1.4-3.4-3.4-1.4 3.4-1.4z" fill="#E0F2FE" style={animate ? { animation: 'twinkle 1.6s ease-in-out infinite' } : undefined} />
+          </svg>
+        );
+
+      case 'sakura_bloom':
+        return (
+          <svg viewBox="0 0 80 80" className={`w-full h-full ${animate ? 'nz-gift-bob' : ''}`} aria-hidden="true">
+            <defs>
+              <radialGradient id={`sak-${uid}`} cx="50%" cy="50%" r="55%">
+                <stop offset="0%" stopColor="#FFF1F2" />
+                <stop offset="60%" stopColor="#F9A8D4" />
+                <stop offset="100%" stopColor="#EC4899" />
+              </radialGradient>
+            </defs>
+            {/* 5 Notched Sakura Petals */}
+            {[0, 72, 144, 216, 288].map((deg) => (
+              <g key={deg} transform={`rotate(${deg} 40 40)`}>
+                <path
+                  d="M40 40c-9-9-12-23-3-29 2 3 3 3 3 3s1 0 3-3c9 6 6 20-3 29z"
+                  fill={`url(#sak-${uid})`}
+                  stroke="#FFF1F2"
+                  strokeWidth="1.1"
+                />
+              </g>
+            ))}
+            {/* Stamen Center */}
+            <circle cx="40" cy="40" r="6" fill="#FDE047" stroke="#F43F5E" strokeWidth="1.2" />
+            <circle cx="35" cy="36" r="1.4" fill="#FFFBEB" />
+            <circle cx="45" cy="36" r="1.4" fill="#FFFBEB" />
+            <circle cx="40" cy="46" r="1.4" fill="#FFFBEB" />
+            {/* Floating Falling Petals */}
+            <ellipse cx="16" cy="20" rx="4" ry="2.2" transform="rotate(-25 16 20)" fill="#F9A8D4" style={animate ? { animation: 'twinkle 1.6s ease-in-out infinite' } : undefined} />
+            <ellipse cx="64" cy="60" rx="4.2" ry="2.3" transform="rotate(30 64 60)" fill="#F472B6" style={animate ? { animation: 'twinkle 1.8s ease-in-out 0.4s infinite' } : undefined} />
+          </svg>
+        );
+
+      case 'starlight_diary':
+        return (
+          <svg viewBox="0 0 80 80" className={`w-full h-full ${animate ? 'nz-gift-bob' : ''}`} aria-hidden="true">
+            {/* Cute Pink Spiral Notebook */}
+            <rect x="20" y="13" width="42" height="54" rx="8" fill="#F472B6" stroke="#FFF1F2" strokeWidth="1.5" />
+            <rect x="25" y="15" width="35" height="50" rx="6" fill="#FBCFE8" />
+            {/* Spiral Rings */}
+            {[20, 29, 38, 47, 56].map((y) => (
+              <rect key={y} x="15" y={y} width="9" height="3.2" rx="1.6" fill="#FFFBEB" stroke="#EC4899" strokeWidth="0.9" />
+            ))}
+            {/* Golden Star Emblem */}
+            <path
+              d="M43 26l3.2 6.8 7.4 1.1-5.4 5.2 1.3 7.4L43 43l-6.5 3.5 1.3-7.4-5.4-5.2 7.4-1.1z"
+              fill="#FDE047"
+              stroke="#EC4899"
+              strokeWidth="1.2"
+              style={animate ? { animation: 'heart-bounce 1.8s ease-in-out infinite', transformOrigin: '43px 37px' } : undefined}
+            />
+            {/* Cute Tilted Pink Pen */}
+            <g transform="rotate(28 60 50)">
+              <rect x="58" y="26" width="6" height="34" rx="2.5" fill="#EC4899" stroke="#FFF1F2" strokeWidth="1" />
+              <polygon points="58,60 64,60 61,67" fill="#FDE047" />
+            </g>
+          </svg>
+        );
+
+      case 'berry_treat':
+        return (
+          <svg viewBox="0 0 80 80" className={`w-full h-full ${animate ? 'nz-gift-bob' : ''}`} aria-hidden="true">
+            {/* Open Pastel Pink Gift Box */}
+            <rect x="16" y="38" width="48" height="29" rx="7" fill="#F472B6" stroke="#FFF1F2" strokeWidth="1.4" />
+            <rect x="36" y="38" width="8" height="29" fill="#FFF1F2" opacity="0.85" />
+            {/* Cute Strawberries Popping Out */}
+            <path d="M27 40c-6 0-9-7-7-13 2-5 12-5 14 0 2 6-1 13-7 13z" fill="#F43F5E" stroke="#FFF1F2" strokeWidth="1.1" />
+            <path d="M23 26l4 3 4-3-2-3h-4z" fill="#4ADE80" />
+            <path d="M51 40c-6 0-9-7-7-13 2-5 12-5 14 0 2 6-1 13-7 13z" fill="#FB7185" stroke="#FFF1F2" strokeWidth="1.1" />
+            <path d="M47 26l4 3 4-3-2-3h-4z" fill="#4ADE80" />
+            <path d="M40 37c-7 0-11-9-9-16 2-6 16-6 18 0 2 7-2 16-9 16z" fill="#E11D48" stroke="#FFF1F2" strokeWidth="1.2" />
+            <path d="M35 20l5 4 5-4-2-4h-6z" fill="#22C55E" />
+            <circle cx="38" cy="27" r="1" fill="#FEF08A" />
+            <circle cx="43" cy="29" r="1" fill="#FEF08A" />
+            <circle cx="39" cy="32" r="1" fill="#FEF08A" />
+            <path d="M16 17l1.4 3.2 3.2 1.4-3.2 1.4-1.4 3.2-1.4-3.2-3.2-1.4 3.2-1.4z" fill="#FBCFE8" style={animate ? { animation: 'twinkle 1.5s ease-in-out infinite' } : undefined} />
+          </svg>
+        );
+
+      case 'pink_bells':
+        return (
+          <svg viewBox="0 0 80 80" className={`w-full h-full ${animate ? 'nz-gift-3d-bell' : ''}`} aria-hidden="true">
+            <defs>
+              <radialGradient id={`pbl-halo-${uid}`} cx="50%" cy="46%" r="50%">
+                <stop offset="0%" stopColor="#F472B6" stopOpacity="0.44" />
+                <stop offset="100%" stopColor="#EC4899" stopOpacity="0" />
+              </radialGradient>
+              <linearGradient id={`pbl-l-${uid}`} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#FFF1F2" />
+                <stop offset="42%" stopColor="#F9A8D4" />
+                <stop offset="100%" stopColor="#DB2777" />
+              </linearGradient>
+              <linearGradient id={`pbl-r-${uid}`} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#FCE7F3" />
+                <stop offset="45%" stopColor="#F472B6" />
+                <stop offset="100%" stopColor="#BE185D" />
+              </linearGradient>
+              <radialGradient id={`pbl-gold-${uid}`} cx="35%" cy="30%" r="70%">
+                <stop offset="0%" stopColor="#FEF9C3" />
+                <stop offset="55%" stopColor="#FACC15" />
+                <stop offset="100%" stopColor="#D97706" />
+              </radialGradient>
+            </defs>
+            <circle cx="40" cy="43" r="32" fill={`url(#pbl-halo-${uid})`} />
+
+            {/* Left 3D Glossy Pink Bell */}
+            <g transform="rotate(-15 29 30)">
+              <ellipse cx="29" cy="52" rx="13.5" ry="4" fill="#9D174D" stroke="#FBCFE8" strokeWidth="0.9" />
+              <circle
+                cx="29"
+                cy="55.5"
+                r="3.8"
+                fill={`url(#pbl-gold-${uid})`}
+                stroke="#FFFBEB"
+                strokeWidth="0.8"
+                style={animate ? { animation: 'gift-charm-swing 1.2s ease-in-out infinite', transformOrigin: '29px 44px' } : undefined}
+              />
+              <path d="M18 46c0-10.5 4.2-19 11-19s11 8.5 11 19l3.5 6H14.5l3.5-6z" fill={`url(#pbl-l-${uid})`} stroke="#FFF1F2" strokeWidth="1.3" strokeLinejoin="round" />
+              {/* 3D Specular Gloss */}
+              <path d="M22 44c0-7 2.2-12.5 5-14" fill="none" stroke="#FFFFFF" strokeWidth="2.2" strokeLinecap="round" opacity="0.72" />
+              {/* Tiny Heart Emboss */}
+              <path d="M29 44c-.4 0-3.5-2.2-3.5-4.2 0-1.1.9-2 2-2 .7 0 1.3.4 1.5 1 .2-.6.8-1 1.5-1 1.1 0 2 .9 2 2 0 2-3.1 4.2-3.5 4.2z" fill="#FFF1F2" opacity="0.92" />
+            </g>
+
+            {/* Right 3D Glossy Pink Bell */}
+            <g transform="rotate(15 51 30)">
+              <ellipse cx="51" cy="52" rx="13.5" ry="4" fill="#831843" stroke="#FBCFE8" strokeWidth="0.9" />
+              <circle
+                cx="51"
+                cy="55.5"
+                r="3.8"
+                fill={`url(#pbl-gold-${uid})`}
+                stroke="#FFFBEB"
+                strokeWidth="0.8"
+                style={animate ? { animation: 'gift-charm-swing 1.2s ease-in-out 0.25s infinite', transformOrigin: '51px 44px' } : undefined}
+              />
+              <path d="M40 46c0-10.5 4.2-19 11-19s11 8.5 11 19l3.5 6H36.5l3.5-6z" fill={`url(#pbl-r-${uid})`} stroke="#FFF1F2" strokeWidth="1.3" strokeLinejoin="round" />
+              {/* 3D Specular Gloss */}
+              <path d="M44 44c0-7 2.2-12.5 5-14" fill="none" stroke="#FFFFFF" strokeWidth="2.2" strokeLinecap="round" opacity="0.7" />
+              {/* Tiny Heart Emboss */}
+              <path d="M51 44c-.4 0-3.5-2.2-3.5-4.2 0-1.1.9-2 2-2 .7 0 1.3.4 1.5 1 .2-.6.8-1 1.5-1 1.1 0 2 .9 2 2 0 2-3.1 4.2-3.5 4.2z" fill="#FFF1F2" opacity="0.92" />
+            </g>
+
+            {/* Cute 3D Satin Ribbon Bow at Top */}
+            <path d="M36 22l-4.5 11 4-1.5 2.5-8z" fill="#DB2777" />
+            <path d="M44 22l4.5 11-4-1.5-2.5-8z" fill="#EC4899" />
+            <path d="M36 18c-7.5-6.5-14 1.5-8 8.5 4 1.5 7.5-1.5 9.5-5z" fill="#EC4899" stroke="#FFF1F2" strokeWidth="1.2" />
+            <path d="M44 18c7.5-6.5 14 1.5 8 8.5-4 1.5-7.5-1.5-9.5-5z" fill="#F472B6" stroke="#FFF1F2" strokeWidth="1.2" />
+            <circle cx="40" cy="21" r="4.2" fill={`url(#pbl-gold-${uid})`} stroke="#FFF1F2" strokeWidth="1.2" />
+
+            {/* Floating Music Notes & Sparkles */}
+            <path
+              d="M12 24.5a2 2 0 1 1-1.2-1.8V15l7.5-1.8v7.6a2 2 0 1 1-1.2-1.8v-3.8l-5.1 1.2v8.1z"
+              fill="#F472B6"
+              stroke="#FFFFFF"
+              strokeWidth="0.6"
+              style={animate ? { animation: 'gift-sway 1.6s ease-in-out infinite', transformOrigin: '14px 20px' } : undefined}
+            />
+            <path d="M64 14l1.4 3.2 3.2 1.4-3.2 1.4-1.4 3.2-1.4-3.2-3.2-1.4 3.2-1.4z" fill="#FEF08A" style={animate ? { animation: 'twinkle 1.3s ease-in-out infinite' } : undefined} />
+            <path
+              d="M40 69c-.5 0-5-3.1-5-6 0-1.6 1.3-2.8 2.8-2.8 1 0 1.8.5 2.2 1.3.4-.8 1.2-1.3 2.2-1.3 1.5 0 2.8 1.2 2.8 2.8 0 2.9-4.5 6-5 6z"
+              fill="#F472B6"
+              stroke="#FFFFFF"
+              strokeWidth="0.6"
+              style={animate ? { animation: 'heart-bounce 1.4s ease-in-out infinite', transformOrigin: '40px 65px' } : undefined}
+            />
+          </svg>
+        );
+
+      case 'pink_heels':
+        return (
+          <svg viewBox="0 0 80 80" className={`w-full h-full ${animate ? 'nz-gift-3d-cute' : ''}`} aria-hidden="true">
+            <defs>
+              <radialGradient id={`phl-halo-${uid}`} cx="50%" cy="46%" r="52%">
+                <stop offset="0%" stopColor="#F9A8D4" stopOpacity="0.46" />
+                <stop offset="100%" stopColor="#BAE6FD" stopOpacity="0" />
+              </radialGradient>
+              <linearGradient id={`phl-${uid}`} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#FFF1F2" />
+                <stop offset="45%" stopColor="#F472B6" />
+                <stop offset="100%" stopColor="#DB2777" />
+              </linearGradient>
+              <linearGradient id={`phl-heel-${uid}`} x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#E0F2FE" />
+                <stop offset="55%" stopColor="#FBCFE8" />
+                <stop offset="100%" stopColor="#EC4899" />
+              </linearGradient>
+              <radialGradient id={`phl-cloud-${uid}`} cx="45%" cy="35%" r="70%">
+                <stop offset="0%" stopColor="#FFFFFF" />
+                <stop offset="70%" stopColor="#F0F9FF" />
+                <stop offset="100%" stopColor="#FCE7F3" />
+              </radialGradient>
+            </defs>
+            <circle cx="40" cy="44" r="32" fill={`url(#phl-halo-${uid})`} />
+
+            {/* Soft 3D Pastel Cloud Cushion Behind/Under Heel */}
+            <g opacity="0.96">
+              <circle cx="24" cy="60" r="8.5" fill={`url(#phl-cloud-${uid})`} />
+              <circle cx="35" cy="59" r="10" fill={`url(#phl-cloud-${uid})`} />
+              <circle cx="48" cy="60" r="9.5" fill={`url(#phl-cloud-${uid})`} />
+              <circle cx="58" cy="61" r="7.5" fill={`url(#phl-cloud-${uid})`} />
+              <rect x="20" y="58" width="42" height="10" rx="5" fill={`url(#phl-cloud-${uid})`} stroke="#BAE6FD" strokeWidth="0.9" />
+            </g>
+
+            {/* Crystal 3D Stiletto Heel Spike */}
+            <polygon points="18,40 24,42 21,62 18,62" fill={`url(#phl-heel-${uid})`} stroke="#FFFFFF" strokeWidth="1" strokeLinejoin="round" />
+
+            {/* 3D Glossy Pink Stiletto Pump Body */}
+            <path
+              d="M15 31c8 16 18 28 32 29h17c4.5 0 5.5-3.2 2.2-5.4-7.5-4.4-15-13-20.5-25.6-3.2 5.4-10.2 9.4-18.5 6.2-5.2-2-9.2-6-12.2-4.2z"
+              fill={`url(#phl-${uid})`}
+              stroke="#FFF1F2"
+              strokeWidth="1.4"
+              strokeLinejoin="round"
+            />
+            {/* Blush Inner Footbed & Specular Sheen */}
+            <path d="M18 32c4 6 9 11 17 12" fill="none" stroke="#FBCFE8" strokeWidth="2.2" strokeLinecap="round" opacity="0.8" />
+            <path d="M35 45c6 7 14 11 24 12" fill="none" stroke="#FFFFFF" strokeWidth="1.8" strokeLinecap="round" opacity="0.65" />
+
+            {/* Cute 3D Satin Ribbon Bow & Pearl on Toe */}
+            <g transform="translate(54 49) rotate(12)">
+              <path d="M0 0c-5-4-8 1.5-4.5 5 2.5 1 4.5-1 5-3z" fill="#FDF2F8" stroke="#EC4899" strokeWidth="0.9" />
+              <path d="M0 0c5-4 8 1.5 4.5 5-2.5 1-4.5-1-5-3z" fill="#FBCFE8" stroke="#EC4899" strokeWidth="0.9" />
+              <circle cx="0" cy="1" r="2.6" fill="#BAE6FD" stroke="#FFFFFF" strokeWidth="0.9" />
+            </g>
+
+            {/* Floating Cute Hearts & Cloud Sparkles */}
+            <path
+              d="M25 22c-.5 0-5.5-3.4-5.5-6.6 0-1.8 1.4-3.1 3.1-3.1 1.1 0 2 .6 2.4 1.4.4-.8 1.3-1.4 2.4-1.4 1.7 0 3.1 1.3 3.1 3.1 0 3.2-5 6.6-5.5 6.6z"
+              fill="#F472B6"
+              stroke="#FFFFFF"
+              strokeWidth="0.7"
+              style={animate ? { animation: 'heart-bounce 1.45s ease-in-out infinite', transformOrigin: '25px 18px' } : undefined}
+            />
+            <path d="M58 19l1.5 3.5 3.5 1.5-3.5 1.5-1.5 3.5-1.5-3.5-3.5-1.5 3.5-1.5z" fill="#BAE6FD" style={animate ? { animation: 'twinkle 1.35s ease-in-out infinite' } : undefined} />
+            <path d="M13 51l1.2 2.8 2.8 1.2-2.8 1.2-1.2 2.8-1.2-2.8-2.8-1.2 2.8-1.2z" fill="#FEF08A" style={animate ? { animation: 'twinkle 1.6s ease-in-out 0.3s infinite' } : undefined} />
+          </svg>
+        );
+
+      case 'pink_elixir':
+        return (
+          <svg viewBox="0 0 80 80" className={`w-full h-full ${animate ? 'nz-gift-bob' : ''}`} aria-hidden="true">
+            <defs>
+              <linearGradient id={`pel-${uid}`} x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#F9A8D4" />
+                <stop offset="100%" stopColor="#DB2777" />
+              </linearGradient>
+            </defs>
+            {/* Cork & Bottle Neck */}
+            <rect x="34" y="10" width="12" height="9" rx="2.5" fill="#FDE68A" stroke="#F59E0B" strokeWidth="1" />
+            <rect x="32" y="18" width="16" height="8" rx="3" fill="#FDF2F8" stroke="#F472B6" strokeWidth="1.2" />
+            {/* Heart Glass Flask */}
+            <path
+              d="M40 69c-1.3 0-22-13-22-26.5 0-7 5.5-12.5 12-12.5 4.2 0 7.8 2 10 5 2.2-3 5.8-5 10-5 6.5 0 12 5.5 12 12.5C62 56 41.3 69 40 69z"
+              fill={`url(#pel-${uid})`}
+              stroke="#FFF1F2"
+              strokeWidth="1.6"
+            />
+            <circle cx="31" cy="43" r="2.6" fill="#FFFFFF" opacity="0.65" />
+            <circle cx="44" cy="52" r="2" fill="#FBCFE8" style={animate ? { animation: 'twinkle 1.3s ease-in-out infinite' } : undefined} />
+            <circle cx="36" cy="56" r="1.5" fill="#FFFFFF" style={animate ? { animation: 'twinkle 1.6s ease-in-out 0.3s infinite' } : undefined} />
+            <path d="M62 20l1.3 3 3 1.3-3 1.3-1.3 3-1.3-3-3-1.3 3-1.3z" fill="#F9A8D4" style={animate ? { animation: 'twinkle 1.5s ease-in-out infinite' } : undefined} />
+          </svg>
+        );
+
+      case 'pink_solitaire':
+        return (
+          <svg viewBox="0 0 80 80" className={`w-full h-full ${animate ? 'nz-gift-bob' : ''}`} aria-hidden="true">
+            <defs>
+              <linearGradient id={`pdr-${uid}`} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#FFF1F2" />
+                <stop offset="50%" stopColor="#F472B6" />
+                <stop offset="100%" stopColor="#E0F2FE" />
+              </linearGradient>
+            </defs>
+            <circle cx="40" cy="50" r="19" fill="none" stroke="#F9A8D4" strokeWidth="6.5" />
+            <circle cx="40" cy="50" r="19" fill="none" stroke="#FFF1F2" strokeWidth="2" />
+            {/* Large Pink Diamond */}
+            <polygon points="40,10 55,22 40,36 25,22" fill={`url(#pdr-${uid})`} stroke="#FFFFFF" strokeWidth="1.5" />
+            <path d="M25 22h30M33 15l7 21 7-21" stroke="#FFFFFF" strokeWidth="1" fill="none" opacity="0.85" />
+            <path d="M17 15l1.6 3.8 3.8 1.6-3.8 1.6-1.6 3.8-1.6-3.8-3.8-1.6 3.8-1.6z" fill="#FBCFE8" style={animate ? { animation: 'twinkle 1.3s ease-in-out infinite' } : undefined} />
+            <path d="M63 16l1.5 3.5 3.5 1.5-3.5 1.5-1.5 3.5-1.5-3.5-3.5-1.5 3.5-1.5z" fill="#FEF08A" style={animate ? { animation: 'twinkle 1.6s ease-in-out 0.35s infinite' } : undefined} />
+          </svg>
+        );
+
+      case 'crystal_rose':
+        return (
+          <svg viewBox="0 0 80 80" className={`w-full h-full ${animate ? 'nz-gift-3d-cute' : ''}`} aria-hidden="true">
+            <defs>
+              <radialGradient id={`cr-halo-${uid}`} cx="50%" cy="42%" r="52%">
+                <stop offset="0%" stopColor="#FB7185" stopOpacity="0.46" />
+                <stop offset="100%" stopColor="#F472B6" stopOpacity="0" />
+              </radialGradient>
+              <linearGradient id={`cr-dome-${uid}`} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.42" />
+                <stop offset="45%" stopColor="#BAE6FD" stopOpacity="0.16" />
+                <stop offset="100%" stopColor="#FBCFE8" stopOpacity="0.28" />
+              </linearGradient>
+              <radialGradient id={`cr-rose-${uid}`} cx="35%" cy="30%" r="70%">
+                <stop offset="0%" stopColor="#FFF1F2" />
+                <stop offset="45%" stopColor="#FB7185" />
+                <stop offset="100%" stopColor="#BE123C" />
+              </radialGradient>
+              <linearGradient id={`cr-base-${uid}`} x1="0" y1="0" x2="1" y2="0">
+                <stop offset="0%" stopColor="#9D174D" />
+                <stop offset="45%" stopColor="#EC4899" />
+                <stop offset="100%" stopColor="#831843" />
+              </linearGradient>
+            </defs>
+            <circle cx="40" cy="40" r="33" fill={`url(#cr-halo-${uid})`} />
+
+            {/* 3D Crystal Dome Back Rim */}
+            <path d="M19 60V34a21 21 0 0 1 42 0v26z" fill={`url(#cr-dome-${uid})`} stroke="#E0F2FE" strokeWidth="1.5" />
+            <circle cx="40" cy="11.5" r="2.6" fill="#FDE047" stroke="#FFFFFF" strokeWidth="0.9" />
+
+            {/* Stem & 3D Leaves Inside Dome */}
+            <path d="M40 33 Q38 46 40 59" fill="none" stroke="#22C55E" strokeWidth="2.8" strokeLinecap="round" />
+            <ellipse cx="33" cy="46" rx="6" ry="3" transform="rotate(-28 33 46)" fill="#4ADE80" stroke="#DCFCE7" strokeWidth="0.7" />
+            <ellipse cx="47" cy="49" rx="5.5" ry="2.7" transform="rotate(24 47 49)" fill="#22C55E" stroke="#DCFCE7" strokeWidth="0.7" />
+
+            {/* Lush Multi-Layered 3D Pink Rose */}
+            <circle cx="40" cy="30" r="11" fill={`url(#cr-rose-${uid})`} stroke="#FFF1F2" strokeWidth="1.2" />
+            <circle cx="35" cy="28" r="6" fill="#F43F5E" opacity="0.7" />
+            <circle cx="45" cy="29" r="5.5" fill="#FB7185" opacity="0.75" />
+            <path d="M34 29c3-4.5 9.5-3.5 10.5 1.2s-6.5 5.5-8.5 2" fill="none" stroke="#FFF1F2" strokeWidth="1.6" strokeLinecap="round" />
+            <circle cx="40" cy="29" r="2.2" fill="#FFE4E6" />
+
+            {/* Floating Glowing Fallen Petals */}
+            <ellipse cx="48" cy="56" rx="3.4" ry="1.8" transform="rotate(-12 48 56)" fill="#FB7185" />
+            <ellipse cx="32" cy="57" rx="3" ry="1.6" transform="rotate(14 32 57)" fill="#F9A8D4" />
+
+            {/* Curved 3D Glass Reflection Highlight */}
+            <path d="M25 46V34a15 15 0 0 1 11-14.5" fill="none" stroke="#FFFFFF" strokeWidth="2.2" strokeLinecap="round" opacity="0.72" />
+            <path d="M55 37v12" fill="none" stroke="#FFFFFF" strokeWidth="1.3" strokeLinecap="round" opacity="0.45" />
+
+            {/* 3D Pedestal Base & Cute Pink Bow */}
+            <ellipse cx="40" cy="60" rx="22" ry="3.5" fill="#FBCFE8" stroke="#EC4899" strokeWidth="1" />
+            <rect x="15" y="60" width="50" height="8.5" rx="4" fill={`url(#cr-base-${uid})`} stroke="#FBCFE8" strokeWidth="1.2" />
+            <g transform="translate(40 65)">
+              <path d="M0 0c-4-3.5-7 1-3.5 4 2 1 3.5-1 3.5-2.5z" fill="#F472B6" stroke="#FFFFFF" strokeWidth="0.7" />
+              <path d="M0 0c4-3.5 7 1 3.5 4-2 1-3.5-1-3.5-2.5z" fill="#F472B6" stroke="#FFFFFF" strokeWidth="0.7" />
+              <circle cx="0" cy="0.5" r="2" fill="#FDE047" stroke="#FFFFFF" strokeWidth="0.6" />
+            </g>
+
+            {/* Twinkling Fairy Sparkles */}
+            <path d="M27 22l1.2 2.8 2.8 1.2-2.8 1.2-1.2 2.8-1.2-2.8-2.8-1.2 2.8-1.2z" fill="#FEF08A" style={animate ? { animation: 'twinkle 1.35s ease-in-out infinite' } : undefined} />
+            <path d="M53 26l1.1 2.4 2.4 1.1-2.4 1.1-1.1 2.4-1.1-2.4-2.4-1.1 2.4-1.1z" fill="#FBCFE8" style={animate ? { animation: 'twinkle 1.55s ease-in-out 0.35s infinite' } : undefined} />
+          </svg>
+        );
+
+      case 'glam_dryer':
+        return (
+          <svg viewBox="0 0 80 80" className={`w-full h-full ${animate ? 'nz-gift-bob' : ''}`} aria-hidden="true">
+            {/* Pastel Pink Dryer Nozzle & Body */}
+            <g transform="rotate(-12 40 38)">
+              <rect x="16" y="23" width="34" height="20" rx="10" fill="#F472B6" stroke="#FFF1F2" strokeWidth="1.4" />
+              <polygon points="48,25 60,22 60,44 48,41" fill="#FBCFE8" stroke="#EC4899" strokeWidth="1.2" />
+              <rect x="24" y="42" width="10" height="22" rx="4" fill="#EC4899" stroke="#FFF1F2" strokeWidth="1.2" />
+              <circle cx="24" cy="33" r="6" fill="#FDF2F8" stroke="#EC4899" strokeWidth="1" />
+            </g>
+            {/* Sparkling Wind Gust */}
+            <path d="M62 28c4-2 8 0 10-2M63 36c5-1 8 1 11-1" stroke="#BAE6FD" strokeWidth="2" strokeLinecap="round" fill="none" style={animate ? { animation: 'twinkle 1.2s ease-in-out infinite' } : undefined} />
+            <path d="M68 20l1.2 2.6 2.6 1.2-2.6 1.2-1.2 2.6-1.2-2.6-2.6-1.2 2.6-1.2z" fill="#FBCFE8" style={animate ? { animation: 'twinkle 1.4s ease-in-out 0.2s infinite' } : undefined} />
+          </svg>
+        );
+
+      case 'pink_parfum':
+        return (
+          <svg viewBox="0 0 80 80" className={`w-full h-full ${animate ? 'nz-gift-bob' : ''}`} aria-hidden="true">
+            {/* Crystal Cap & Neck */}
+            <polygon points="32,12 48,12 45,22 35,22" fill="#FDF2F8" stroke="#F472B6" strokeWidth="1.3" />
+            <rect x="35" y="22" width="10" height="5" rx="1.5" fill="#FDE047" />
+            {/* Faceted Pink Glass Bottle */}
+            <rect x="19" y="27" width="42" height="40" rx="12" fill="#F472B6" stroke="#FFF1F2" strokeWidth="1.6" />
+            <rect x="25" y="34" width="30" height="24" rx="7" fill="#FDF2F8" opacity="0.88" />
+            <path d="M40 52c-.6 0-7-4.4-7-8.5 0-2.2 1.8-4 4-4 1.3 0 2.4.7 3 1.7.6-1 1.7-1.7 3-1.7 2.2 0 4 1.8 4 4 0 4.1-6.4 8.5-7 8.5z" fill="#EC4899" />
+            {/* Mist Sparkles */}
+            <circle cx="13" cy="24" r="2" fill="#FBCFE8" style={animate ? { animation: 'twinkle 1.3s ease-in-out infinite' } : undefined} />
+            <circle cx="67" cy="24" r="2" fill="#FEF08A" style={animate ? { animation: 'twinkle 1.5s ease-in-out 0.3s infinite' } : undefined} />
+          </svg>
+        );
+
+      case 'cyber_keycap':
+        return (
+          <svg viewBox="0 0 80 80" className={`w-full h-full ${animate ? 'nz-gift-3d-press' : ''}`} aria-hidden="true">
+            <defs>
+              <radialGradient id={`ckc-glow-${uid}`} cx="50%" cy="62%" r="52%">
+                <stop offset="0%" stopColor="#38BDF8" stopOpacity="0.65" />
+                <stop offset="60%" stopColor="#6366F1" stopOpacity="0.28" />
+                <stop offset="100%" stopColor="#020617" stopOpacity="0" />
+              </radialGradient>
+              <linearGradient id={`ckc-top-${uid}`} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#1E293B" />
+                <stop offset="55%" stopColor="#0F172A" />
+                <stop offset="100%" stopColor="#020617" />
+              </linearGradient>
+              <linearGradient id={`ckc-left-${uid}`} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#0F172A" />
+                <stop offset="100%" stopColor="#1E3A8A" />
+              </linearGradient>
+              <linearGradient id={`ckc-right-${uid}`} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#020617" />
+                <stop offset="100%" stopColor="#0369A1" />
+              </linearGradient>
+            </defs>
+
+            {/* RGB Underglow Pool */}
+            <ellipse cx="40" cy="64" rx="30" ry="8" fill={`url(#ckc-glow-${uid})`} />
+
+            {/* 3D Isometric Keycap Side Walls */}
+            <polygon points="12,35 40,49 40,67 14,51" fill={`url(#ckc-left-${uid})`} stroke="#38BDF8" strokeWidth="1.2" strokeLinejoin="round" />
+            <polygon points="68,35 40,49 40,67 66,51" fill={`url(#ckc-right-${uid})`} stroke="#38BDF8" strokeWidth="1.2" strokeLinejoin="round" />
+            {/* Neon RGB Under-rim Strip */}
+            <polyline points="14,50 40,66 66,50" fill="none" stroke="#38BDF8" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" opacity="0.9" />
+
+            {/* 3D Isometric Top Key Face */}
+            <polygon points="40,14 66,27 40,41 14,27" fill="#0F172A" stroke="#7DD3FC" strokeWidth="1.3" strokeLinejoin="round" />
+            <polygon points="40,16 62,27 40,39 18,27" fill={`url(#ckc-top-${uid})`} stroke="#38BDF8" strokeWidth="1" strokeLinejoin="round" />
+            {/* Beveled Front Connecting Faces */}
+            <polygon points="14,27 40,41 40,49 12,35" fill="#1E293B" stroke="#38BDF8" strokeWidth="1" strokeLinejoin="round" />
+            <polygon points="66,27 40,41 40,49 68,35" fill="#0F172A" stroke="#38BDF8" strokeWidth="1" strokeLinejoin="round" />
+
+            {/* Holographic Floating Lightning Core */}
+            <g style={animate ? { animation: 'twinkle 1.4s ease-in-out infinite', transformOrigin: '40px 26px' } : undefined}>
+              <polygon points="42,17 34,27 40,27 38,36 47,25 41,25" fill="#38BDF8" stroke="#E0F2FE" strokeWidth="0.9" strokeLinejoin="round" />
+            </g>
+
+            {/* Corner Cyber Sparks */}
+            <path d="M16 14l1.3 2.8 2.8 1.3-2.8 1.3-1.3 2.8-1.3-2.8-2.8-1.3 2.8-1.3z" fill="#7DD3FC" style={animate ? { animation: 'twinkle 1.3s ease-in-out infinite' } : undefined} />
+            <path d="M64 16l1.2 2.6 2.6 1.2-2.6 1.2-1.2 2.6-1.2-2.6-2.6-1.2 2.6-1.2z" fill="#818CF8" style={animate ? { animation: 'twinkle 1.6s ease-in-out 0.35s infinite' } : undefined} />
+          </svg>
+        );
+
+      case 'executive_pen':
+        return (
+          <svg viewBox="0 0 80 80" className={`w-full h-full ${animate ? 'nz-gift-3d-cool' : ''}`} aria-hidden="true">
+            <defs>
+              <radialGradient id={`epn-halo-${uid}`} cx="50%" cy="48%" r="52%">
+                <stop offset="0%" stopColor="#38BDF8" stopOpacity="0.38" />
+                <stop offset="100%" stopColor="#020617" stopOpacity="0" />
+              </radialGradient>
+              <linearGradient id={`epn-body-${uid}`} x1="0" y1="0" x2="1" y2="0">
+                <stop offset="0%" stopColor="#020617" />
+                <stop offset="38%" stopColor="#475569" />
+                <stop offset="56%" stopColor="#94A3B8" />
+                <stop offset="100%" stopColor="#0F172A" />
+              </linearGradient>
+              <linearGradient id={`epn-gold-${uid}`} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#FEF9C3" />
+                <stop offset="48%" stopColor="#FACC15" />
+                <stop offset="100%" stopColor="#B45309" />
+              </linearGradient>
+            </defs>
+            <circle cx="40" cy="42" r="33" fill={`url(#epn-halo-${uid})`} />
+
+            {/* Glowing Luminous Ink Signature Ribbon Beneath Nib */}
+            <path
+              d="M14 63c7-6 14 4 22-2s13-3 22 2"
+              fill="none"
+              stroke="#38BDF8"
+              strokeWidth="2.6"
+              strokeLinecap="round"
+              strokeDasharray="6 3"
+              style={animate ? { animation: 'twinkle 1.6s ease-in-out infinite' } : undefined}
+            />
+
+            {/* 3D Cylindrical Luxury Fountain Pen */}
+            <g transform="rotate(38 40 38)">
+              {/* Sapphire Finial Crown */}
+              <polygon points="36,7 44,7 42,11 38,11" fill="#38BDF8" stroke="#E0F2FE" strokeWidth="0.8" />
+              {/* Cylindrical Shaded Obsidian & Gunmetal Barrel */}
+              <rect x="33.5" y="11" width="13" height="37" rx="4.5" fill={`url(#epn-body-${uid})`} stroke="#CBD5E1" strokeWidth="1" />
+              {/* Vertical Specular Reflection Line */}
+              <line x1="37.5" y1="13" x2="37.5" y2="45" stroke="#FFFFFF" strokeWidth="1.2" strokeLinecap="round" opacity="0.55" />
+              {/* Triple Gold Collar Bands */}
+              <rect x="33" y="29" width="14" height="4.2" rx="1" fill={`url(#epn-gold-${uid})`} />
+              <rect x="33.5" y="45" width="13" height="3" rx="1" fill={`url(#epn-gold-${uid})`} />
+              {/* Sculpted 3D Pocket Clip */}
+              <rect x="44.2" y="13" width="3.2" height="17" rx="1.4" fill={`url(#epn-gold-${uid})`} stroke="#78350F" strokeWidth="0.5" />
+              {/* Engraved 18K Gold Fountain Nib */}
+              <polygon points="34.5,48 45.5,48 40,67" fill={`url(#epn-gold-${uid})`} stroke="#FEF08A" strokeWidth="1" strokeLinejoin="round" />
+              <line x1="40" y1="54" x2="40" y2="66" stroke="#78350F" strokeWidth="1.1" />
+              <circle cx="40" cy="53.5" r="1.4" fill="#0F172A" />
+            </g>
+
+            {/* Nib Glint Sparkle & Floating Ink Drop */}
+            <path d="M23 55l1.5 3.4 3.4 1.5-3.4 1.5-1.5 3.4-1.5-3.4-3.4-1.5 3.4-1.5z" fill="#FEF08A" style={animate ? { animation: 'twinkle 1.3s ease-in-out infinite' } : undefined} />
+            <circle cx="62" cy="22" r="2" fill="#7DD3FC" style={animate ? { animation: 'twinkle 1.5s ease-in-out 0.3s infinite' } : undefined} />
+          </svg>
+        );
+
+      case 'retro_cruiser':
+        return (
+          <svg viewBox="0 0 80 80" className={`w-full h-full ${animate ? 'nz-gift-3d-cruiser' : ''}`} aria-hidden="true">
+            <defs>
+              <radialGradient id={`rcr-neon-${uid}`} cx="50%" cy="50%" r="52%">
+                <stop offset="0%" stopColor="#38BDF8" stopOpacity="0.85" />
+                <stop offset="65%" stopColor="#2563EB" stopOpacity="0.4" />
+                <stop offset="100%" stopColor="#020617" stopOpacity="0" />
+              </radialGradient>
+              <linearGradient id={`rcr-body-${uid}`} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#60A5FA" />
+                <stop offset="48%" stopColor="#2563EB" />
+                <stop offset="100%" stopColor="#1E3A8A" />
+              </linearGradient>
+              <linearGradient id={`rcr-glass-${uid}`} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#E0F2FE" />
+                <stop offset="55%" stopColor="#38BDF8" />
+                <stop offset="100%" stopColor="#0F172A" />
+              </linearGradient>
+              <linearGradient id={`rcr-beam-${uid}`} x1="0" y1="0" x2="1" y2="0">
+                <stop offset="0%" stopColor="#FEF08A" stopOpacity="0.7" />
+                <stop offset="100%" stopColor="#38BDF8" stopOpacity="0" />
+              </linearGradient>
+            </defs>
+
+            {/* 3D Neon Ground Underglow */}
+            <ellipse cx="40" cy="61" rx="33" ry="7.5" fill={`url(#rcr-neon-${uid})`} />
+
+            {/* Exhaust Turbo Flame (Left) */}
+            <path
+              d="M11 49l-7 2 4-4-5-1 7-2z"
+              fill="#38BDF8"
+              style={animate ? { animation: 'flicker 0.6s ease-in-out infinite', transformOrigin: '11px 47px' } : undefined}
+            />
+
+            {/* Headlight Beam (Right) */}
+            <polygon points="68,42 79,36 79,52 68,47" fill={`url(#rcr-beam-${uid})`} />
+
+            {/* Sculpted 3D Metallic Muscle Cruiser Body */}
+            <path
+              d="M8 46l7-9.5L29 25h22l12 11 8 5.5v10.5H8z"
+              fill={`url(#rcr-body-${uid})`}
+              stroke="#E2E8F0"
+              strokeWidth="1.4"
+              strokeLinejoin="round"
+            />
+            {/* 3D Glossy Roof & Hood Highlight */}
+            <path d="M29 26.5h21l9 8.5H20z" fill="#93C5FD" opacity="0.28" />
+            <polygon points="28,28 50,28 58,37 21,37" fill={`url(#rcr-glass-${uid})`} stroke="#BAE6FD" strokeWidth="0.9" />
+            <line x1="39" y1="28" x2="38" y2="37" stroke="#0F172A" strokeWidth="1.2" />
+            {/* Specular Glass Glint */}
+            <line x1="27" y1="31" x2="34" y2="35" stroke="#FFFFFF" strokeWidth="1.5" strokeLinecap="round" opacity="0.75" />
+
+            {/* Chrome Belt Trim & Hood Scoop */}
+            <line x1="10" y1="45.5" x2="70" y2="45.5" stroke="#F8FAFC" strokeWidth="2.1" />
+            <rect x="52" y="37" width="8" height="2.4" rx="1" fill="#0F172A" stroke="#93C5FD" strokeWidth="0.6" />
+            {/* Front & Rear Chrome Bumpers */}
+            <rect x="6" y="49" width="6" height="3.5" rx="1.5" fill="#E2E8F0" />
+            <rect x="67" y="49" width="6" height="3.5" rx="1.5" fill="#E2E8F0" />
+
+            {/* Spinning 3D Chrome Alloy Wheels */}
+            <g>
+              <circle cx="23" cy="54" r="8" fill="#0F172A" stroke="#E2E8F0" strokeWidth="2.1" />
+              <g style={animate ? { animation: 'spin 1.6s linear infinite', transformOrigin: '23px 54px' } : undefined}>
+                <circle cx="23" cy="54" r="4.6" fill="none" stroke="#94A3B8" strokeWidth="1.2" />
+                <line x1="23" y1="49.5" x2="23" y2="58.5" stroke="#E2E8F0" strokeWidth="1.2" />
+                <line x1="18.5" y1="54" x2="27.5" y2="54" stroke="#E2E8F0" strokeWidth="1.2" />
+              </g>
+              <circle cx="23" cy="54" r="2.2" fill="#38BDF8" />
+            </g>
+            <g>
+              <circle cx="57" cy="54" r="8" fill="#0F172A" stroke="#E2E8F0" strokeWidth="2.1" />
+              <g style={animate ? { animation: 'spin 1.6s linear infinite', transformOrigin: '57px 54px' } : undefined}>
+                <circle cx="57" cy="54" r="4.6" fill="none" stroke="#94A3B8" strokeWidth="1.2" />
+                <line x1="57" y1="49.5" x2="57" y2="58.5" stroke="#E2E8F0" strokeWidth="1.2" />
+                <line x1="52.5" y1="54" x2="61.5" y2="54" stroke="#E2E8F0" strokeWidth="1.2" />
+              </g>
+              <circle cx="57" cy="54" r="2.2" fill="#38BDF8" />
+            </g>
+
+            {/* Glowing Headlight & Taillight */}
+            <circle cx="69" cy="43.5" r="2.4" fill="#FEF08A" style={animate ? { animation: 'twinkle 1s ease-in-out infinite' } : undefined} />
+            <circle cx="10" cy="43.5" r="1.8" fill="#EF4444" />
+          </svg>
+        );
+
+      case 'chrono_watch':
+        return (
+          <svg viewBox="0 0 80 80" className={`w-full h-full ${animate ? 'nz-gift-3d-cool' : ''}`} aria-hidden="true">
+            <defs>
+              <radialGradient id={`ctw-halo-${uid}`} cx="50%" cy="50%" r="52%">
+                <stop offset="0%" stopColor="#60A5FA" stopOpacity="0.44" />
+                <stop offset="100%" stopColor="#0F172A" stopOpacity="0" />
+              </radialGradient>
+              <linearGradient id={`ctw-strap-${uid}`} x1="0" y1="0" x2="1" y2="0">
+                <stop offset="0%" stopColor="#1E293B" />
+                <stop offset="45%" stopColor="#94A3B8" />
+                <stop offset="65%" stopColor="#CBD5E1" />
+                <stop offset="100%" stopColor="#1E293B" />
+              </linearGradient>
+              <linearGradient id={`ctw-bezel-${uid}`} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#F8FAFC" />
+                <stop offset="48%" stopColor="#94A3B8" />
+                <stop offset="100%" stopColor="#334155" />
+              </linearGradient>
+            </defs>
+            <circle cx="40" cy="40" r="34" fill={`url(#ctw-halo-${uid})`} />
+
+            {/* 3D Brushed Titanium Segmented Straps */}
+            <rect x="28" y="6" width="24" height="17" rx="3.5" fill={`url(#ctw-strap-${uid})`} stroke="#CBD5E1" strokeWidth="1" />
+            <line x1="29" y1="12" x2="51" y2="12" stroke="#0F172A" strokeWidth="1.2" opacity="0.6" />
+            <line x1="29" y1="17" x2="51" y2="17" stroke="#0F172A" strokeWidth="1.2" opacity="0.6" />
+            <rect x="28" y="57" width="24" height="17" rx="3.5" fill={`url(#ctw-strap-${uid})`} stroke="#CBD5E1" strokeWidth="1" />
+            <line x1="29" y1="63" x2="51" y2="63" stroke="#0F172A" strokeWidth="1.2" opacity="0.6" />
+            <line x1="29" y1="68" x2="51" y2="68" stroke="#0F172A" strokeWidth="1.2" opacity="0.6" />
+
+            {/* Side Chronograph Pushers & Crown */}
+            <rect x="60" y="30" width="4" height="4.5" rx="1" transform="rotate(20 62 32)" fill="#94A3B8" />
+            <rect x="60.5" y="37" width="5" height="6" rx="1.5" fill="#FACC15" stroke="#CBD5E1" strokeWidth="0.7" />
+            <rect x="60" y="45" width="4" height="4.5" rx="1" transform="rotate(-20 62 47)" fill="#94A3B8" />
+
+            {/* Heavy 3D Chamfered Titanium Bezel */}
+            <circle cx="40" cy="40" r="21.5" fill={`url(#ctw-bezel-${uid})`} stroke="#475569" strokeWidth="1.5" />
+            <circle cx="40" cy="40" r="17.2" fill="#020617" stroke="#38BDF8" strokeWidth="1.4" />
+
+            {/* Glowing Cyan Hour Markers */}
+            {[0, 90, 180, 270].map((deg) => (
+              <rect
+                key={deg}
+                x="39"
+                y="24.5"
+                width="2"
+                height="3.5"
+                rx="0.8"
+                fill="#38BDF8"
+                transform={`rotate(${deg} 40 40)`}
+              />
+            ))}
+
+            {/* Rotating 3D Skeleton Tourbillon Gear at Bottom of Dial */}
+            <g style={animate ? { animation: 'spin 4.5s linear infinite', transformOrigin: '40px 47px' } : undefined}>
+              <circle cx="40" cy="47" r="4.8" fill="none" stroke="#FACC15" strokeWidth="1.3" strokeDasharray="2.2 1.5" />
+              <circle cx="40" cy="47" r="1.8" fill="#38BDF8" />
+            </g>
+
+            {/* Watch Hands & Sweeping Second Hand */}
+            <line x1="40" y1="40" x2="40" y2="29" stroke="#E0F2FE" strokeWidth="2.3" strokeLinecap="round" />
+            <line x1="40" y1="40" x2="49.5" y2="43" stroke="#FACC15" strokeWidth="1.9" strokeLinecap="round" />
+            <line
+              x1="40"
+              y1="40"
+              x2="40"
+              y2="25.5"
+              stroke="#38BDF8"
+              strokeWidth="1.1"
+              strokeLinecap="round"
+              style={animate ? { animation: 'spin 3s linear infinite', transformOrigin: '40px 40px' } : undefined}
+            />
+            <circle cx="40" cy="40" r="2.2" fill="#FFFFFF" stroke="#38BDF8" strokeWidth="0.7" />
+
+            {/* Sapphire Crystal Gloss Arc */}
+            <path d="M27 33a14 14 0 0 1 18-7" fill="none" stroke="#FFFFFF" strokeWidth="1.8" strokeLinecap="round" opacity="0.52" />
+            <path d="M15 20l1.3 2.8 2.8 1.3-2.8 1.3-1.3 2.8-1.3-2.8-2.8-1.3 2.8-1.3z" fill="#7DD3FC" style={animate ? { animation: 'twinkle 1.4s ease-in-out infinite' } : undefined} />
+          </svg>
+        );
+
       case 'rocket':
       default:
         return (
