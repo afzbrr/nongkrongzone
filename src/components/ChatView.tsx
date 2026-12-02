@@ -993,7 +993,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                         </div>
                       ) : (
                         <div className="text-[10.5px] truncate" style={{ color: 'var(--nz-text-muted)' }}>
-                          {formatLastSeenWib(activeDmPeer.last_seen_at)}
+                          {formatLastSeenWib(activeDmPeer.last_seen_at || activeDmPeer.created_at)}
                         </div>
                       )}
                     </div>

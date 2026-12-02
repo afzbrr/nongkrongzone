@@ -43,9 +43,9 @@ export function formatClockTime(isoString?: string | null): string {
 }
 
 export function formatLastSeenWib(isoString?: string | null): string {
-  if (!isoString) return 'offline: terakhir online baru-baru ini';
+  if (!isoString) return 'offline';
   const date = new Date(isoString);
-  if (Number.isNaN(date.getTime())) return 'offline: terakhir online baru-baru ini';
+  if (Number.isNaN(date.getTime())) return 'offline';
 
   const wibTime = new Intl.DateTimeFormat('id-ID', {
     timeZone: 'Asia/Jakarta',
@@ -54,7 +54,7 @@ export function formatLastSeenWib(isoString?: string | null): string {
     hour12: false,
   })
     .format(date)
-    .replace('.', ':');
+    .replace(/\./g, ':');
 
   const dayFmt = new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Asia/Jakarta',

@@ -1270,9 +1270,24 @@ async function persistPresencePrivacy(sb: SupabaseClient, playerId: string, show
   if (error) throw error;
 }
 
+const lastSeenPersistThrottleMap = new Map<string, number>();
+
+function touchPlayerLastSeen(sb: SupabaseClient, playerId?: string | null) {
+  if (!playerId || !isUuid(playerId)) return;
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+  playerLastSeenMap.set(playerId, nowIso);
+  const lastPersisted = lastSeenPersistThrottleMap.get(playerId) || 0;
+  if (nowMs - lastPersisted >= 120_000) {
+    lastSeenPersistThrottleMap.set(playerId, nowMs);
+    void persistLastSeen(sb, playerId, nowIso);
+  }
+}
+
 function resolvePresenceForViewer(
   targetId: string,
-  viewer?: { id?: string | null; is_owner?: boolean | null; telegram_id?: unknown; username?: string | null } | null
+  viewer?: { id?: string | null; is_owner?: boolean | null; telegram_id?: unknown; username?: string | null } | null,
+  fallbackIso?: string | null
 ): {
   is_online: boolean;
   last_seen_at: string | null;
@@ -1283,7 +1298,7 @@ function resolvePresenceForViewer(
     return { is_online: false, last_seen_at: null, show_online_status: true, online_status_hidden: false };
   }
   const liveOnline = isPlayerOnline(targetId);
-  const lastSeen = playerLastSeenMap.get(targetId) || null;
+  const lastSeen = playerLastSeenMap.get(targetId) || fallbackIso || null;
   const isHidden = playerHideOnlineCache.get(targetId) === true;
   const showOnlineStatus = !isHidden;
   const viewerIsOwner = Boolean(viewer && isUnlimitedOwner(viewer));
@@ -1310,7 +1325,8 @@ function attachPresenceToPlayer<T extends Record<string, any>>(
   viewer?: { id?: string | null; is_owner?: boolean | null; telegram_id?: unknown; username?: string | null } | null
 ): T {
   if (!player || !player.id) return player;
-  const presence = resolvePresenceForViewer(String(player.id), viewer);
+  const fallbackIso = player.last_seen_at || player.updated_at || player.created_at || null;
+  const presence = resolvePresenceForViewer(String(player.id), viewer, fallbackIso);
   return {
     ...player,
     ...presence,
@@ -1383,14 +1399,20 @@ async function resolveAuthenticatedPlayerOnly(sb: SupabaseClient, req: Request) 
         telegramHasUsernameCache.set(tokenPayload.pid, tokenPayload.hasTgUser);
       }
       const foundByToken = await fetchCachedPlayerById(sb, tokenPayload.pid);
-      if (foundByToken) return foundByToken;
+      if (foundByToken) {
+        touchPlayerLastSeen(sb, foundByToken.id);
+        return foundByToken;
+      }
     }
   }
 
   const requestedId = req.header('x-player-id');
   if (requestedId && isUuid(requestedId)) {
     const found = await fetchCachedPlayerById(sb, requestedId);
-    if (found) return found;
+    if (found) {
+      touchPlayerLastSeen(sb, found.id);
+      return found;
+    }
   }
 
   return null;
@@ -4247,12 +4269,14 @@ export async function createApp(): Promise<express.Express> {
     void syncProfilesTable(sb, normalizedRow);
     await ensurePresenceCaches(sb);
 
+    touchPlayerLastSeen(sb, normalizedRow.id);
+
     const [enriched, ownerState, playersRes] = await Promise.all([
       enrichPlayerStats(sb, normalizedRow, normalizedRow.id),
       resolveOwnerAndFollowStatus(sb, normalizedRow),
       sb
         .from('players')
-        .select('id, telegram_id, name, username, avatar_url, is_owner, role, border_id, coins, balance')
+        .select('id, telegram_id, name, username, avatar_url, is_owner, role, border_id, coins, balance, created_at')
         .eq('is_banned', false)
         .order('is_owner', { ascending: false })
         .order('created_at', { ascending: true })

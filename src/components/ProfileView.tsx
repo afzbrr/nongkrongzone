@@ -20,6 +20,7 @@ import {
   Repeat2,
   RotateCcw,
   Send,
+  Settings,
   Shield,
   ShoppingBag,
   Smile,
@@ -186,6 +187,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const [deletingGiftId, setDeletingGiftId] = useState<string | null>(null);
   const [confirmDeleteGiftId, setConfirmDeleteGiftId] = useState<string | null>(null);
   const [togglingPresence, setTogglingPresence] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [bioEmojiOpen, setBioEmojiOpen] = useState(false);
   const [sheetDragY, setSheetDragY] = useState(0);
   const dragStartYRef = useRef<number | null>(null);
@@ -421,10 +423,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         }
       : null;
 
-  const handleTogglePresencePrivacy = async () => {
+  const handleSetPresencePrivacy = async (nextVisible: boolean) => {
     if (!isMe || currentUser.is_guest || togglingPresence) return;
-    const currentVisible = currentUser.show_online_status !== false;
-    const nextVisible = !currentVisible;
+    if ((currentUser.show_online_status !== false) === nextVisible) return;
     setTogglingPresence(true);
     try {
       const res = await api.updatePresencePrivacy(nextVisible);
@@ -867,7 +868,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         </div>
       )}
 
-      {/* Compact Tema & Presence Privacy Bar at top of own profile */}
+      {/* Compact Tema Bar at top of own profile */}
       {isMe && (
         <div className="px-4 pt-3 flex flex-col gap-2">
           <button
@@ -898,43 +899,6 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               strokeWidth={1.75}
             />
           </button>
-
-          {!displayProfile.is_guest && (
-            <button
-              type="button"
-              disabled={togglingPresence}
-              onClick={handleTogglePresencePrivacy}
-              className="w-full h-10 px-3.5 rounded-[12px] border flex items-center justify-between gap-2 hover:opacity-90 active:scale-[0.99] transition-all disabled:opacity-60"
-              style={{ background: 'var(--nz-card)', borderColor: 'var(--nz-border)' }}
-            >
-              <div className="flex items-center gap-2 min-w-0">
-                {currentUser.show_online_status !== false ? (
-                  <Eye className="w-4 h-4 shrink-0 text-[#30D158]" strokeWidth={1.85} />
-                ) : (
-                  <EyeOff
-                    className="w-4 h-4 shrink-0"
-                    style={{ color: 'var(--nz-text-muted)' }}
-                    strokeWidth={1.85}
-                  />
-                )}
-                <span
-                  className="text-[12px] font-semibold truncate"
-                  style={{ color: 'var(--nz-text)' }}
-                >
-                  Status Online & Terakhir Dilihat
-                </span>
-              </div>
-              <span
-                className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full shrink-0 ${
-                  currentUser.show_online_status !== false
-                    ? 'bg-[#30D158]/15 text-[#30D158]'
-                    : 'bg-white/10 text-[#9CA3AF]'
-                }`}
-              >
-                {currentUser.show_online_status !== false ? 'Terlihat' : 'Tersembunyi'}
-              </span>
-            </button>
-          )}
         </div>
       )}
 
@@ -1065,14 +1029,14 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                         (Tersembunyi dari user lain)
                       </span>
                     )}
-                    {!isMe && currentUser.is_owner && displayProfile.online_status_hidden && (
-                      <span className="text-[10px] text-[#FACC15]">(Privasi · Terlihat Owner)</span>
+                    {!isMe && currentUser.is_owner && (displayProfile.online_status_hidden || displayProfile.show_online_status === false) && (
+                      <span className="text-[10px] text-[#FACC15]">(Private · Terlihat Owner)</span>
                     )}
                   </>
                 ) : (
                   <span style={{ color: 'var(--nz-text-muted)' }}>
-                    {formatLastSeenWib(displayProfile.last_seen_at)}
-                    {currentUser.is_owner && displayProfile.online_status_hidden && ' (Tersembunyi)'}
+                    {formatLastSeenWib(displayProfile.last_seen_at || displayProfile.created_at)}
+                    {!isMe && currentUser.is_owner && (displayProfile.online_status_hidden || displayProfile.show_online_status === false) && ' (Private)'}
                   </span>
                 )}
               </div>
@@ -1168,6 +1132,20 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     <span>Panel Owner</span>
                   </button>
                 )}
+
+              <button
+                type="button"
+                onClick={() => setSettingsOpen(true)}
+                className="h-8 px-3.5 rounded-full border text-[12px] font-semibold flex items-center gap-1.5 hover:opacity-90"
+                style={{
+                  background: 'var(--nz-card)',
+                  borderColor: 'var(--nz-border)',
+                  color: 'var(--nz-text)',
+                }}
+              >
+                <Settings className="w-3.5 h-3.5" strokeWidth={1.6} />
+                <span>Pengaturan</span>
+              </button>
 
               {!displayProfile.is_guest && (
                 <button
@@ -2181,6 +2159,201 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   </div>
                 ))
               )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Profile Settings Modal */}
+      {settingsOpen && isMe && (
+        <div
+          className="fixed inset-0 z-50 bg-black/75 flex items-end sm:items-center justify-center sm:p-4"
+          onClick={() => setSettingsOpen(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-[480px] border-t sm:border rounded-t-[20px] sm:rounded-[20px] flex flex-col pb-safe shadow-2xl overflow-hidden"
+            style={{ background: 'var(--nz-modal-bg)', borderColor: 'var(--nz-border)' }}
+          >
+            <div
+              className="px-4 h-12 border-b flex items-center justify-between shrink-0"
+              style={{ borderColor: 'var(--nz-border)' }}
+            >
+              <div className="flex items-center gap-2">
+                <Settings className="w-4 h-4" style={{ color: 'var(--nz-accent-text)' }} strokeWidth={1.85} />
+                <span className="font-display text-[15px] font-bold" style={{ color: 'var(--nz-text)' }}>
+                  Pengaturan
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSettingsOpen(false)}
+                className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-full hover:opacity-80"
+                aria-label="Tutup Pengaturan"
+              >
+                <X className="w-5 h-5" style={{ color: 'var(--nz-text-muted)' }} />
+              </button>
+            </div>
+
+            <div className="p-4 flex flex-col gap-4 max-h-[75dvh] overflow-y-auto">
+              {!displayProfile.is_guest && (
+                <div className="flex flex-col gap-2">
+                  <div>
+                    <h3 className="text-[13px] font-bold" style={{ color: 'var(--nz-text)' }}>
+                      Terakhir Dilihat & Status Online
+                    </h3>
+                    <p className="text-[11.5px] mt-0.5" style={{ color: 'var(--nz-text-muted)' }}>
+                      Pilih apakah status online dan waktu terakhir dilihat (WIB) kamu dapat dilihat user lain.
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      disabled={togglingPresence}
+                      onClick={() => handleSetPresencePrivacy(true)}
+                      className="p-3 rounded-xl border text-left flex flex-col gap-1.5 transition-all active:scale-[0.98] disabled:opacity-60"
+                      style={{
+                        background:
+                          currentUser.show_online_status !== false
+                            ? 'rgba(48, 209, 88, 0.12)'
+                            : 'var(--nz-card)',
+                        borderColor:
+                          currentUser.show_online_status !== false
+                            ? '#30D158'
+                            : 'var(--nz-border)',
+                      }}
+                    >
+                      <div className="flex items-center justify-between gap-1.5">
+                        <div className="flex items-center gap-1.5">
+                          <Eye
+                            className="w-4 h-4 shrink-0"
+                            style={{
+                              color:
+                                currentUser.show_online_status !== false
+                                  ? '#30D158'
+                                  : 'var(--nz-text-muted)',
+                            }}
+                            strokeWidth={2}
+                          />
+                          <span
+                            className="text-[13px] font-bold"
+                            style={{
+                              color:
+                                currentUser.show_online_status !== false
+                                  ? '#30D158'
+                                  : 'var(--nz-text)',
+                            }}
+                          >
+                            Public
+                          </span>
+                        </div>
+                        {currentUser.show_online_status !== false && (
+                          <Check className="w-4 h-4 text-[#30D158] shrink-0" strokeWidth={2.4} />
+                        )}
+                      </div>
+                      <span className="text-[11px] leading-snug" style={{ color: 'var(--nz-text-muted)' }}>
+                        Terlihat oleh semua user
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={togglingPresence}
+                      onClick={() => handleSetPresencePrivacy(false)}
+                      className="p-3 rounded-xl border text-left flex flex-col gap-1.5 transition-all active:scale-[0.98] disabled:opacity-60"
+                      style={{
+                        background:
+                          currentUser.show_online_status === false
+                            ? 'rgba(250, 204, 21, 0.12)'
+                            : 'var(--nz-card)',
+                        borderColor:
+                          currentUser.show_online_status === false
+                            ? '#FACC15'
+                            : 'var(--nz-border)',
+                      }}
+                    >
+                      <div className="flex items-center justify-between gap-1.5">
+                        <div className="flex items-center gap-1.5">
+                          <EyeOff
+                            className="w-4 h-4 shrink-0"
+                            style={{
+                              color:
+                                currentUser.show_online_status === false
+                                  ? '#FACC15'
+                                  : 'var(--nz-text-muted)',
+                            }}
+                            strokeWidth={2}
+                          />
+                          <span
+                            className="text-[13px] font-bold"
+                            style={{
+                              color:
+                                currentUser.show_online_status === false
+                                  ? '#FACC15'
+                                  : 'var(--nz-text)',
+                            }}
+                          >
+                            Private
+                          </span>
+                        </div>
+                        {currentUser.show_online_status === false && (
+                          <Check className="w-4 h-4 text-[#FACC15] shrink-0" strokeWidth={2.4} />
+                        )}
+                      </div>
+                      <span className="text-[11px] leading-snug" style={{ color: 'var(--nz-text-muted)' }}>
+                        Tersembunyi (hanya Owner bisa lihat)
+                      </span>
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              <div className="flex flex-col gap-2">
+                <span className="text-[12px] font-bold" style={{ color: 'var(--nz-text-muted)' }}>
+                  Tampilan & Privasi Lainnya
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSettingsOpen(false);
+                    setSheetDragY(0);
+                    setThemeSheetOpen(true);
+                  }}
+                  className="w-full h-11 px-3.5 rounded-xl border flex items-center justify-between gap-2 hover:opacity-90"
+                  style={{ background: 'var(--nz-card)', borderColor: 'var(--nz-border)' }}
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Palette className="w-4 h-4 shrink-0" style={{ color: 'var(--nz-accent-text)' }} strokeWidth={1.8} />
+                    <span className="text-[13px] font-semibold truncate" style={{ color: 'var(--nz-text)' }}>
+                      Tema Tampilan: {theme.name}
+                    </span>
+                  </div>
+                  <ChevronRight className="w-4 h-4 shrink-0" style={{ color: 'var(--nz-text-muted)' }} />
+                </button>
+
+                {!displayProfile.is_guest && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      setSettingsOpen(false);
+                      const res = await api.getBlockedPlayers();
+                      setBlockedList(res.players);
+                      setBlockedModalOpen(true);
+                    }}
+                    className="w-full h-11 px-3.5 rounded-xl border flex items-center justify-between gap-2 hover:opacity-90"
+                    style={{ background: 'var(--nz-card)', borderColor: 'var(--nz-border)' }}
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <Shield className="w-4 h-4 shrink-0" style={{ color: 'var(--nz-text-muted)' }} strokeWidth={1.8} />
+                      <span className="text-[13px] font-semibold truncate" style={{ color: 'var(--nz-text)' }}>
+                        Pengguna Diblokir
+                      </span>
+                    </div>
+                    <ChevronRight className="w-4 h-4 shrink-0" style={{ color: 'var(--nz-text-muted)' }} />
+                  </button>
+                )}
+              </div>
             </div>
           </div>
         </div>
