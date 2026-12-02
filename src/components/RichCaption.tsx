@@ -1,5 +1,6 @@
 import React from 'react';
 import { handleExternalLinkClick, tokenizeRichText } from '../utils/links';
+import { AppleEmojiText } from './AppleEmoji';
 
 interface RichCaptionProps {
   text?: string | null;
@@ -55,7 +56,7 @@ export const RichCaption: React.FC<RichCaptionProps> = ({
         </a>
       );
     }
-    return <React.Fragment key={idx}>{tok.value}</React.Fragment>;
+    return <AppleEmojiText key={idx} text={tok.value} />;
   });
 
   if (inline) {

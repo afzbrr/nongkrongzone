@@ -3,22 +3,27 @@ import {
   ArrowLeft,
   Ban,
   Check,
+  ChevronLeft,
   ChevronRight,
   Coins,
   Crown,
   Edit3,
+  Eye,
+  EyeOff,
   Gift,
-  ChevronLeft,
   ImagePlus,
   LayoutGrid,
   Lock,
   MessageCircle,
   Palette,
+  Pin,
   Repeat2,
   RotateCcw,
   Send,
   Shield,
   ShoppingBag,
+  Smile,
+  Trash2,
   X,
 } from 'lucide-react';
 import type { GiftItem, GiftRecord, Player, Post } from '../types';
@@ -27,7 +32,9 @@ import { GIFT_BY_ID, GIFT_CATALOG } from '../data/storeCatalog';
 import { compressImageFileToDataUrl, persistProfileEditsLocally } from '../services/telegramProfile';
 import { useBorders } from '../context/BordersContext';
 import { THEMES, useTheme } from '../context/ThemeContext';
-import { formatNumber, formatRelativeTime, getInitials, sanitizeMediaUrl } from '../utils/format';
+import { formatLastSeenWib, formatNumber, formatRelativeTime, getInitials, sanitizeMediaUrl } from '../utils/format';
+import { AppleEmojiText } from './AppleEmoji';
+import { AppleEmojiPicker } from './AppleEmojiPicker';
 import { Avatar } from './Avatar';
 import { GiftVisual } from './GiftVisual';
 import { CoinDisplay, OwnerBadge } from './PlayerBadges';
@@ -164,6 +171,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const [receivedGiftCount, setReceivedGiftCount] = useState(0);
   const [giftSummary, setGiftSummary] = useState<Record<string, number>>({});
   const [recentGifts, setRecentGifts] = useState<GiftRecord[]>([]);
+  const [myBagItems, setMyBagItems] = useState<GiftRecord[]>([]);
   const [myGiftBagCounts, setMyGiftBagCounts] = useState<Record<string, number>>({});
   const [loadingGifts, setLoadingGifts] = useState(false);
   const [sendGiftModalOpen, setSendGiftModalOpen] = useState(false);
@@ -174,6 +182,11 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     index: number;
     isOwnBag?: boolean;
   } | null>(null);
+  const [pinningGiftId, setPinningGiftId] = useState<string | null>(null);
+  const [deletingGiftId, setDeletingGiftId] = useState<string | null>(null);
+  const [confirmDeleteGiftId, setConfirmDeleteGiftId] = useState<string | null>(null);
+  const [togglingPresence, setTogglingPresence] = useState(false);
+  const [bioEmojiOpen, setBioEmojiOpen] = useState(false);
   const [sheetDragY, setSheetDragY] = useState(0);
   const dragStartYRef = useRef<number | null>(null);
   const activeUsernameRef = useRef<string>(cacheKey);
@@ -325,6 +338,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       setReceivedGiftCount(0);
       setGiftSummary({});
       setRecentGifts([]);
+      setMyBagItems([]);
       setMyGiftBagCounts({});
       setLoadingGifts(false);
       return;
@@ -342,6 +356,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       setReceivedGiftCount(Number(giftsRes.receivedCount || 0));
       setGiftSummary(giftsRes.summaryByGift || {});
       setRecentGifts(Array.isArray(giftsRes.recentGifts) ? giftsRes.recentGifts : []);
+      setMyBagItems(isOwnViewer && Array.isArray(giftsRes.bagItems) ? giftsRes.bagItems : []);
       if (bagRes?.bagCounts) {
         setMyGiftBagCounts(bagRes.bagCounts);
       } else if (giftsRes.bagCounts) {
@@ -369,6 +384,14 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 
   const isOwnByUsername = username.toLowerCase() === currentUser.username.toLowerCase();
   const isMe = Boolean(isOwnByUsername || (profile && profile.id === currentUser.id));
+  const liveKnownPeer = !isOwnByUsername
+    ? knownPlayers.find(
+        (p) =>
+          (profile?.id && p.id === profile.id) ||
+          p.username.toLowerCase() === cacheKey
+      )
+    : undefined;
+
   const displayProfile: Player | null = isOwnByUsername
     ? {
         ...(profile && profile.id === currentUser.id ? profile : currentUser),
@@ -386,7 +409,116 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             ? (profile.posts_count ?? currentUser.posts_count ?? 0)
             : (currentUser.posts_count ?? 0),
       }
-    : profile;
+    : profile
+      ? {
+          ...profile,
+          is_online: liveKnownPeer?.is_online ?? profile.is_online,
+          last_seen_at: liveKnownPeer?.last_seen_at ?? profile.last_seen_at,
+          online_status_hidden:
+            liveKnownPeer?.online_status_hidden ?? profile.online_status_hidden,
+          show_online_status:
+            liveKnownPeer?.show_online_status ?? profile.show_online_status,
+        }
+      : null;
+
+  const handleTogglePresencePrivacy = async () => {
+    if (!isMe || currentUser.is_guest || togglingPresence) return;
+    const currentVisible = currentUser.show_online_status !== false;
+    const nextVisible = !currentVisible;
+    setTogglingPresence(true);
+    try {
+      const res = await api.updatePresencePrivacy(nextVisible);
+      const updatedUser: Player = {
+        ...currentUser,
+        show_online_status: res.show_online_status,
+      };
+      onCurrentUserUpdated(updatedUser);
+      setProfile((prev) =>
+        prev && prev.id === currentUser.id
+          ? { ...prev, show_online_status: res.show_online_status }
+          : prev
+      );
+    } catch {
+      // ignore transient error
+    } finally {
+      setTogglingPresence(false);
+    }
+  };
+
+  const handlePinGift = async (record: GiftRecord) => {
+    if (!isMe || !record.id || !UUID_RE.test(record.id) || pinningGiftId) return;
+    const nextPinned = !Boolean(record.is_pinned);
+    setPinningGiftId(record.id);
+    try {
+      const res = await api.pinGift(record.id, !nextPinned);
+      const applyPatch = (r: GiftRecord): GiftRecord =>
+        r.id === record.id
+          ? { ...r, is_pinned: res.is_pinned, pinned_at: res.pinned_at }
+          : r;
+      setRecentGifts((prev) => prev.map(applyPatch));
+      setMyBagItems((prev) => prev.map(applyPatch));
+      setGiftDetailModal((prev) =>
+        prev
+          ? {
+              ...prev,
+              records: prev.records.map(applyPatch),
+            }
+          : prev
+      );
+    } catch {
+      // ignore transient error
+    } finally {
+      setPinningGiftId(null);
+    }
+  };
+
+  const handleDeleteGift = async (record: GiftRecord) => {
+    if (!isMe || !record.id || !UUID_RE.test(record.id) || deletingGiftId) return;
+    setDeletingGiftId(record.id);
+    try {
+      await api.deleteGift(record.id);
+      setConfirmDeleteGiftId(null);
+      const wasInRecent = recentGifts.some((r) => r.id === record.id);
+      const wasInBag = myBagItems.some((r) => r.id === record.id);
+
+      if (wasInRecent) {
+        setRecentGifts((prev) => prev.filter((r) => r.id !== record.id));
+        setReceivedGiftCount((c) => Math.max(0, c - 1));
+        setGiftSummary((prev) => {
+          const next = { ...prev };
+          const nextVal = Math.max(0, Number(next[record.gift_id] || 0) - 1);
+          if (nextVal <= 0) delete next[record.gift_id];
+          else next[record.gift_id] = nextVal;
+          return next;
+        });
+      }
+      if (wasInBag) {
+        setMyBagItems((prev) => prev.filter((r) => r.id !== record.id));
+        setMyGiftBagCounts((prev) => {
+          const next = { ...prev };
+          const nextVal = Math.max(0, Number(next[record.gift_id] || 0) - 1);
+          if (nextVal <= 0) delete next[record.gift_id];
+          else next[record.gift_id] = nextVal;
+          return next;
+        });
+      }
+
+      setGiftDetailModal((prev) => {
+        if (!prev) return null;
+        const remaining = prev.records.filter((r) => r.id !== record.id);
+        if (remaining.length === 0) return null;
+        return {
+          ...prev,
+          records: remaining,
+          index: Math.min(prev.index, remaining.length - 1),
+        };
+      });
+    } catch {
+      // ignore transient error
+    } finally {
+      setDeletingGiftId(null);
+    }
+  };
 
   const handleFollow = async () => {
     if (currentUser.is_guest) {
@@ -735,9 +867,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         </div>
       )}
 
-      {/* Compact 1-Row Tema Selector Bar at top of own profile */}
+      {/* Compact Tema & Presence Privacy Bar at top of own profile */}
       {isMe && (
-        <div className="px-4 pt-3">
+        <div className="px-4 pt-3 flex flex-col gap-2">
           <button
             type="button"
             onClick={() => {
@@ -766,6 +898,43 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               strokeWidth={1.75}
             />
           </button>
+
+          {!displayProfile.is_guest && (
+            <button
+              type="button"
+              disabled={togglingPresence}
+              onClick={handleTogglePresencePrivacy}
+              className="w-full h-10 px-3.5 rounded-[12px] border flex items-center justify-between gap-2 hover:opacity-90 active:scale-[0.99] transition-all disabled:opacity-60"
+              style={{ background: 'var(--nz-card)', borderColor: 'var(--nz-border)' }}
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                {currentUser.show_online_status !== false ? (
+                  <Eye className="w-4 h-4 shrink-0 text-[#30D158]" strokeWidth={1.85} />
+                ) : (
+                  <EyeOff
+                    className="w-4 h-4 shrink-0"
+                    style={{ color: 'var(--nz-text-muted)' }}
+                    strokeWidth={1.85}
+                  />
+                )}
+                <span
+                  className="text-[12px] font-semibold truncate"
+                  style={{ color: 'var(--nz-text)' }}
+                >
+                  Status Online & Terakhir Dilihat
+                </span>
+              </div>
+              <span
+                className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full shrink-0 ${
+                  currentUser.show_online_status !== false
+                    ? 'bg-[#30D158]/15 text-[#30D158]'
+                    : 'bg-white/10 text-[#9CA3AF]'
+                }`}
+              >
+                {currentUser.show_online_status !== false ? 'Terlihat' : 'Tersembunyi'}
+              </span>
+            </button>
+          )}
         </div>
       )}
 
@@ -834,7 +1003,11 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               className="font-display text-[17px] font-bold tracking-[-0.5px]"
               style={{ color: 'var(--nz-text)' }}
             >
-              {isBlockedByTarget ? 'Pengguna tidak ditemukan' : displayProfile.name}
+              {isBlockedByTarget ? (
+                'Pengguna tidak ditemukan'
+              ) : (
+                <AppleEmojiText text={displayProfile.name} />
+              )}
             </h1>
             {!isBlockedByTarget && displayProfile.is_owner && <OwnerBadge />}
             {!isBlockedByTarget && equippedBorderLabel && (
@@ -875,6 +1048,35 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               )}
             </div>
           )}
+
+          {!isBlockedByTarget &&
+            !displayProfile.is_guest &&
+            (isMe || !displayProfile.online_status_hidden || Boolean(currentUser.is_owner)) && (
+              <div className="flex items-center gap-1.5 mt-1 text-[11.5px] font-medium">
+                {isMe || displayProfile.is_online ? (
+                  <>
+                    <span className="w-2 h-2 rounded-full bg-[#30D158] shrink-0" />
+                    <span className="text-[#30D158]">online</span>
+                    {isMe && currentUser.show_online_status === false && (
+                      <span
+                        className="text-[10.5px] opacity-80"
+                        style={{ color: 'var(--nz-text-muted)' }}
+                      >
+                        (Tersembunyi dari user lain)
+                      </span>
+                    )}
+                    {!isMe && currentUser.is_owner && displayProfile.online_status_hidden && (
+                      <span className="text-[10px] text-[#FACC15]">(Privasi · Terlihat Owner)</span>
+                    )}
+                  </>
+                ) : (
+                  <span style={{ color: 'var(--nz-text-muted)' }}>
+                    {formatLastSeenWib(displayProfile.last_seen_at)}
+                    {currentUser.is_owner && displayProfile.online_status_hidden && ' (Tersembunyi)'}
+                  </span>
+                )}
+              </div>
+            )}
 
           {!isBlockedByTarget && displayProfile.bio && (
             <RichCaption
@@ -1236,19 +1438,55 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           }
 
           if (isMe) {
-            for (const { gift, qty } of bagEntries) {
-              for (let i = 0; i < qty; i++) {
+            if (myBagItems.length > 0) {
+              for (const rec of myBagItems) {
+                const g = GIFT_BY_ID.get(rec.gift_id);
+                if (!g) continue;
                 telegramGiftTiles.push({
-                  key: `bag-${gift.id}-${i}`,
+                  key: rec.id,
                   kind: 'bag',
-                  gift,
+                  gift: g,
                   avatarPlayer: displayProfile,
+                  record: {
+                    ...rec,
+                    from_player: rec.from_player || displayProfile,
+                  },
                 });
+              }
+            } else {
+              for (const { gift, qty } of bagEntries) {
+                for (let i = 0; i < qty; i++) {
+                  telegramGiftTiles.push({
+                    key: `bag-${gift.id}-${i}`,
+                    kind: 'bag',
+                    gift,
+                    avatarPlayer: displayProfile,
+                  });
+                }
               }
             }
           }
 
-          const totalBagCount = bagEntries.reduce((s, e) => s + e.qty, 0);
+          telegramGiftTiles.sort((a, b) => {
+            const ap = a.record?.is_pinned ? 1 : 0;
+            const bp = b.record?.is_pinned ? 1 : 0;
+            if (ap !== bp) return bp - ap;
+            if (ap && bp) {
+              return (
+                new Date(b.record?.pinned_at || b.record?.created_at || 0).getTime() -
+                new Date(a.record?.pinned_at || a.record?.created_at || 0).getTime()
+              );
+            }
+            return (
+              new Date(b.record?.created_at || 0).getTime() -
+              new Date(a.record?.created_at || 0).getTime()
+            );
+          });
+
+          const totalBagCount =
+            isMe && myBagItems.length > 0
+              ? myBagItems.length
+              : bagEntries.reduce((s, e) => s + e.qty, 0);
           const totalGiftCount = receivedGiftCount + totalBagCount;
 
           return (
@@ -1354,89 +1592,113 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   )}
                 </div>
               ) : (
-                <>
-                  <div className="grid grid-cols-3 gap-2">
-                    {telegramGiftTiles.map((tile) => {
-                      const tileAvatar = sanitizeMediaUrl(tile.avatarPlayer?.avatar_url);
-                      return (
-                        <button
-                          key={tile.key}
-                          type="button"
-                          onClick={() => {
-                            if (tile.kind === 'bag') {
-                              setGiftDetailModal({
-                                gift: tile.gift,
-                                records: [
-                                  {
-                                    id: tile.key,
-                                    gift_id: tile.gift.id,
-                                    gift: tile.gift,
-                                    from_player: displayProfile,
-                                    created_at: new Date().toISOString(),
-                                  },
-                                ],
-                                index: 0,
-                                isOwnBag: true,
-                              });
-                              return;
-                            }
-                            const matchingRecords = recentGifts.filter(
+                <div className="grid grid-cols-3 gap-2">
+                  {telegramGiftTiles.map((tile) => {
+                    const tileAvatar = sanitizeMediaUrl(tile.avatarPlayer?.avatar_url);
+                    const isTilePinned = Boolean(tile.record?.is_pinned);
+                    return (
+                      <button
+                        key={tile.key}
+                        type="button"
+                        onClick={() => {
+                          setConfirmDeleteGiftId(null);
+                          if (tile.kind === 'bag') {
+                            const matchingBag = myBagItems.filter(
                               (r) => r.gift_id === tile.gift.id
                             );
                             const startIdx = tile.record
                               ? Math.max(
                                   0,
-                                  matchingRecords.findIndex((r) => r.id === tile.record?.id)
+                                  matchingBag.findIndex((r) => r.id === tile.record?.id)
                                 )
                               : 0;
-                            const recordsToUse: GiftRecord[] =
-                              matchingRecords.length > 0
-                                ? matchingRecords
+                            const bagRecords: GiftRecord[] =
+                              matchingBag.length > 0
+                                ? matchingBag.map((r) => ({
+                                    ...r,
+                                    from_player: r.from_player || displayProfile,
+                                  }))
                                 : [
                                     {
                                       id: tile.key,
                                       gift_id: tile.gift.id,
                                       gift: tile.gift,
+                                      from_player: displayProfile,
                                       created_at: new Date().toISOString(),
                                     },
                                   ];
                             setGiftDetailModal({
                               gift: tile.gift,
-                              records: recordsToUse,
+                              records: bagRecords,
                               index: startIdx,
-                              isOwnBag: false,
+                              isOwnBag: true,
                             });
-                          }}
-                          className="relative aspect-square rounded-[14px] p-2 border flex items-center justify-center overflow-hidden hover:opacity-95 active:scale-95 transition-all"
-                          style={{
-                            background: `radial-gradient(circle at 50% 50%, ${tile.gift.glow_color} 0%, var(--nz-card) 82%)`,
-                            borderColor: 'var(--nz-border)',
-                          }}
-                          aria-label={tile.gift.name}
-                        >
-                          {tile.avatarPlayer && (
-                            <span
-                              className="absolute top-1.5 left-1.5 w-5 h-5 rounded-full overflow-hidden border border-white/25 z-20 flex items-center justify-center text-[8.5px] font-bold shadow-sm"
-                              style={{ background: 'var(--nz-elevated)', color: 'var(--nz-text)' }}
-                            >
-                              {tileAvatar ? (
-                                <img
-                                  src={tileAvatar}
-                                  alt={tile.avatarPlayer.username}
-                                  className="w-full h-full object-cover"
-                                  referrerPolicy="no-referrer"
-                                />
-                              ) : (
-                                getInitials(tile.avatarPlayer.name || tile.avatarPlayer.username)
-                              )}
-                            </span>
-                          )}
-                          <GiftVisual giftId={tile.gift.id} size={68} animate />
-                        </button>
-                      );
-                    })}
-                  </div>
-                </>
+                            return;
+                          }
+                          const matchingRecords = recentGifts.filter(
+                            (r) => r.gift_id === tile.gift.id
+                          );
+                          const startIdx = tile.record
+                            ? Math.max(
+                                0,
+                                matchingRecords.findIndex((r) => r.id === tile.record?.id)
+                              )
+                            : 0;
+                          const recordsToUse: GiftRecord[] =
+                            matchingRecords.length > 0
+                              ? matchingRecords
+                              : [
+                                  {
+                                    id: tile.key,
+                                    gift_id: tile.gift.id,
+                                    gift: tile.gift,
+                                    created_at: new Date().toISOString(),
+                                  },
+                                ];
+                          setGiftDetailModal({
+                            gift: tile.gift,
+                            records: recordsToUse,
+                            index: startIdx,
+                            isOwnBag: false,
+                          });
+                        }}
+                        className="relative aspect-square rounded-[14px] p-2 border flex items-center justify-center overflow-hidden hover:opacity-95 active:scale-95 transition-all"
+                        style={{
+                          background: `radial-gradient(circle at 50% 50%, ${tile.gift.glow_color} 0%, var(--nz-card) 82%)`,
+                          borderColor: isTilePinned ? '#FACC15' : 'var(--nz-border)',
+                        }}
+                        aria-label={tile.gift.name}
+                      >
+                        {tile.avatarPlayer && (
+                          <span
+                            className="absolute top-1.5 left-1.5 w-5 h-5 rounded-full overflow-hidden border border-white/25 z-20 flex items-center justify-center text-[8.5px] font-bold shadow-sm"
+                            style={{ background: 'var(--nz-elevated)', color: 'var(--nz-text)' }}
+                          >
+                            {tileAvatar ? (
+                              <img
+                                src={tileAvatar}
+                                alt={tile.avatarPlayer.username}
+                                className="w-full h-full object-cover"
+                                referrerPolicy="no-referrer"
+                              />
+                            ) : (
+                              getInitials(tile.avatarPlayer.name || tile.avatarPlayer.username)
+                            )}
+                          </span>
+                        )}
+                        {isTilePinned && (
+                          <span
+                            className="absolute top-1.5 right-1.5 w-5 h-5 rounded-full bg-[#FACC15] text-[#000000] z-20 flex items-center justify-center shadow"
+                            title="Disematkan"
+                          >
+                            <Pin className="w-2.5 h-2.5 fill-current" strokeWidth={2.4} />
+                          </span>
+                        )}
+                        <GiftVisual giftId={tile.gift.id} size={68} animate />
+                      </button>
+                    );
+                  })}
+                </div>
               )}
             </div>
           );
@@ -1595,7 +1857,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                           className="text-[13.5px] font-semibold truncate"
                           style={{ color: 'var(--nz-text)' }}
                         >
-                          {u.name}
+                          <AppleEmojiText text={u.name} />
                         </div>
                         <div className="text-[12px] truncate" style={{ color: 'var(--nz-text-muted)' }}>
                           @{u.username}
@@ -1796,8 +2058,23 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             )}
 
             {/* Bio */}
-            <label className="flex flex-col gap-1 text-[12px]" style={{ color: 'var(--nz-text-muted)' }}>
-              <span>Bio</span>
+            <div className="flex flex-col gap-1.5 text-[12px]" style={{ color: 'var(--nz-text-muted)' }}>
+              <div className="flex items-center justify-between">
+                <span>Bio</span>
+                <button
+                  type="button"
+                  onClick={() => setBioEmojiOpen((v) => !v)}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[11px] font-semibold"
+                  style={{
+                    background: bioEmojiOpen ? 'var(--nz-btn-bg)' : 'var(--nz-card)',
+                    color: bioEmojiOpen ? 'var(--nz-btn-text)' : 'var(--nz-text)',
+                    borderColor: 'var(--nz-border)',
+                  }}
+                >
+                  <Smile className="w-3.5 h-3.5" />
+                  <span>Emoji iPhone</span>
+                </button>
+              </div>
               <textarea
                 rows={3}
                 value={editBio}
@@ -1811,7 +2088,13 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   color: 'var(--nz-text)',
                 }}
               />
-            </label>
+              {bioEmojiOpen && (
+                <AppleEmojiPicker
+                  onSelect={(emoji) => setEditBio((prev) => `${prev}${emoji}`.slice(0, 300))}
+                  onClose={() => setBioEmojiOpen(false)}
+                />
+              )}
+            </div>
 
             {editNotice && (
               <p className="text-[11.5px] text-[#FACC15]">{editNotice}</p>
@@ -1873,7 +2156,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                       <Avatar player={u} size={36} />
                       <div>
                         <div className="text-[13px] font-semibold" style={{ color: 'var(--nz-text)' }}>
-                          {u.name}
+                          <AppleEmojiText text={u.name} />
                         </div>
                         <div className="text-[12px]" style={{ color: 'var(--nz-text-muted)' }}>
                           @{u.username}
@@ -2137,7 +2420,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5 min-w-0">
                           <span className="font-display text-[13.5px] font-bold truncate" style={{ color: 'var(--nz-text)' }}>
-                            {displayProfile.full_name || displayProfile.name}
+                            <AppleEmojiText text={displayProfile.full_name || displayProfile.name} />
                           </span>
                           {displayProfile.is_owner && <OwnerBadge compact />}
                         </div>
@@ -2170,7 +2453,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                           <div className="min-w-0">
                             <div className="flex items-center gap-1.5 min-w-0">
                               <span className="font-display text-[13.5px] font-bold truncate" style={{ color: 'var(--nz-text)' }}>
-                                {sender.full_name || sender.name}
+                                <AppleEmojiText text={sender.full_name || sender.name} />
                               </span>
                               {sender.is_owner && <OwnerBadge compact />}
                             </div>
@@ -2204,21 +2487,31 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                         color: currentRec?.note ? 'var(--nz-text)' : 'var(--nz-text-muted)',
                       }}
                     >
-                      {currentRec?.note ? `“${currentRec.note}”` : 'Tidak ada note dari pengirim.'}
+                      {currentRec?.note ? (
+                        <>
+                          “<AppleEmojiText text={currentRec.note} />”
+                        </>
+                      ) : (
+                        'Tidak ada note dari pengirim.'
+                      )}
                     </div>
                   </div>
+                </>
+              )}
 
-                  {/* Footer Timestamp & Switcher */}
-                  <div className="flex items-center justify-between gap-2 pt-0.5">
-                    <span className="text-[11px]" style={{ color: 'var(--nz-text-muted)' }}>
-                      Diterima {formatRelativeTime(currentRec?.created_at || new Date().toISOString())}
-                    </span>
+              {/* Footer Timestamp & Switcher */}
+              <div className="flex items-center justify-between gap-2 pt-0.5">
+                <span className="text-[11px]" style={{ color: 'var(--nz-text-muted)' }}>
+                  {giftDetailModal.isOwnBag ? 'Dibeli' : 'Diterima'}{' '}
+                  {formatRelativeTime(currentRec?.created_at || new Date().toISOString())}
+                </span>
 
                 {totalRecs > 1 && (
                   <div className="flex items-center gap-1.5">
                     <button
                       type="button"
-                      onClick={() =>
+                      onClick={() => {
+                        setConfirmDeleteGiftId(null);
                         setGiftDetailModal((prev) =>
                           prev
                             ? {
@@ -2226,8 +2519,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                                 index: (prev.index - 1 + prev.records.length) % prev.records.length,
                               }
                             : prev
-                        )
-                      }
+                        );
+                      }}
                       className="w-8 h-8 rounded-full border flex items-center justify-center hover:opacity-90"
                       style={{ background: 'var(--nz-elevated)', borderColor: 'var(--nz-border)', color: 'var(--nz-text)' }}
                       aria-label="Gift sebelumnya"
@@ -2236,11 +2529,12 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     </button>
                     <button
                       type="button"
-                      onClick={() =>
+                      onClick={() => {
+                        setConfirmDeleteGiftId(null);
                         setGiftDetailModal((prev) =>
                           prev ? { ...prev, index: (prev.index + 1) % prev.records.length } : prev
-                        )
-                      }
+                        );
+                      }}
                       className="w-8 h-8 rounded-full border flex items-center justify-center hover:opacity-90"
                       style={{ background: 'var(--nz-elevated)', borderColor: 'var(--nz-border)', color: 'var(--nz-text)' }}
                       aria-label="Gift berikutnya"
@@ -2250,7 +2544,69 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   </div>
                 )}
               </div>
-                </>
+
+              {/* Pin & Delete Controls for Profile Owner */}
+              {isMe && currentRec?.id && UUID_RE.test(currentRec.id) && (
+                <div
+                  className="pt-2 border-t flex items-center gap-2"
+                  style={{ borderColor: 'var(--nz-border)' }}
+                >
+                  <button
+                    type="button"
+                    disabled={pinningGiftId === currentRec.id || deletingGiftId === currentRec.id}
+                    onClick={() => handlePinGift(currentRec)}
+                    className="flex-1 h-9 px-3 rounded-[11px] border text-[12px] font-bold flex items-center justify-center gap-1.5 hover:opacity-90 disabled:opacity-50"
+                    style={{
+                      background: currentRec.is_pinned ? 'rgba(250,204,21,0.14)' : 'var(--nz-card)',
+                      borderColor: currentRec.is_pinned ? '#FACC15' : 'var(--nz-border)',
+                      color: currentRec.is_pinned ? '#FACC15' : 'var(--nz-text)',
+                    }}
+                  >
+                    <Pin
+                      className={`w-3.5 h-3.5 ${currentRec.is_pinned ? 'fill-current' : ''}`}
+                      strokeWidth={2}
+                    />
+                    <span>
+                      {pinningGiftId === currentRec.id
+                        ? 'Menyimpan...'
+                        : currentRec.is_pinned
+                          ? 'Lepas Sematan'
+                          : 'Sematkan'}
+                    </span>
+                  </button>
+
+                  {confirmDeleteGiftId === currentRec.id ? (
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteGiftId(null)}
+                        className="h-9 px-2.5 rounded-[11px] border text-[11.5px] font-semibold"
+                        style={{ borderColor: 'var(--nz-border)', color: 'var(--nz-text-muted)' }}
+                      >
+                        Batal
+                      </button>
+                      <button
+                        type="button"
+                        disabled={deletingGiftId === currentRec.id}
+                        onClick={() => handleDeleteGift(currentRec)}
+                        className="h-9 px-3 rounded-[11px] bg-[#FF453A] text-white text-[12px] font-bold flex items-center gap-1 disabled:opacity-50"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" strokeWidth={2} />
+                        <span>{deletingGiftId === currentRec.id ? 'Menghapus...' : 'Yakin Hapus'}</span>
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={pinningGiftId === currentRec.id}
+                      onClick={() => setConfirmDeleteGiftId(currentRec.id)}
+                      className="h-9 px-3.5 rounded-[11px] border border-[#FF453A]/45 bg-[#FF453A]/10 text-[#FF453A] text-[12px] font-bold flex items-center justify-center gap-1.5 hover:bg-[#FF453A]/15 disabled:opacity-50"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" strokeWidth={2} />
+                      <span>Hapus Gift</span>
+                    </button>
+                  )}
+                </div>
               )}
             </div>
           </div>

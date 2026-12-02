@@ -1,8 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Heart, Reply, Send, Trash2, X } from 'lucide-react';
+import { Heart, Reply, Send, Smile, Trash2, X } from 'lucide-react';
 import type { Player, Post, PostComment } from '../types';
 import { api } from '../services/api';
 import { formatNumber, formatRelativeTime } from '../utils/format';
+import { AppleEmojiText } from './AppleEmoji';
+import { AppleEmojiPicker } from './AppleEmojiPicker';
 import { Avatar } from './Avatar';
 import { RichCaption } from './RichCaption';
 import { OwnerBadge } from './PlayerBadges';
@@ -58,7 +60,7 @@ const CommentNode: React.FC<CommentNodeProps> = ({
               className="font-display font-bold text-[13px] hover:underline"
               style={{ color: 'var(--nz-text)' }}
             >
-              {author?.name || 'Pengguna'}
+              <AppleEmojiText text={author?.name || 'Pengguna'} />
             </button>
             {author?.is_owner && <OwnerBadge compact />}
             <button
@@ -161,6 +163,7 @@ export const CommentsSheet: React.FC<CommentsSheetProps> = ({
   const [text, setText] = useState('');
   const [replyTarget, setReplyTarget] = useState<PostComment | null>(null);
   const [commentError, setCommentError] = useState<string | null>(null);
+  const [emojiOpen, setEmojiOpen] = useState(false);
 
   useEffect(() => {
     if (!post) return;
@@ -408,8 +411,29 @@ export const CommentsSheet: React.FC<CommentsSheetProps> = ({
               </button>
             </div>
           )}
+          {emojiOpen && (
+            <div className="pb-2.5">
+              <AppleEmojiPicker
+                onSelect={(emoji) => setText((prev) => `${prev}${emoji}`)}
+                onClose={() => setEmojiOpen(false)}
+              />
+            </div>
+          )}
           <div className="flex items-center gap-2">
             <Avatar player={currentUser} size={32} />
+            <button
+              type="button"
+              onClick={() => setEmojiOpen((v) => !v)}
+              className="w-9 h-9 rounded-full border flex items-center justify-center shrink-0 hover:opacity-80"
+              style={{
+                background: emojiOpen ? 'var(--nz-btn-bg)' : 'var(--nz-elevated)',
+                borderColor: 'var(--nz-border)',
+                color: emojiOpen ? 'var(--nz-btn-text)' : 'var(--nz-text-muted)',
+              }}
+              aria-label="Emoji iPhone"
+            >
+              <Smile className="w-4 h-4" />
+            </button>
             <input
               type="text"
               value={text}

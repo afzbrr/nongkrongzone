@@ -11,7 +11,9 @@ export type ThemeId =
   | 'ungu_hitam'
   | 'pink_biru'
   | 'merah'
-  | 'merah_biru';
+  | 'merah_biru'
+  | 'oren_hitam'
+  | 'hitam_merah';
 
 export interface AppTheme {
   id: ThemeId;
@@ -362,6 +364,64 @@ export const THEMES: AppTheme[] = [
     bubbleOtherText: '#FFFFFF',
     bubbleMineBg: '#FFFFFF',
     bubbleMineText: '#111111',
+  },
+  {
+    id: 'oren_hitam',
+    name: 'OREN HITAM',
+    previewColors: ['#09090B', '#F97316'],
+    isLight: false,
+    bg: '#08080A',
+    bgSolid: '#08080A',
+    card: '#14110E',
+    elevated: '#231912',
+    modalBg: '#14110E',
+    headerBg: 'rgba(8, 8, 10, 0.94)',
+    border: 'rgba(249, 115, 22, 0.28)',
+    text: '#FFF7ED',
+    textBody: '#FFEDD5',
+    textMuted: '#FDBA74',
+    btnBg: '#F97316',
+    btnText: '#08080A',
+    borderCardBtnBg: '#F97316',
+    borderCardBtnText: '#08080A',
+    accent: '#F97316',
+    accentText: '#FB923C',
+    brandNongkrong: '#FFFFFF',
+    brandZone: '#F97316',
+    brandZoneGlow: '0 0 12px rgba(249, 115, 22, 0.9), 0 0 24px rgba(234, 88, 12, 0.55)',
+    bubbleOtherBg: '#1C1612',
+    bubbleOtherText: '#FFF7ED',
+    bubbleMineBg: '#F97316',
+    bubbleMineText: '#08080A',
+  },
+  {
+    id: 'hitam_merah',
+    name: 'HITAM MERAH',
+    previewColors: ['#070709', '#EF4444'],
+    isLight: false,
+    bg: '#070709',
+    bgSolid: '#070709',
+    card: '#170B0D',
+    elevated: '#281115',
+    modalBg: '#170B0D',
+    headerBg: 'rgba(7, 7, 9, 0.94)',
+    border: 'rgba(239, 68, 68, 0.3)',
+    text: '#FEF2F2',
+    textBody: '#FEE2E2',
+    textMuted: '#FCA5A5',
+    btnBg: '#EF4444',
+    btnText: '#FFFFFF',
+    borderCardBtnBg: '#EF4444',
+    borderCardBtnText: '#FFFFFF',
+    accent: '#EF4444',
+    accentText: '#F87171',
+    brandNongkrong: '#FFFFFF',
+    brandZone: '#EF4444',
+    brandZoneGlow: '0 0 12px rgba(239, 68, 68, 0.9), 0 0 24px rgba(220, 38, 38, 0.55)',
+    bubbleOtherBg: '#1F0E11',
+    bubbleOtherText: '#FEF2F2',
+    bubbleMineBg: '#EF4444',
+    bubbleMineText: '#FFFFFF',
   },
 ];
 

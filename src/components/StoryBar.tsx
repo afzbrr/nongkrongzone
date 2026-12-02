@@ -2,6 +2,7 @@ import React from 'react';
 import { Crown, Plus } from 'lucide-react';
 import type { Player, StoryGroup } from '../types';
 import { formatRemainingTime } from '../utils/format';
+import { AppleEmojiText } from './AppleEmoji';
 import { Avatar } from './Avatar';
 
 interface StoryBarProps {
@@ -196,7 +197,7 @@ export const StoryBar: React.FC<StoryBarProps> = ({
               }`}
               style={{ color: hasUnseen ? 'var(--nz-text)' : 'var(--nz-text-muted)' }}
             >
-              {group.player.name || group.player.username}
+              <AppleEmojiText text={group.player.name || group.player.username} />
             </span>
             {latestStory && (
               <span

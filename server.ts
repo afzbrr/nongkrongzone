@@ -50,6 +50,42 @@ const channelMemberCache = new Map<number, { ts: number; joined: boolean; status
 const gateStatusCache = new Map<string, { ts: number; ok: boolean }>();
 let bordersCatalogCache: { ts: number; rows: any[] } | null = null;
 let ownerRowCache: { ts: number; row: any | null } | null = null;
+const playerAuthRowCache = new Map<string, { ts: number; row: any }>();
+const blockedSetCache = new Map<
+  string,
+  { ts: number; data: { blockedByMe: Set<string>; blockedMe: Set<string>; anyBlocked: Set<string> } }
+>();
+let homeFeedRawCache: {
+  ts: number;
+  basePosts: any[];
+  viewersByPost: Map<string, Set<string>>;
+  likersByPost: Map<string, Set<string>>;
+} | null = null;
+let storiesRawCache: {
+  ts: number;
+  stories: any[];
+  viewersByStory: Map<string, Set<string>>;
+} | null = null;
+
+function invalidatePlayerAuthCache(playerId?: string | null) {
+  if (playerId) {
+    playerAuthRowCache.delete(String(playerId));
+  } else {
+    playerAuthRowCache.clear();
+  }
+}
+function invalidateFeedCache() {
+  homeFeedRawCache = null;
+}
+function invalidateStoriesCache() {
+  storiesRawCache = null;
+}
+function invalidateBlockedCache(a?: string | null, b?: string | null) {
+  if (a) blockedSetCache.delete(String(a));
+  if (b) blockedSetCache.delete(String(b));
+  if (!a && !b) blockedSetCache.clear();
+}
+
 const schemaCaps = {
   checked: false,
   hasTelegramAvatarCol: false,
@@ -759,6 +795,10 @@ function compactPlayerForClient(player: any, opts?: { includePrivate?: boolean }
     border_id: player.border_id ?? null,
     created_at: player.created_at,
     has_telegram_username: player.has_telegram_username,
+    ...(player.is_online !== undefined ? { is_online: player.is_online } : {}),
+    ...(player.last_seen_at !== undefined ? { last_seen_at: player.last_seen_at } : {}),
+    ...(player.show_online_status !== undefined ? { show_online_status: player.show_online_status } : {}),
+    ...(player.online_status_hidden !== undefined ? { online_status_hidden: player.online_status_hidden } : {}),
     ...(player.followers_count !== undefined ? { followers_count: player.followers_count } : {}),
     ...(player.following_count !== undefined ? { following_count: player.following_count } : {}),
     ...(player.posts_count !== undefined ? { posts_count: player.posts_count } : {}),
@@ -772,15 +812,43 @@ function compactPlayerForClient(player: any, opts?: { includePrivate?: boolean }
   };
 }
 
+const SYNTHETIC_ROCKSTAR_BORDER = {
+  id: 'ROCKSTAR',
+  name: 'ROCKSTAR GUITAR',
+  category: 'Musik',
+  price_coins: 4500,
+  is_owner_only: false,
+  css_ring: 'conic-gradient(from 0deg, #09090B, #EF4444, #FACC15, #F97316)',
+  icon_emoji: '🎸',
+};
+
 async function getCachedBorders(sb: SupabaseClient): Promise<{ data: any[]; error: any }> {
   if (bordersCatalogCache && Date.now() - bordersCatalogCache.ts < 60_000) {
     return { data: bordersCatalogCache.rows, error: null };
   }
   const res = await sb.from('borders').select('*').order('price_coins', { ascending: true });
-  if (!res.error && Array.isArray(res.data)) {
-    bordersCatalogCache = { ts: Date.now(), rows: res.data };
+  let rows = Array.isArray(res.data) ? [...res.data] : [];
+  if (!res.error) {
+    const hasRockstar = rows.some(
+      (b: any) =>
+        String(b?.id || '').toUpperCase() === 'ROCKSTAR' ||
+        String(b?.name || '').toUpperCase().includes('ROCKSTAR')
+    );
+    if (!hasRockstar) {
+      try {
+        const up = await sb.from('borders').upsert(SYNTHETIC_ROCKSTAR_BORDER, { onConflict: 'id' }).select('*').maybeSingle();
+        if (up.data) {
+          rows.push(up.data);
+        } else {
+          rows.push(SYNTHETIC_ROCKSTAR_BORDER);
+        }
+      } catch {
+        rows.push(SYNTHETIC_ROCKSTAR_BORDER);
+      }
+    }
+    bordersCatalogCache = { ts: Date.now(), rows };
   }
-  return { data: res.data || [], error: res.error };
+  return { data: rows, error: res.error };
 }
 
 async function getCachedOwnerRow(sb: SupabaseClient): Promise<any | null> {
@@ -1079,6 +1147,9 @@ function extractMentions(text: string): string[] {
 
 // WebSocket client registry mapped by player_id
 const wsClients = new Map<string, Set<WebSocket>>();
+const playerLastSeenMap = new Map<string, string>();
+const playerHideOnlineCache = new Map<string, boolean>();
+let presenceCachesLoadedAt = 0;
 
 function broadcastToPlayer(playerId: string, event: string, payload: unknown) {
   const sockets = wsClients.get(playerId);
@@ -1111,6 +1182,197 @@ function isPlayerOnline(playerId: string): boolean {
   return false;
 }
 
+async function ensurePresenceCaches(sb: SupabaseClient, force = false) {
+  if (!force && presenceCachesLoadedAt && Date.now() - presenceCachesLoadedAt < 30_000) {
+    return;
+  }
+  try {
+    const [seenRes, privRes] = await Promise.all([
+      sb
+        .from('notifications')
+        .select('from_player_id, title, created_at')
+        .eq('type', 'presence_seen')
+        .order('created_at', { ascending: false })
+        .limit(1000),
+      sb
+        .from('notifications')
+        .select('from_player_id, title, created_at')
+        .eq('type', 'presence_privacy')
+        .order('created_at', { ascending: false })
+        .limit(1000),
+    ]);
+    if (seenRes.data) {
+      for (const r of seenRes.data) {
+        const pid = String(r.from_player_id || '');
+        const ts = String(r.title || r.created_at || '');
+        if (pid && ts && !playerLastSeenMap.has(pid)) {
+          playerLastSeenMap.set(pid, ts);
+        }
+      }
+    }
+    if (privRes.data) {
+      const seenPriv = new Set<string>();
+      for (const r of privRes.data) {
+        const pid = String(r.from_player_id || '');
+        if (!pid || seenPriv.has(pid)) continue;
+        seenPriv.add(pid);
+        playerHideOnlineCache.set(pid, String(r.title || '') === '0');
+      }
+    }
+    presenceCachesLoadedAt = Date.now();
+  } catch {
+    // Non-fatal
+  }
+}
+
+async function persistLastSeen(sb: SupabaseClient, playerId: string, isoTime?: string) {
+  if (!isUuid(playerId)) return;
+  const ts = isoTime || new Date().toISOString();
+  playerLastSeenMap.set(playerId, ts);
+  try {
+    await sb
+      .from('notifications')
+      .delete()
+      .eq('type', 'presence_seen')
+      .eq('from_player_id', playerId);
+    await sb.from('notifications').insert({
+      user_id: null,
+      to_player_id: null,
+      from_player_id: playerId,
+      type: 'presence_seen',
+      title: ts,
+      message: 'last_seen',
+      post_id: null,
+      is_read: true,
+    });
+  } catch {
+    // Non-fatal
+  }
+}
+
+async function persistPresencePrivacy(sb: SupabaseClient, playerId: string, showOnline: boolean) {
+  playerHideOnlineCache.set(playerId, !showOnline);
+  await sb
+    .from('notifications')
+    .delete()
+    .eq('type', 'presence_privacy')
+    .eq('from_player_id', playerId);
+  const { error } = await sb.from('notifications').insert({
+    user_id: null,
+    to_player_id: null,
+    from_player_id: playerId,
+    type: 'presence_privacy',
+    title: showOnline ? '1' : '0',
+    message: showOnline ? 'show' : 'hide',
+    post_id: null,
+    is_read: true,
+  });
+  if (error) throw error;
+}
+
+function resolvePresenceForViewer(
+  targetId: string,
+  viewer?: { id?: string | null; is_owner?: boolean | null; telegram_id?: unknown; username?: string | null } | null
+): {
+  is_online: boolean;
+  last_seen_at: string | null;
+  show_online_status: boolean;
+  online_status_hidden: boolean;
+} {
+  if (!targetId) {
+    return { is_online: false, last_seen_at: null, show_online_status: true, online_status_hidden: false };
+  }
+  const liveOnline = isPlayerOnline(targetId);
+  const lastSeen = playerLastSeenMap.get(targetId) || null;
+  const isHidden = playerHideOnlineCache.get(targetId) === true;
+  const showOnlineStatus = !isHidden;
+  const viewerIsOwner = Boolean(viewer && isUnlimitedOwner(viewer));
+  const viewerIsSelf = Boolean(viewer?.id && String(viewer.id) === String(targetId));
+
+  if (!isHidden || viewerIsOwner || viewerIsSelf) {
+    return {
+      is_online: liveOnline,
+      last_seen_at: lastSeen,
+      show_online_status: showOnlineStatus,
+      online_status_hidden: false,
+    };
+  }
+  return {
+    is_online: false,
+    last_seen_at: null,
+    show_online_status: false,
+    online_status_hidden: true,
+  };
+}
+
+function attachPresenceToPlayer<T extends Record<string, any>>(
+  player: T,
+  viewer?: { id?: string | null; is_owner?: boolean | null; telegram_id?: unknown; username?: string | null } | null
+): T {
+  if (!player || !player.id) return player;
+  const presence = resolvePresenceForViewer(String(player.id), viewer);
+  return {
+    ...player,
+    ...presence,
+  };
+}
+
+async function broadcastPresenceUpdate(sb: SupabaseClient, targetId: string) {
+  if (!isUuid(targetId)) return;
+  await ensurePresenceCaches(sb);
+  const isHidden = playerHideOnlineCache.get(targetId) === true;
+  const liveOnline = isPlayerOnline(targetId);
+  const lastSeen = playerLastSeenMap.get(targetId) || null;
+  const ownerRow = await getCachedOwnerRow(sb);
+  const ownerId = ownerRow?.id ? String(ownerRow.id) : null;
+
+  for (const [viewerId, sockets] of wsClients.entries()) {
+    const isViewerOwner = Boolean(ownerId && viewerId === ownerId);
+    const isViewerSelf = viewerId === targetId;
+    const payload =
+      !isHidden || isViewerOwner || isViewerSelf
+        ? {
+            player_id: targetId,
+            is_online: liveOnline,
+            last_seen_at: lastSeen,
+            show_online_status: !isHidden,
+            online_status_hidden: false,
+          }
+        : {
+            player_id: targetId,
+            is_online: false,
+            last_seen_at: null,
+            show_online_status: false,
+            online_status_hidden: true,
+          };
+    const msg = JSON.stringify({ event: 'presence:updated', payload });
+    for (const ws of sockets) {
+      if (ws.readyState === WebSocket.OPEN) {
+        ws.send(msg);
+      }
+    }
+  }
+}
+
+async function fetchCachedPlayerById(sb: SupabaseClient, playerId: string) {
+  const cached = playerAuthRowCache.get(playerId);
+  if (cached && Date.now() - cached.ts < 15_000) {
+    return cached.row;
+  }
+  const { data } = await sb
+    .from('players')
+    .select('*')
+    .eq('id', playerId)
+    .eq('is_banned', false)
+    .maybeSingle();
+  if (data) {
+    const norm = normalizePlayer(data);
+    playerAuthRowCache.set(playerId, { ts: Date.now(), row: norm });
+    return norm;
+  }
+  return null;
+}
+
 async function resolveAuthenticatedPlayerOnly(sb: SupabaseClient, req: Request) {
   const authHeader = req.header('authorization') || '';
   if (authHeader.startsWith('Bearer ')) {
@@ -1120,25 +1382,15 @@ async function resolveAuthenticatedPlayerOnly(sb: SupabaseClient, req: Request) 
       if (tokenPayload.hasTgUser !== undefined) {
         telegramHasUsernameCache.set(tokenPayload.pid, tokenPayload.hasTgUser);
       }
-      const { data: foundByToken } = await sb
-        .from('players')
-        .select('*')
-        .eq('id', tokenPayload.pid)
-        .eq('is_banned', false)
-        .maybeSingle();
-      if (foundByToken) return normalizePlayer(foundByToken);
+      const foundByToken = await fetchCachedPlayerById(sb, tokenPayload.pid);
+      if (foundByToken) return foundByToken;
     }
   }
 
   const requestedId = req.header('x-player-id');
   if (requestedId && isUuid(requestedId)) {
-    const { data: found } = await sb
-      .from('players')
-      .select('*')
-      .eq('id', requestedId)
-      .eq('is_banned', false)
-      .maybeSingle();
-    if (found) return normalizePlayer(found);
+    const found = await fetchCachedPlayerById(sb, requestedId);
+    if (found) return found;
   }
 
   return null;
@@ -1247,6 +1499,10 @@ async function getBlockedSet(sb: SupabaseClient, playerId: string): Promise<{
   blockedMe: Set<string>;
   anyBlocked: Set<string>;
 }> {
+  const cached = blockedSetCache.get(playerId);
+  if (cached && Date.now() - cached.ts < 20_000) {
+    return cached.data;
+  }
   const { data: rows } = await sb
     .from('blocks')
     .select('blocker_id, blocked_id')
@@ -1266,7 +1522,9 @@ async function getBlockedSet(sb: SupabaseClient, playerId: string): Promise<{
       anyBlocked.add(r.blocker_id);
     }
   }
-  return { blockedByMe, blockedMe, anyBlocked };
+  const result = { blockedByMe, blockedMe, anyBlocked };
+  blockedSetCache.set(playerId, { ts: Date.now(), data: result });
+  return result;
 }
 
 async function getPlayersMap(sb: SupabaseClient, ids: string[], telegramIds: number[] = []) {
@@ -1403,7 +1661,7 @@ async function checkTelegramChannelMembership(
   }
 
   const cached = !forceRefresh ? channelMemberCache.get(tgId) : undefined;
-  if (cached && cached.joined && Date.now() - cached.ts < 10 * 1000) {
+  if (cached && cached.joined && Date.now() - cached.ts < 60 * 1000) {
     return { joined: true, status: cached.status || 'member', reason: 'CACHE_OK', error: null };
   }
 
@@ -1574,7 +1832,7 @@ async function requireOwnerAndChannelGate(
   }
   const playerId = String(player.id || '');
   const cached = playerId ? gateStatusCache.get(playerId) : undefined;
-  if (cached && cached.ok && Date.now() - cached.ts < 10 * 1000) {
+  if (cached && cached.ok && Date.now() - cached.ts < 30 * 1000) {
     return { ok: true };
   }
 
@@ -2010,10 +2268,17 @@ export async function createApp(): Promise<express.Express> {
     if (!sb) return res.status(503).json({ error: 'SUPABASE_NOT_CONFIGURED' });
     try {
       const me = await resolveViewerOrGuest(sb, req);
-      const [bordersRes, pbRes] = await Promise.all([
+      const [bordersRes, pbRes, ownedMetaRes] = await Promise.all([
         getCachedBorders(sb),
         me?.id
           ? sb.from('player_borders').select('*, borders(*)').eq('player_id', me.id)
+          : Promise.resolve({ data: [] as any[], error: null }),
+        me?.id
+          ? sb
+              .from('notifications')
+              .select('title')
+              .eq('type', 'border_owned')
+              .eq('from_player_id', me.id)
           : Promise.resolve({ data: [] as any[], error: null }),
       ]);
 
@@ -2044,6 +2309,9 @@ export async function createApp(): Promise<express.Express> {
 
       const ownedRows = pbRes.data || [];
       const ownedSet = new Set<string>(ownedRows.map((r: any) => String(r.border_id)));
+      for (const meta of ownedMetaRes.data || []) {
+        if (meta?.title) ownedSet.add(String(meta.title));
+      }
       if (me?.is_owner) {
         for (const b of allBorders) {
           ownedSet.add(String(b.id));
@@ -2066,12 +2334,24 @@ export async function createApp(): Promise<express.Express> {
         };
       });
 
-      const collectionBorders = me?.is_owner
-        ? borders
-        : ownedRows
-            .map((r: any) => r.borders || allBorders.find((b: any) => String(b.id) === String(r.border_id)))
-            .filter(Boolean)
-            .map((b: any) => ({ ...b, owned: true }));
+      const collectionMap = new Map<string, any>();
+      if (me?.is_owner) {
+        for (const b of borders) {
+          collectionMap.set(String(b.id), b);
+        }
+      } else {
+        for (const r of ownedRows) {
+          const item = r.borders || allBorders.find((b: any) => String(b.id) === String(r.border_id));
+          if (item) collectionMap.set(String(item.id), { ...item, owned: true });
+        }
+        for (const bid of ownedSet) {
+          if (!collectionMap.has(bid)) {
+            const item = allBorders.find((b: any) => String(b.id) === bid);
+            if (item) collectionMap.set(String(item.id), { ...item, owned: true });
+          }
+        }
+      }
+      const collectionBorders = Array.from(collectionMap.values());
 
       return res.json({
         borders,
@@ -2108,12 +2388,15 @@ export async function createApp(): Promise<express.Express> {
       const borderId = typeof req.body?.border_id === 'string' ? req.body.border_id.trim() : '';
       if (!borderId) return res.status(400).json({ error: 'Border tidak valid' });
 
-      const { data: border, error: bErr } = await sb
+      let { data: border, error: bErr } = await sb
         .from('borders')
         .select('*')
         .eq('id', borderId)
         .maybeSingle();
       if (bErr) throw bErr;
+      if (!border && borderId.toUpperCase() === 'ROCKSTAR') {
+        border = SYNTHETIC_ROCKSTAR_BORDER;
+      }
       if (!border) return res.status(404).json({ error: 'Border tidak ditemukan' });
 
       const upperName = String(border.name || '').trim().toUpperCase();
@@ -2140,14 +2423,23 @@ export async function createApp(): Promise<express.Express> {
         });
       }
 
-      const { data: existingOwned } = await sb
-        .from('player_borders')
-        .select('border_id')
-        .eq('player_id', me.id)
-        .eq('border_id', border.id)
-        .maybeSingle();
+      const [{ data: existingOwned }, { data: existingMetaOwned }] = await Promise.all([
+        sb
+          .from('player_borders')
+          .select('border_id')
+          .eq('player_id', me.id)
+          .eq('border_id', border.id)
+          .maybeSingle(),
+        sb
+          .from('notifications')
+          .select('id')
+          .eq('type', 'border_owned')
+          .eq('from_player_id', me.id)
+          .eq('title', border.id)
+          .maybeSingle(),
+      ]);
 
-      if (existingOwned) {
+      if (existingOwned || existingMetaOwned) {
         return res.status(400).json({ error: 'Border sudah dimiliki' });
       }
 
@@ -2169,7 +2461,19 @@ export async function createApp(): Promise<express.Express> {
           { player_id: me.id, border_id: border.id },
           { onConflict: 'player_id,border_id' }
         );
-      if (insErr) throw insErr;
+      if (insErr) {
+        // Fallback if synthetic border ID isn't in `borders` table FK
+        await sb.from('notifications').insert({
+          user_id: null,
+          to_player_id: null,
+          from_player_id: me.id,
+          type: 'border_owned',
+          title: border.id,
+          message: border.name,
+          post_id: null,
+          is_read: true,
+        });
+      }
 
       await syncProfilesTable(sb, updatedPlayer);
 
@@ -2200,11 +2504,14 @@ export async function createApp(): Promise<express.Express> {
       const borderId = typeof req.body?.border_id === 'string' ? req.body.border_id.trim() : '';
       if (!borderId) return res.status(400).json({ error: 'Border tidak valid' });
 
-      const { data: border } = await sb
+      let { data: border } = await sb
         .from('borders')
         .select('*')
         .eq('id', borderId)
         .maybeSingle();
+      if (!border && borderId.toUpperCase() === 'ROCKSTAR') {
+        border = SYNTHETIC_ROCKSTAR_BORDER;
+      }
       if (!border) return res.status(404).json({ error: 'Border tidak ditemukan' });
 
       const upperName = String(border.name || '').trim().toUpperCase();
@@ -2220,13 +2527,22 @@ export async function createApp(): Promise<express.Express> {
       }
 
       if (!me.is_owner) {
-        const { data: ownedRow } = await sb
-          .from('player_borders')
-          .select('border_id')
-          .eq('player_id', me.id)
-          .eq('border_id', borderId)
-          .maybeSingle();
-        if (!ownedRow) {
+        const [{ data: ownedRow }, { data: ownedMeta }] = await Promise.all([
+          sb
+            .from('player_borders')
+            .select('border_id')
+            .eq('player_id', me.id)
+            .eq('border_id', border.id)
+            .maybeSingle(),
+          sb
+            .from('notifications')
+            .select('id')
+            .eq('type', 'border_owned')
+            .eq('from_player_id', me.id)
+            .eq('title', border.id)
+            .maybeSingle(),
+        ]);
+        if (!ownedRow && !ownedMeta) {
           return res.status(403).json({ error: 'Kamu belum memiliki border ini' });
         }
       }
@@ -2239,6 +2555,12 @@ export async function createApp(): Promise<express.Express> {
         .single();
       if (uErr) throw uErr;
 
+      invalidatePlayerAuthCache(me.id);
+      invalidateFeedCache();
+      invalidateStoriesCache();
+      if (isUnlimitedOwner(updated)) {
+        ownerRowCache = { ts: Date.now(), row: updated };
+      }
       const enrichedPlayer = await enrichPlayerStats(sb, updated, me.id);
       broadcastToAll('player:updated', { player: enrichedPlayer });
 
@@ -3857,6 +4179,7 @@ export async function createApp(): Promise<express.Express> {
           .single();
         if (updErr) throw updErr;
         activeRow = updated;
+        invalidatePlayerAuthCache(activeRow.id);
       }
     }
 
@@ -3870,6 +4193,7 @@ export async function createApp(): Promise<express.Express> {
 
     const normalizedRow = normalizePlayer(activeRow);
     void syncProfilesTable(sb, normalizedRow);
+    await ensurePresenceCaches(sb);
 
     const [enriched, ownerState, playersRes] = await Promise.all([
       enrichPlayerStats(sb, normalizedRow, normalizedRow.id),
@@ -3887,21 +4211,26 @@ export async function createApp(): Promise<express.Express> {
       status: 200,
       body: {
         player: compactPlayerForClient(
-          {
-            ...enriched,
-            has_telegram_username: hasTgUsername,
-            follows_owner: ownerState.followsOwner,
-            joined_channel: ownerState.joinedChannel,
-            channel_check_reason: ownerState.channelCheckReason,
-            channel_check_error: ownerState.channelCheckError,
-          },
+          attachPresenceToPlayer(
+            {
+              ...enriched,
+              has_telegram_username: hasTgUsername,
+              follows_owner: ownerState.followsOwner,
+              joined_channel: ownerState.joinedChannel,
+              channel_check_reason: ownerState.channelCheckReason,
+              channel_check_error: ownerState.channelCheckError,
+            },
+            normalizedRow
+          ),
           { includePrivate: true }
         ),
         sessionToken: signSessionToken(normalizedRow.id, hasTgUsername),
         players: (playersRes.data || [])
           .filter((p) => isValidRealTelegramPlayerRow(p))
-          .map((p) => compactPlayerForClient(normalizePlayer(p))),
-        ownerPlayer: ownerState.ownerPlayer ? compactPlayerForClient(ownerState.ownerPlayer) : null,
+          .map((p) => compactPlayerForClient(attachPresenceToPlayer(normalizePlayer(p), normalizedRow))),
+        ownerPlayer: ownerState.ownerPlayer
+          ? compactPlayerForClient(attachPresenceToPlayer(ownerState.ownerPlayer, normalizedRow))
+          : null,
       },
     };
   }
@@ -3966,6 +4295,7 @@ export async function createApp(): Promise<express.Express> {
     }
     try {
       const player = await ensureOwnerAndResolvePlayer(sb, req);
+      await ensurePresenceCaches(sb);
       const [enriched, ownerState, playersRes] = await Promise.all([
         enrichPlayerStats(sb, player, player.id),
         resolveOwnerAndFollowStatus(sb, player),
@@ -3979,20 +4309,25 @@ export async function createApp(): Promise<express.Express> {
       ]);
       return res.json({
         player: compactPlayerForClient(
-          {
-            ...enriched,
-            follows_owner: ownerState.followsOwner,
-            joined_channel: ownerState.joinedChannel,
-            channel_check_reason: ownerState.channelCheckReason,
-            channel_check_error: ownerState.channelCheckError,
-          },
+          attachPresenceToPlayer(
+            {
+              ...enriched,
+              follows_owner: ownerState.followsOwner,
+              joined_channel: ownerState.joinedChannel,
+              channel_check_reason: ownerState.channelCheckReason,
+              channel_check_error: ownerState.channelCheckError,
+            },
+            player
+          ),
           { includePrivate: true }
         ),
         sessionToken: signSessionToken(player.id, enriched.has_telegram_username),
         players: (playersRes.data || [])
           .filter((p) => isValidRealTelegramPlayerRow(p))
-          .map((p) => compactPlayerForClient(normalizePlayer(p))),
-        ownerPlayer: ownerState.ownerPlayer ? compactPlayerForClient(ownerState.ownerPlayer) : null,
+          .map((p) => compactPlayerForClient(attachPresenceToPlayer(normalizePlayer(p), player))),
+        ownerPlayer: ownerState.ownerPlayer
+          ? compactPlayerForClient(attachPresenceToPlayer(ownerState.ownerPlayer, player))
+          : null,
       });
     } catch (err: any) {
       const status = typeof err?.status === 'number' ? err.status : 500;
@@ -4003,13 +4338,37 @@ export async function createApp(): Promise<express.Express> {
     }
   });
 
-  // Update own profile: full_name (max 20 chars), avatar_url, bio, and username ONLY when Telegram account has no username
+  // Update presence privacy (show / hide online & last seen)
+  app.post('/api/players/me/presence-privacy', async (req: Request, res: Response) => {
+    const sb = getSupabase();
+    if (!sb) return res.status(503).json({ error: 'SUPABASE_NOT_CONFIGURED' });
+    try {
+      const me = await ensureOwnerAndResolvePlayer(sb, req);
+      const showOnline = req.body?.show_online_status !== false;
+      await persistPresencePrivacy(sb, me.id, showOnline);
+      await broadcastPresenceUpdate(sb, me.id);
+      return res.json({
+        ok: true,
+        show_online_status: showOnline,
+      });
+    } catch (err: any) {
+      const status = typeof err?.status === 'number' ? err.status : 500;
+      return res.status(status).json({ error: err?.message || 'Gagal memperbarui privasi online' });
+    }
+  });
+
+  // Update own profile: full_name (max 20 chars), avatar_url, bio, show_online_status, and username ONLY when Telegram account has no username
   app.patch('/api/players/me', async (req: Request, res: Response) => {
     const sb = getSupabase();
     if (!sb) return res.status(503).json({ error: 'SUPABASE_NOT_CONFIGURED' });
     try {
       const me = await ensureOwnerAndResolvePlayer(sb, req);
       const updates: Record<string, any> = {};
+
+      if (typeof req.body?.show_online_status === 'boolean') {
+        await persistPresencePrivacy(sb, me.id, req.body.show_online_status);
+        await broadcastPresenceUpdate(sb, me.id);
+      }
 
       const rawFullName =
         typeof req.body?.full_name === 'string'
@@ -4087,19 +4446,23 @@ export async function createApp(): Promise<express.Express> {
       }
 
       if (Object.keys(updates).length === 0) {
+        await ensurePresenceCaches(sb);
         const [enriched, ownerState] = await Promise.all([
           enrichPlayerStats(sb, me, me.id),
           resolveOwnerAndFollowStatus(sb, me),
         ]);
         return res.json({
           player: compactPlayerForClient(
-            {
-              ...enriched,
-              follows_owner: ownerState.followsOwner,
-              joined_channel: ownerState.joinedChannel,
-              channel_check_reason: ownerState.channelCheckReason,
-              channel_check_error: ownerState.channelCheckError,
-            },
+            attachPresenceToPlayer(
+              {
+                ...enriched,
+                follows_owner: ownerState.followsOwner,
+                joined_channel: ownerState.joinedChannel,
+                channel_check_reason: ownerState.channelCheckReason,
+                channel_check_error: ownerState.channelCheckError,
+              },
+              me
+            ),
             { includePrivate: true }
           ),
         });
@@ -4112,24 +4475,31 @@ export async function createApp(): Promise<express.Express> {
         .select('*')
         .single();
       if (error) throw error;
+      invalidatePlayerAuthCache(me.id);
+      invalidateFeedCache();
+      invalidateStoriesCache();
       if (isUnlimitedOwner(updated)) {
         ownerRowCache = { ts: Date.now(), row: updated };
       }
 
       void syncProfilesTable(sb, updated);
+      await ensurePresenceCaches(sb);
 
       const [enriched, ownerState] = await Promise.all([
         enrichPlayerStats(sb, updated, me.id),
         resolveOwnerAndFollowStatus(sb, updated),
       ]);
       const fullUpdatedPlayer = compactPlayerForClient(
-        {
-          ...enriched,
-          follows_owner: ownerState.followsOwner,
-          joined_channel: ownerState.joinedChannel,
-          channel_check_reason: ownerState.channelCheckReason,
-          channel_check_error: ownerState.channelCheckError,
-        },
+        attachPresenceToPlayer(
+          {
+            ...enriched,
+            follows_owner: ownerState.followsOwner,
+            joined_channel: ownerState.joinedChannel,
+            channel_check_reason: ownerState.channelCheckReason,
+            channel_check_error: ownerState.channelCheckError,
+          },
+          updated
+        ),
         { includePrivate: true }
       );
       broadcastToAll('player:updated', { player: compactPlayerForClient(fullUpdatedPlayer) });
@@ -4146,6 +4516,7 @@ export async function createApp(): Promise<express.Express> {
     try {
       await cleanupLegacyDuplicateOwnerAccount(sb);
       const me = await resolveViewerOrGuest(sb, req);
+      await ensurePresenceCaches(sb);
       const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
       let query = sb
         .from('players')
@@ -4182,12 +4553,17 @@ export async function createApp(): Promise<express.Express> {
       const players = (rows || [])
         .filter((p) => isValidRealTelegramPlayerRow(p) && !blocks.blockedMe.has(p.id))
         .map((p) =>
-          compactPlayerForClient({
-            ...normalizePlayer(p),
-            is_following: followingSet.has(p.id),
-            is_blocked_by_me: blocks.blockedByMe.has(p.id),
-            has_blocked_me: false,
-          })
+          compactPlayerForClient(
+            attachPresenceToPlayer(
+              {
+                ...normalizePlayer(p),
+                is_following: followingSet.has(p.id),
+                is_blocked_by_me: blocks.blockedByMe.has(p.id),
+                has_blocked_me: false,
+              },
+              me
+            )
+          )
         );
       return res.json({ players });
     } catch (err: any) {
@@ -4221,6 +4597,7 @@ export async function createApp(): Promise<express.Express> {
     try {
       await cleanupLegacyDuplicateOwnerAccount(sb);
       const me = await resolveViewerOrGuest(sb, req);
+      await ensurePresenceCaches(sb);
       const identifier = req.params.identifier;
       const query = isUuid(identifier)
         ? sb.from('players').select('*').eq('id', identifier).maybeSingle()
@@ -4231,7 +4608,9 @@ export async function createApp(): Promise<express.Express> {
         return res.status(404).json({ error: 'Pengguna tidak ditemukan' });
       }
       const enriched = await enrichPlayerStats(sb, target, me?.id || null);
-      return res.json({ player: compactPlayerForClient(enriched) });
+      return res.json({
+        player: compactPlayerForClient(attachPresenceToPlayer(enriched, me)),
+      });
     } catch (err: any) {
       return res.status(500).json({ error: err?.message || 'Gagal memuat profil' });
     }
@@ -4464,6 +4843,7 @@ export async function createApp(): Promise<express.Express> {
 
       gateStatusCache.delete(me.id);
       gateStatusCache.delete(targetId);
+      invalidateBlockedCache(me.id, targetId);
       const ownerState = await resolveOwnerAndFollowStatus(sb, me);
       broadcastToPlayer(targetId, 'player:updated', { id: me.id });
       broadcastToPlayer(me.id, 'player:updated', { id: targetId });
@@ -4490,6 +4870,7 @@ export async function createApp(): Promise<express.Express> {
         .eq('blocker_id', me.id)
         .eq('blocked_id', targetId);
       if (error) throw error;
+      invalidateBlockedCache(me.id, targetId);
       broadcastToPlayer(targetId, 'player:updated', { id: me.id });
       broadcastToPlayer(me.id, 'player:updated', { id: targetId });
       return res.json({ ok: true });
@@ -4565,8 +4946,15 @@ export async function createApp(): Promise<express.Express> {
       if (
         r.type === 'post_pin' ||
         r.type === 'chat_pin' ||
+        r.type === 'chat_hidden' ||
         r.type === 'border_drop_meta' ||
-        r.type === 'gift_bag'
+        r.type === 'gift_drop_meta' ||
+        r.type === 'gift_bag' ||
+        r.type === 'gift_pin' ||
+        r.type === 'msg_react' ||
+        r.type === 'presence_seen' ||
+        r.type === 'presence_privacy' ||
+        r.type === 'border_owned'
       ) {
         continue;
       }
@@ -4587,91 +4975,176 @@ export async function createApp(): Promise<express.Express> {
   }
 
   // Helper to hydrate posts with players, original_post, liked_by_me, views_count, viewed_by_me, and normalized media_urls / likes_count / comments_count
-  async function hydratePosts(sb: SupabaseClient, rawPosts: any[], viewer: any, blockedSet: Set<string>) {
+  async function hydratePostsWithViewerMeta(
+    sb: SupabaseClient,
+    rawPosts: any[],
+    viewer: any,
+    blockedSet: Set<string>
+  ): Promise<{
+    posts: any[];
+    viewersByPost: Map<string, Set<string>>;
+    likersByPost: Map<string, Set<string>>;
+  }> {
     const caps = await detectSchemaCaps(sb);
     const visible = rawPosts.filter((p) => {
       if (p.is_deleted) return false;
       if (p.player_id && blockedSet.has(p.player_id)) return false;
       return true;
     });
-    if (visible.length === 0) return [];
+    const viewersByPost = new Map<string, Set<string>>();
+    const likersByPost = new Map<string, Set<string>>();
+    if (visible.length === 0) return { posts: [], viewersByPost, likersByPost };
 
     const origIds = Array.from(
       new Set(visible.map((p) => p.original_post_id).filter((id): id is string => Boolean(id)))
     );
-    let origMap = new Map<string, any>();
-    if (origIds.length > 0 && caps.postsOriginalPostId) {
-      const { data: origRows } = await sb.from('posts').select('*').in('id', origIds);
-      for (const o of origRows || []) {
-        if (!o.is_deleted && (!o.player_id || !blockedSet.has(o.player_id))) {
-          origMap.set(o.id, o);
-        }
-      }
-    }
-
-    const playerIds: string[] = [];
-    const tgIds: number[] = [];
-    for (const p of visible) {
-      if (p.player_id) playerIds.push(p.player_id);
-      if (p.telegram_id) tgIds.push(Number(p.telegram_id));
-    }
-    for (const o of origMap.values()) {
-      if (o.player_id) playerIds.push(o.player_id);
-      if (o.telegram_id) tgIds.push(Number(o.telegram_id));
-    }
-
     const postIds = visible.map((p) => p.id);
     const postCreatedAtMap = new Map<string, string>(
       visible.map((p) => [p.id, p.created_at || new Date().toISOString()])
     );
-    const likesPromise = !viewer
-      ? Promise.resolve({ data: [] as any[] })
-      : caps.likesPlayerId
-        ? sb.from('post_likes').select('post_id').eq('player_id', viewer.id).in('post_id', postIds)
-        : caps.likesTelegramId && viewer.telegram_id
-          ? sb.from('post_likes').select('post_id').eq('telegram_id', viewer.telegram_id).in('post_id', postIds)
-          : Promise.resolve({ data: [] as any[] });
 
-    const commentsCountPromise = !caps.postsCommentsCount
-      ? sb.from('post_comments').select('post_id').in('post_id', postIds)
-      : Promise.resolve({ data: null as any[] | null });
-
-    const allHydratedPostIds = Array.from(new Set([...postIds, ...Array.from(origMap.keys())]));
-    const pinsPromise =
-      allHydratedPostIds.length > 0
-        ? sb
-            .from('notifications')
-            .select('post_id, title, created_at')
-            .eq('type', 'post_pin')
-            .in('post_id', allHydratedPostIds)
+    const origRowsPromise =
+      origIds.length > 0 && caps.postsOriginalPostId
+        ? sb.from('posts').select('*').in('id', origIds)
         : Promise.resolve({ data: [] as any[] });
 
-    const [playersMap, { data: myLikes }, commentsRowsRes, mergedViewsByPost, pinsRes] = await Promise.all([
-      getPlayersMap(sb, playerIds, tgIds),
+    const postViewsTablePromise = caps.hasPostViewsTable
+      ? sb.from('post_views').select('post_id, player_id').in('post_id', postIds)
+      : Promise.resolve({ data: [] as any[] });
+
+    const allPossiblePinIds = Array.from(new Set([...postIds, ...origIds]));
+    const notifPromise = sb
+      .from('notifications')
+      .select('post_id, from_player_id, type, title, created_at')
+      .in('post_id', allPossiblePinIds);
+
+    const likesPromise = caps.likesPlayerId
+      ? sb.from('post_likes').select('post_id, player_id').in('post_id', postIds)
+      : viewer?.telegram_id && caps.likesTelegramId
+        ? sb.from('post_likes').select('post_id, telegram_id').in('post_id', postIds)
+        : Promise.resolve({ data: [] as any[] });
+
+    const commentsPromise =
+      caps.commentsPlayerId || !caps.postsCommentsCount
+        ? sb.from('post_comments').select('post_id, player_id').in('post_id', postIds)
+        : Promise.resolve({ data: [] as any[] });
+
+    const repostsPromise =
+      caps.postsOriginalPostId && caps.postsPlayerId
+        ? sb.from('posts').select('original_post_id, player_id').in('original_post_id', postIds)
+        : Promise.resolve({ data: [] as any[] });
+
+    const directPlayerIds: string[] = [];
+    const directTgIds: number[] = [];
+    for (const p of visible) {
+      if (p.player_id) directPlayerIds.push(p.player_id);
+      if (p.telegram_id) directTgIds.push(Number(p.telegram_id));
+    }
+
+    const [
+      origRes,
+      directPlayersMap,
+      postViewsRes,
+      notifRes,
+      likesRes,
+      commentsRes,
+      repostsRes,
+    ] = await Promise.all([
+      origRowsPromise,
+      getPlayersMap(sb, directPlayerIds, directTgIds),
+      postViewsTablePromise,
+      notifPromise,
       likesPromise,
-      commentsCountPromise,
-      getPostViewsMergedByPost(sb, postIds, caps, postCreatedAtMap),
-      pinsPromise,
+      commentsPromise,
+      repostsPromise,
     ]);
 
-    const pinMap = new Map<string, { pinned_at: string; pinned_scope: 'feed' | 'profile' }>();
-    for (const pr of pinsRes?.data || []) {
-      if (!pr.post_id) continue;
-      const scope = pr.title === 'feed' ? 'feed' : 'profile';
-      const existing = pinMap.get(pr.post_id);
-      if (!existing || (scope === 'feed' && existing.pinned_scope !== 'feed')) {
-        pinMap.set(pr.post_id, {
-          pinned_at: pr.created_at || new Date().toISOString(),
-          pinned_scope: scope,
-        });
+    const origMap = new Map<string, any>();
+    const origPlayerIds: string[] = [];
+    const origTgIds: number[] = [];
+    for (const o of origRes?.data || []) {
+      if (!o.is_deleted && (!o.player_id || !blockedSet.has(o.player_id))) {
+        origMap.set(o.id, o);
+        if (o.player_id && !directPlayersMap.has(o.player_id)) origPlayerIds.push(o.player_id);
+        if (o.telegram_id && !directPlayersMap.has(`tg:${o.telegram_id}`)) origTgIds.push(Number(o.telegram_id));
       }
     }
 
-    const likedSet = new Set((myLikes || []).map((l: any) => l.post_id));
+    const playersMap = directPlayersMap;
+    if (origPlayerIds.length > 0 || origTgIds.length > 0) {
+      const extraPlayers = await getPlayersMap(sb, origPlayerIds, origTgIds);
+      for (const [k, v] of extraPlayers.entries()) {
+        playersMap.set(k, v);
+      }
+    }
+
+    for (const id of postIds) {
+      viewersByPost.set(id, new Set<string>());
+      likersByPost.set(id, new Set<string>());
+    }
+    const addViewer = (postId: string | null | undefined, playerId: string | null | undefined) => {
+      if (!postId || !playerId) return;
+      viewersByPost.get(postId)?.add(playerId);
+    };
+
+    for (const r of postViewsRes?.data || []) {
+      addViewer(r.post_id, r.player_id);
+    }
+
+    const pinMap = new Map<string, { pinned_at: string; pinned_scope: 'feed' | 'profile' }>();
+    const skippedViewTypes = new Set([
+      'post_pin',
+      'chat_pin',
+      'chat_hidden',
+      'border_drop_meta',
+      'gift_drop_meta',
+      'gift_bag',
+      'gift_pin',
+      'msg_react',
+      'presence_seen',
+      'presence_privacy',
+      'border_owned',
+    ]);
+    for (const r of notifRes?.data || []) {
+      if (!r.post_id) continue;
+      if (r.type === 'post_pin') {
+        const scope = r.title === 'feed' ? 'feed' : 'profile';
+        const existingPin = pinMap.get(r.post_id);
+        if (!existingPin || (scope === 'feed' && existingPin.pinned_scope !== 'feed')) {
+          pinMap.set(r.post_id, {
+            pinned_at: r.created_at || new Date().toISOString(),
+            pinned_scope: scope,
+          });
+        }
+        continue;
+      }
+      if (!skippedViewTypes.has(String(r.type || ''))) {
+        addViewer(r.post_id, r.from_player_id);
+      }
+    }
+
     const commentCountsMap = new Map<string, number>();
-    if (Array.isArray(commentsRowsRes.data)) {
-      for (const cr of commentsRowsRes.data) {
-        commentCountsMap.set(cr.post_id, (commentCountsMap.get(cr.post_id) || 0) + 1);
+    for (const r of commentsRes?.data || []) {
+      if (!r.post_id) continue;
+      commentCountsMap.set(r.post_id, (commentCountsMap.get(r.post_id) || 0) + 1);
+      addViewer(r.post_id, r.player_id);
+    }
+
+    for (const r of repostsRes?.data || []) {
+      addViewer(r.original_post_id, r.player_id);
+    }
+
+    const likedSet = new Set<string>();
+    for (const r of likesRes?.data || []) {
+      if (!r.post_id) continue;
+      if (r.player_id) {
+        addViewer(r.post_id, r.player_id);
+        likersByPost.get(r.post_id)?.add(r.player_id);
+        if (viewer?.id && r.player_id === viewer.id) {
+          likedSet.add(r.post_id);
+        }
+      } else if (viewer?.telegram_id && r.telegram_id && Number(r.telegram_id) === Number(viewer.telegram_id)) {
+        likedSet.add(r.post_id);
       }
     }
 
@@ -4686,8 +5159,8 @@ export async function createApp(): Promise<express.Express> {
         .map((u: any, idx: number) => (p.id ? toCompactMediaRef(u, `/api/media/post/${p.id}/${idx}`) : u))
         .filter(Boolean);
       const author = resolveAuthorFromRow(p, playersMap);
-      const viewMap = mergedViewsByPost.get(p.id);
-      const trackedViews = viewMap ? Object.keys(viewMap).length : 0;
+      const viewSet = viewersByPost.get(p.id);
+      const trackedViews = viewSet ? viewSet.size : 0;
       const colViews = Number(p.views_count ?? 0);
       const pinInfo = pinMap.get(p.id) || null;
       const { media_url: _omitMediaUrl, ...restPost } = p;
@@ -4699,7 +5172,7 @@ export async function createApp(): Promise<express.Express> {
         likes_count: Number(p.likes_count ?? p.likes ?? 0),
         comments_count: Number(p.comments_count ?? commentCountsMap.get(p.id) ?? 0),
         views_count: Math.max(trackedViews, colViews),
-        viewed_by_me: Boolean(viewer?.id && viewMap && viewMap[viewer.id]),
+        viewed_by_me: Boolean(viewer?.id && viewSet && viewSet.has(viewer.id)),
         is_pinned: Boolean(pinInfo),
         pinned_at: pinInfo?.pinned_at || null,
         pinned_scope: pinInfo?.pinned_scope || null,
@@ -4707,7 +5180,7 @@ export async function createApp(): Promise<express.Express> {
       };
     };
 
-    return visible
+    const hydrated = visible
       .map((p) => {
         const origRaw = p.original_post_id ? origMap.get(p.original_post_id) || null : null;
         const normalized = normalizePost(p);
@@ -4725,6 +5198,14 @@ export async function createApp(): Promise<express.Express> {
         };
       })
       .filter((p): p is NonNullable<typeof p> => p !== null);
+
+    void postCreatedAtMap;
+    return { posts: hydrated, viewersByPost, likersByPost };
+  }
+
+  async function hydratePosts(sb: SupabaseClient, rawPosts: any[], viewer: any, blockedSet: Set<string>) {
+    const res = await hydratePostsWithViewerMeta(sb, rawPosts, viewer, blockedSet);
+    return res.posts;
   }
 
   // Feed & Posts
@@ -4734,25 +5215,56 @@ export async function createApp(): Promise<express.Express> {
     const sb = getSupabase();
     if (!sb) return res.status(503).json({ error: 'SUPABASE_NOT_CONFIGURED' });
     try {
-      const [caps, me] = await Promise.all([detectSchemaCaps(sb), resolveViewerOrGuest(sb, req)]);
-      const blocks = me?.id
-        ? await getBlockedSet(sb, me.id)
-        : {
-            blockedByMe: new Set<string>(),
-            blockedMe: new Set<string>(),
-            anyBlocked: new Set<string>(),
-          };
       const playerIdFilter = typeof req.query.playerId === 'string' ? req.query.playerId.trim() : null;
       const includeReposts = req.query.includeReposts === '1';
       const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+      const isHomeFeedRequest = !playerIdFilter && !includeReposts && !q;
+
+      if (isHomeFeedRequest && homeFeedRawCache && Date.now() - homeFeedRawCache.ts < 15_000) {
+        const me = await resolveViewerOrGuest(sb, req);
+        const blocks = me?.id
+          ? await getBlockedSet(sb, me.id)
+          : {
+              blockedByMe: new Set<string>(),
+              blockedMe: new Set<string>(),
+              anyBlocked: new Set<string>(),
+            };
+        const { basePosts, viewersByPost, likersByPost } = homeFeedRawCache;
+        const viewerId = me?.id || null;
+        const posts = basePosts
+          .filter((p) => {
+            if (p.player_id && blocks.anyBlocked.has(p.player_id)) return false;
+            return true;
+          })
+          .map((p) => ({
+            ...p,
+            liked_by_me: Boolean(viewerId && likersByPost.get(p.id)?.has(viewerId)),
+            viewed_by_me: Boolean(viewerId && viewersByPost.get(p.id)?.has(viewerId)),
+            original_post:
+              p.original_post && p.original_post.player_id && blocks.anyBlocked.has(p.original_post.player_id)
+                ? null
+                : p.original_post,
+          }));
+        return res.json({ posts });
+      }
+
+      const [caps, me] = await Promise.all([detectSchemaCaps(sb), resolveViewerOrGuest(sb, req)]);
+      const blocksPromise = me?.id
+        ? getBlockedSet(sb, me.id)
+        : Promise.resolve({
+            blockedByMe: new Set<string>(),
+            blockedMe: new Set<string>(),
+            anyBlocked: new Set<string>(),
+          });
 
       if (playerIdFilter) {
+        const blocks = await blocksPromise;
         if (!isUuid(playerIdFilter) || blocks.anyBlocked.has(playerIdFilter)) {
           return res.json({ posts: [] });
         }
       }
 
-      const feedLimit = playerIdFilter || q ? 60 : 30;
+      const feedLimit = playerIdFilter || q ? 60 : 25;
       let query = sb
         .from('posts')
         .select('*')
@@ -4777,24 +5289,49 @@ export async function createApp(): Promise<express.Express> {
         }
       }
 
-      const { data: rawPosts, error } = await query;
-      if (error) throw error;
-      let posts = await hydratePosts(sb, rawPosts || [], me, blocks.anyBlocked);
-      if (playerIdFilter) {
-        posts = posts.filter((p: any) => p.player_id === playerIdFilter);
-        posts.sort((a: any, b: any) => {
-          const ap = a.is_pinned ? 1 : 0;
-          const bp = b.is_pinned ? 1 : 0;
+      const [blocks, postsQueryRes] = await Promise.all([blocksPromise, query]);
+      if (postsQueryRes.error) throw postsQueryRes.error;
+      const rawPosts = postsQueryRes.data || [];
+
+      if (isHomeFeedRequest) {
+        const emptyBlocks = new Set<string>();
+        const hydratedAll = await hydratePostsWithViewerMeta(sb, rawPosts, me, emptyBlocks);
+        const sortedAll = [...hydratedAll.posts].sort((a: any, b: any) => {
+          const ap = a.is_pinned && a.pinned_scope === 'feed' ? 1 : 0;
+          const bp = b.is_pinned && b.pinned_scope === 'feed' ? 1 : 0;
           if (ap !== bp) return bp - ap;
           if (ap && bp) {
             return new Date(b.pinned_at || 0).getTime() - new Date(a.pinned_at || 0).getTime();
           }
           return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
         });
-      } else if (!q) {
+        homeFeedRawCache = {
+          ts: Date.now(),
+          basePosts: sortedAll,
+          viewersByPost: hydratedAll.viewersByPost,
+          likersByPost: hydratedAll.likersByPost,
+        };
+        const posts =
+          blocks.anyBlocked.size === 0
+            ? sortedAll
+            : sortedAll
+                .filter((p) => !p.player_id || !blocks.anyBlocked.has(p.player_id))
+                .map((p) => ({
+                  ...p,
+                  original_post:
+                    p.original_post && p.original_post.player_id && blocks.anyBlocked.has(p.original_post.player_id)
+                      ? null
+                      : p.original_post,
+                }));
+        return res.json({ posts });
+      }
+
+      let posts = await hydratePosts(sb, rawPosts, me, blocks.anyBlocked);
+      if (playerIdFilter) {
+        posts = posts.filter((p: any) => p.player_id === playerIdFilter);
         posts.sort((a: any, b: any) => {
-          const ap = a.is_pinned && a.pinned_scope === 'feed' ? 1 : 0;
-          const bp = b.is_pinned && b.pinned_scope === 'feed' ? 1 : 0;
+          const ap = a.is_pinned ? 1 : 0;
+          const bp = b.is_pinned ? 1 : 0;
           if (ap !== bp) return bp - ap;
           if (ap && bp) {
             return new Date(b.pinned_at || 0).getTime() - new Date(a.pinned_at || 0).getTime();
@@ -4953,6 +5490,7 @@ export async function createApp(): Promise<express.Express> {
 
       const blocks = await getBlockedSet(sb, me.id);
       const [hydrated] = await hydratePosts(sb, [inserted], me, blocks.anyBlocked);
+      invalidateFeedCache();
       broadcastToAll('post:created', hydrated);
       return res.status(201).json({ post: hydrated });
     } catch (err: any) {
@@ -4998,6 +5536,7 @@ export async function createApp(): Promise<express.Express> {
         const { error } = await sb.from('posts').delete().eq('id', postId);
         if (error) throw error;
       }
+      invalidateFeedCache();
       broadcastToAll('post:deleted', { id: postId });
       return res.json({ ok: true });
     } catch (err: any) {
@@ -5077,6 +5616,7 @@ export async function createApp(): Promise<express.Express> {
         pinnedScope = desiredScope;
       }
 
+      invalidateFeedCache();
       broadcastToAll('post:updated', {
         id: postId,
         is_pinned: isPinned,
@@ -5176,6 +5716,7 @@ export async function createApp(): Promise<express.Express> {
         await sb.from('posts').update(postLikeUpdate).eq('id', postId);
       }
 
+      invalidateFeedCache();
       broadcastToAll('post:updated', { id: postId, likes_count: likesCount });
       return res.json({ liked, likes_count: likesCount });
     } catch (err: any) {
@@ -5285,6 +5826,7 @@ export async function createApp(): Promise<express.Express> {
       const me = await ensureOwnerAndResolvePlayer(sb, req);
       const rawIds = Array.isArray(req.body?.post_ids) ? req.body.post_ids.map(String) : [];
       const views = await recordPostViewsForViewer(sb, rawIds, me.id);
+      invalidateFeedCache();
       return res.json({ views });
     } catch (err: any) {
       if (err?.status === 401) return res.status(401).json({ error: err.message });
@@ -5301,6 +5843,7 @@ export async function createApp(): Promise<express.Express> {
       const postId = req.params.id;
       if (!isUuid(postId)) return res.status(400).json({ error: 'ID tidak valid' });
       const views = await recordPostViewsForViewer(sb, [postId], me.id);
+      invalidateFeedCache();
       return res.json({ ok: true, views_count: views[postId] ?? 0 });
     } catch (err: any) {
       if (err?.status === 401) return res.status(401).json({ error: err.message });
@@ -5577,6 +6120,7 @@ export async function createApp(): Promise<express.Express> {
         await Promise.allSettled(sideEffects);
       }
 
+      invalidateFeedCache();
       broadcastToAll('post:updated', { id: postId, comments_count: commentsCount });
       return res.status(201).json({
         comment: {
@@ -5670,6 +6214,7 @@ export async function createApp(): Promise<express.Express> {
         const { error } = await sb.from('post_comments').delete().eq('id', commentId);
         if (error) throw error;
       }
+      invalidateFeedCache();
       if (existing.post_id) {
         broadcastToAll('post:updated', { id: existing.post_id });
       }
@@ -5684,16 +6229,67 @@ export async function createApp(): Promise<express.Express> {
     const sb = getSupabase();
     if (!sb) return res.status(503).json({ error: 'SUPABASE_NOT_CONFIGURED' });
     try {
-      const caps = await detectSchemaCaps(sb);
-      const me = await resolveViewerOrGuest(sb, req);
-      const blocks = me?.id
-        ? await getBlockedSet(sb, me.id)
-        : {
+      const buildStoryGroupsForViewer = (
+        baseStories: any[],
+        viewersByStory: Map<string, Set<string>>,
+        me: any,
+        anyBlocked: Set<string>
+      ) => {
+        const nowMs = Date.now();
+        const groupsMap = new Map<string, { player: any; stories: any[]; has_unseen: boolean }>();
+        for (const s of baseStories) {
+          if (s.expires_at && new Date(s.expires_at).getTime() <= nowMs) continue;
+          if (s.player_id && anyBlocked.has(s.player_id)) continue;
+          const viewersSet = viewersByStory.get(s.id) || new Set<string>();
+          const viewedByMe = Boolean(me?.id && viewersSet.has(me.id));
+          const enrichedStory = {
+            ...s,
+            viewed_by_me: viewedByMe,
+            views_count: viewersSet.size,
+          };
+          const groupKey = s.player.id;
+          if (!groupsMap.has(groupKey)) {
+            groupsMap.set(groupKey, { player: s.player, stories: [], has_unseen: false });
+          }
+          const g = groupsMap.get(groupKey)!;
+          g.stories.push(enrichedStory);
+          if (!viewedByMe) g.has_unseen = true;
+        }
+        return Array.from(groupsMap.values()).sort((a, b) => {
+          if (me?.id && a.player.id === me.id) return -1;
+          if (me?.id && b.player.id === me.id) return 1;
+          if (a.has_unseen !== b.has_unseen) return a.has_unseen ? -1 : 1;
+          return 0;
+        });
+      };
+
+      if (storiesRawCache && Date.now() - storiesRawCache.ts < 15_000) {
+        const me = await resolveViewerOrGuest(sb, req);
+        const blocks = me?.id
+          ? await getBlockedSet(sb, me.id)
+          : {
+              blockedByMe: new Set<string>(),
+              blockedMe: new Set<string>(),
+              anyBlocked: new Set<string>(),
+            };
+        const storyGroups = buildStoryGroupsForViewer(
+          storiesRawCache.stories,
+          storiesRawCache.viewersByStory,
+          me,
+          blocks.anyBlocked
+        );
+        return res.json({ storyGroups });
+      }
+
+      const nowIso = new Date().toISOString();
+      const [caps, me] = await Promise.all([detectSchemaCaps(sb), resolveViewerOrGuest(sb, req)]);
+      const blocksPromise = me?.id
+        ? getBlockedSet(sb, me.id)
+        : Promise.resolve({
             blockedByMe: new Set<string>(),
             blockedMe: new Set<string>(),
             anyBlocked: new Set<string>(),
-          };
-      const nowIso = new Date().toISOString();
+          });
 
       let query = sb
         .from('stories')
@@ -5704,20 +6300,23 @@ export async function createApp(): Promise<express.Express> {
         query = query.eq('is_deleted', false);
       }
 
-      const { data: rawStories, error } = await query;
-      if (error) throw error;
+      const [blocks, storiesQueryRes] = await Promise.all([blocksPromise, query]);
+      if (storiesQueryRes.error) throw storiesQueryRes.error;
+      const rawStories = storiesQueryRes.data || [];
 
-      const visibleStories = (rawStories || []).filter((s) => {
+      const activeStories = rawStories.filter((s) => {
         if (s.is_deleted) return false;
         if (s.expires_at && new Date(s.expires_at).getTime() <= Date.now()) return false;
-        if (s.player_id && blocks.anyBlocked.has(s.player_id)) return false;
         return true;
       });
-      if (visibleStories.length === 0) return res.json({ storyGroups: [] });
+      if (activeStories.length === 0) {
+        storiesRawCache = { ts: Date.now(), stories: [], viewersByStory: new Map() };
+        return res.json({ storyGroups: [] });
+      }
 
-      const storyIds = visibleStories.map((s) => s.id);
-      const playerIds = visibleStories.map((s) => s.player_id).filter(Boolean);
-      const tgIds = visibleStories.map((s) => Number(s.telegram_id)).filter((n) => Number.isFinite(n) && n > 0);
+      const storyIds = activeStories.map((s) => s.id);
+      const playerIds = activeStories.map((s) => s.player_id).filter(Boolean);
+      const tgIds = activeStories.map((s) => Number(s.telegram_id)).filter((n) => Number.isFinite(n) && n > 0);
 
       const [playersMap, viewsRes, reactsRes] = await Promise.all([
         getPlayersMap(sb, playerIds, tgIds),
@@ -5734,35 +6333,40 @@ export async function createApp(): Promise<express.Express> {
           .then((r) => r, () => ({ data: [] as any[] })),
       ]);
 
-      const reactPlayerIds = (reactsRes.data || []).map((r: any) => r.player_id).filter(Boolean);
-      const reactPlayersMap = await getPlayersMap(sb, reactPlayerIds);
+      const missingReactIds = (reactsRes.data || [])
+        .map((r: any) => r.player_id)
+        .filter((pid: string) => pid && !playersMap.has(pid));
+      if (missingReactIds.length > 0) {
+        const extraReactPlayers = await getPlayersMap(sb, missingReactIds);
+        for (const [k, v] of extraReactPlayers.entries()) {
+          playersMap.set(k, v);
+        }
+      }
 
-      const viewsByStory = new Map<string, Set<string>>();
+      const viewersByStory = new Map<string, Set<string>>();
       for (const v of viewsRes.data || []) {
-        if (!viewsByStory.has(v.story_id)) viewsByStory.set(v.story_id, new Set());
-        viewsByStory.get(v.story_id)!.add(v.player_id);
+        if (!viewersByStory.has(v.story_id)) viewersByStory.set(v.story_id, new Set());
+        viewersByStory.get(v.story_id)!.add(v.player_id);
       }
 
       const reactsByStory = new Map<string, any[]>();
       for (const r of reactsRes.data || []) {
         if (!reactsByStory.has(r.story_id)) reactsByStory.set(r.story_id, []);
+        const rp = playersMap.get(r.player_id) || null;
         reactsByStory.get(r.story_id)!.push({
           ...r,
-          player: reactPlayersMap.get(r.player_id) || null,
+          player: rp ? compactPlayerForClient(rp) : null,
         });
       }
 
-      const groupsMap = new Map<string, { player: any; stories: any[]; has_unseen: boolean }>();
-      for (const s of visibleStories) {
+      const baseStories: any[] = [];
+      for (const s of activeStories) {
         const rawPlayer = resolveAuthorFromRow(s, playersMap);
         if (!rawPlayer) continue;
         const player = compactPlayerForClient(rawPlayer);
-        const groupKey = player.id;
-        const viewersSet = viewsByStory.get(s.id) || new Set();
-        const viewedByMe = Boolean(me?.id && viewersSet.has(me.id));
         const storyText = s.text ?? s.caption ?? null;
         const compactMediaUrl = s.id ? toCompactMediaRef(s.media_url, `/api/media/story/${s.id}`) : s.media_url;
-        const enrichedStory = {
+        baseStories.push({
           ...s,
           media_url: compactMediaUrl,
           player_id: s.player_id || player.id,
@@ -5771,28 +6375,22 @@ export async function createApp(): Promise<express.Express> {
           bg_color: s.bg_color || null,
           duration_hours: s.duration_hours || null,
           player,
-          viewed_by_me: viewedByMe,
-          views_count: viewersSet.size,
-          reacts: (reactsByStory.get(s.id) || []).map((r: any) => ({
-            ...r,
-            player: r.player ? compactPlayerForClient(r.player) : null,
-          })),
-        };
-        if (!groupsMap.has(groupKey)) {
-          groupsMap.set(groupKey, { player, stories: [], has_unseen: false });
-        }
-        const g = groupsMap.get(groupKey)!;
-        g.stories.push(enrichedStory);
-        if (!viewedByMe) g.has_unseen = true;
+          reacts: reactsByStory.get(s.id) || [],
+        });
       }
 
-      const storyGroups = Array.from(groupsMap.values()).sort((a, b) => {
-        if (me?.id && a.player.id === me.id) return -1;
-        if (me?.id && b.player.id === me.id) return 1;
-        if (a.has_unseen !== b.has_unseen) return a.has_unseen ? -1 : 1;
-        return 0;
-      });
+      storiesRawCache = {
+        ts: Date.now(),
+        stories: baseStories,
+        viewersByStory,
+      };
 
+      const storyGroups = buildStoryGroupsForViewer(
+        baseStories,
+        viewersByStory,
+        me,
+        blocks.anyBlocked
+      );
       return res.json({ storyGroups });
     } catch (err: any) {
       return res.status(500).json({ error: err?.message || 'Gagal memuat story' });
@@ -5887,6 +6485,7 @@ export async function createApp(): Promise<express.Express> {
         .single();
 
       if (error) throw error;
+      invalidateStoriesCache();
       broadcastToAll('story:updated', { reason: 'created', player_id: me.id });
       return res.status(201).json({
         story: {
@@ -5940,6 +6539,7 @@ export async function createApp(): Promise<express.Express> {
         const { error } = await sb.from('stories').delete().eq('id', storyId);
         if (error) throw error;
       }
+      invalidateStoriesCache();
       broadcastToAll('story:updated', { reason: 'deleted', id: storyId });
       return res.json({ ok: true });
     } catch (err: any) {
@@ -5969,6 +6569,7 @@ export async function createApp(): Promise<express.Express> {
         if (insErr && !String(insErr.code || '')?.includes('23505')) {
           console.warn('[story_views insert]', insErr.message);
         }
+        invalidateStoriesCache();
       }
       return res.json({ ok: true });
     } catch (err: any) {
@@ -6045,6 +6646,7 @@ export async function createApp(): Promise<express.Express> {
         }
       }
 
+      invalidateStoriesCache();
       return res.status(201).json({ react: { ...react, player: me } });
     } catch (err: any) {
       return res.status(500).json({ error: err?.message || 'Gagal react story' });
@@ -6123,6 +6725,7 @@ export async function createApp(): Promise<express.Express> {
     if (!sb) return res.status(503).json({ error: 'SUPABASE_NOT_CONFIGURED' });
     try {
       const me = await ensureOwnerAndResolvePlayer(sb, req);
+      await ensurePresenceCaches(sb);
       const blocks = await getBlockedSet(sb, me.id);
 
       const [{ data: dmRows }, { data: myGroupRows }, { data: pinAndHiddenRows }] = await Promise.all([
@@ -6153,9 +6756,10 @@ export async function createApp(): Promise<express.Express> {
         }
       }
 
-      // Group DMs by peer
+      // Group DMs by peer (skipping deleted-for-all and deleted-for-me messages cleanly)
       const dmByPeer = new Map<string, { lastMessage: any; unreadCount: number }>();
       for (const m of dmRows || []) {
+        if (m.is_deleted_for_all) continue;
         const deletedFor = Array.isArray(m.deleted_for_user_ids) ? m.deleted_for_user_ids : [];
         if (deletedFor.includes(me.id)) continue;
         const peerId = m.sender_id === me.id ? m.receiver_id : m.sender_id;
@@ -6212,14 +6816,20 @@ export async function createApp(): Promise<express.Express> {
               border_id: null,
               is_owner: false,
               role: 'user',
+              is_online: false,
+              last_seen_at: null,
+              online_status_hidden: true,
               has_blocked_me: true,
               is_blocked_by_me: isBlockedByMe,
             }
-          : {
-              ...peer,
-              has_blocked_me: false,
-              is_blocked_by_me: isBlockedByMe,
-            };
+          : attachPresenceToPlayer(
+              {
+                ...peer,
+                has_blocked_me: false,
+                is_blocked_by_me: isBlockedByMe,
+              },
+              me
+            );
         const pinnedAt = chatPinMap.get(`dm:${peerId}`) || null;
         conversations.push({
           type: 'dm',
@@ -6227,7 +6837,6 @@ export async function createApp(): Promise<express.Express> {
           peer: displayPeer,
           last_message: {
             ...info.lastMessage,
-            text: info.lastMessage.is_deleted_for_all ? 'Pesan ini dihapus' : info.lastMessage.text,
             delivered: isPlayerOnline(peerId) || info.lastMessage.is_read,
           },
           unread_count: info.unreadCount,
@@ -6240,9 +6849,11 @@ export async function createApp(): Promise<express.Express> {
         const members = allMembersRows
           .filter((m) => m.group_id === g.id)
           .map((m) => playersMap.get(m.player_id))
-          .filter(Boolean);
+          .filter(Boolean)
+          .map((m) => attachPresenceToPlayer(m, me));
         const lastRaw = groupMsgs.find((m) => {
           if (m.group_id !== g.id) return false;
+          if (m.is_deleted_for_all) return false;
           const deletedFor = Array.isArray(m.deleted_for_user_ids) ? m.deleted_for_user_ids : [];
           return !deletedFor.includes(me.id);
         });
@@ -6259,12 +6870,7 @@ export async function createApp(): Promise<express.Express> {
           type: 'group',
           id: g.id,
           group: { ...g, members },
-          last_message: lastRaw
-            ? {
-                ...lastRaw,
-                text: lastRaw.is_deleted_for_all ? 'Pesan ini dihapus' : lastRaw.text,
-              }
-            : null,
+          last_message: lastRaw || null,
           unread_count: 0,
           is_pinned: Boolean(pinnedAt),
           pinned_at: pinnedAt,
@@ -6439,6 +7045,7 @@ export async function createApp(): Promise<express.Express> {
   // Hydrate messages helper
   async function hydrateMessages(sb: SupabaseClient, rows: any[], myId: string) {
     const visible = rows.filter((m) => {
+      if (m.is_deleted_for_all) return false;
       const deletedFor = Array.isArray(m.deleted_for_user_ids) ? m.deleted_for_user_ids : [];
       return !deletedFor.includes(myId);
     });
@@ -6446,25 +7053,73 @@ export async function createApp(): Promise<express.Express> {
     const msgMap = new Map<string, any>();
     for (const m of visible) msgMap.set(m.id, m);
 
+    const visibleIds = visible.map((m) => m.id).filter(Boolean);
     const replyIds = visible
       .map((m) => m.reply_to_id)
       .filter((id): id is string => Boolean(id) && !msgMap.has(id));
-    if (replyIds.length > 0) {
-      const { data: extraReplies } = await sb.from('messages').select('*').in('id', replyIds);
-      for (const r of extraReplies || []) msgMap.set(r.id, r);
+
+    const [extraRepliesRes, reactRowsRes] = await Promise.all([
+      replyIds.length > 0 ? sb.from('messages').select('*').in('id', replyIds) : Promise.resolve({ data: [] as any[] }),
+      visibleIds.length > 0
+        ? sb
+            .from('notifications')
+            .select('id, title, message, from_player_id, created_at')
+            .eq('type', 'msg_react')
+            .in('title', visibleIds)
+            .order('created_at', { ascending: true })
+        : Promise.resolve({ data: [] as any[] }),
+    ]);
+
+    for (const r of extraRepliesRes.data || []) {
+      if (!r.is_deleted_for_all) {
+        msgMap.set(r.id, r);
+      }
     }
 
-    const senderIds = Array.from(msgMap.values()).map((m) => m.sender_id);
-    const playersMap = await getPlayersMap(sb, senderIds);
+    const reactRows = reactRowsRes.data || [];
+    const personIds: string[] = [];
+    for (const m of msgMap.values()) {
+      if (m.sender_id) personIds.push(m.sender_id);
+      if (m.react_by) personIds.push(m.react_by);
+    }
+    for (const rr of reactRows) {
+      if (rr.from_player_id) personIds.push(rr.from_player_id);
+    }
+    const playersMap = await getPlayersMap(sb, personIds);
+
+    const reactionsByMsg = new Map<string, any[]>();
+    for (const rr of reactRows) {
+      const mid = String(rr.title || '');
+      const emoji = String(rr.message || '');
+      const pid = String(rr.from_player_id || '');
+      if (!mid || !emoji || !pid) continue;
+      if (!reactionsByMsg.has(mid)) reactionsByMsg.set(mid, []);
+      const reactor = playersMap.get(pid) || null;
+      reactionsByMsg.get(mid)!.push({
+        emoji,
+        player_id: pid,
+        player: reactor ? compactPlayerForClient(reactor) : null,
+        created_at: rr.created_at,
+      });
+    }
 
     const formatMsg = (m: any): any => {
-      const isDelAll = Boolean(m.is_deleted_for_all);
+      const msgReacts = [...(reactionsByMsg.get(m.id) || [])];
+      if (m.react_emoji && m.react_by) {
+        const alreadyHas = msgReacts.some((r) => r.player_id === m.react_by);
+        if (!alreadyHas) {
+          const legacyP = playersMap.get(m.react_by) || null;
+          msgReacts.push({
+            emoji: m.react_emoji,
+            player_id: m.react_by,
+            player: legacyP ? compactPlayerForClient(legacyP) : null,
+          });
+        }
+      }
       return {
         ...m,
-        text: isDelAll ? 'Pesan ini dihapus' : m.text,
-        media_url: isDelAll ? null : m.media_url,
-        media_type: isDelAll ? null : m.media_type,
         sender: playersMap.get(m.sender_id) || null,
+        reactions: msgReacts,
         delivered: m.is_read || (m.receiver_id ? isPlayerOnline(m.receiver_id) : true),
       };
     };
@@ -6485,6 +7140,7 @@ export async function createApp(): Promise<express.Express> {
     if (!sb) return res.status(503).json({ error: 'SUPABASE_NOT_CONFIGURED' });
     try {
       const me = await ensureOwnerAndResolvePlayer(sb, req);
+      await ensurePresenceCaches(sb);
       const peerId = req.params.peerId;
       if (!isUuid(peerId)) return res.status(400).json({ error: 'ID tidak valid' });
 
@@ -6492,7 +7148,7 @@ export async function createApp(): Promise<express.Express> {
       const { data: peer } = await sb.from('players').select('*').eq('id', peerId).maybeSingle();
       if (!peer) return res.status(404).json({ error: 'Pengguna tidak ditemukan' });
 
-      const normalizedPeer = normalizePlayer(peer);
+      const normalizedPeer = attachPresenceToPlayer(normalizePlayer(peer), me);
       if (blocks.anyBlocked.has(peerId)) {
         const hasBlockedMe = blocks.blockedMe.has(peerId);
         return res.json({
@@ -6507,6 +7163,9 @@ export async function createApp(): Promise<express.Express> {
                 border_id: null,
                 is_owner: false,
                 role: 'user',
+                is_online: false,
+                last_seen_at: null,
+                online_status_hidden: true,
                 is_blocked_by_me: blocks.blockedByMe.has(peerId),
                 has_blocked_me: true,
               }
@@ -6562,6 +7221,7 @@ export async function createApp(): Promise<express.Express> {
     if (!sb) return res.status(503).json({ error: 'SUPABASE_NOT_CONFIGURED' });
     try {
       const me = await ensureOwnerAndResolvePlayer(sb, req);
+      await ensurePresenceCaches(sb);
       const groupId = req.params.groupId;
       if (!isUuid(groupId)) return res.status(400).json({ error: 'ID grup tidak valid' });
 
@@ -6589,7 +7249,7 @@ export async function createApp(): Promise<express.Express> {
         sb,
         (memberRows || []).map((m) => m.player_id)
       );
-      const members = Array.from(playersMap.values());
+      const members = Array.from(playersMap.values()).map((m) => attachPresenceToPlayer(m, me));
       const messages = await hydrateMessages(sb, rawMsgs || [], me.id);
 
       return res.json({ group: { ...group, members }, messages });
@@ -6784,19 +7444,59 @@ export async function createApp(): Promise<express.Express> {
     }
   });
 
-  // React to message
+  // React to message (supports multi-user grouped reactions stored cleanly)
   app.post('/api/chat/messages/:id/react', async (req: Request, res: Response) => {
     const sb = getSupabase();
     if (!sb) return res.status(503).json({ error: 'SUPABASE_NOT_CONFIGURED' });
     try {
       const me = await ensureOwnerAndResolvePlayer(sb, req);
       const msgId = req.params.id;
-      const emoji = typeof req.body?.emoji === 'string' ? req.body.emoji.trim().slice(0, 12) : null;
+      const emoji = typeof req.body?.emoji === 'string' ? req.body.emoji.trim().slice(0, 16) : null;
       if (!isUuid(msgId)) return res.status(400).json({ error: 'ID tidak valid' });
+
+      const { data: existingReacts } = await sb
+        .from('notifications')
+        .select('id, message')
+        .eq('type', 'msg_react')
+        .eq('title', msgId)
+        .eq('from_player_id', me.id);
+
+      const hadSame = (existingReacts || []).some((r: any) => r.message === emoji);
+      await sb
+        .from('notifications')
+        .delete()
+        .eq('type', 'msg_react')
+        .eq('title', msgId)
+        .eq('from_player_id', me.id);
+
+      if (emoji && !hadSame) {
+        await sb.from('notifications').insert({
+          user_id: null,
+          to_player_id: null,
+          from_player_id: me.id,
+          type: 'msg_react',
+          title: msgId,
+          message: emoji,
+          post_id: null,
+          is_read: true,
+        });
+      }
+
+      const { data: latestReact } = await sb
+        .from('notifications')
+        .select('message, from_player_id')
+        .eq('type', 'msg_react')
+        .eq('title', msgId)
+        .order('created_at', { ascending: false })
+        .limit(1)
+        .maybeSingle();
 
       const { data: updated, error } = await sb
         .from('messages')
-        .update({ react_emoji: emoji, react_by: emoji ? me.id : null })
+        .update({
+          react_emoji: latestReact?.message || null,
+          react_by: latestReact?.from_player_id || null,
+        })
         .eq('id', msgId)
         .select('*')
         .single();
@@ -6852,7 +7552,7 @@ export async function createApp(): Promise<express.Express> {
     }
   });
 
-  // Delete message (for me or for everyone)
+  // Delete message (for me or hard-delete for everyone with no placeholder left behind)
   app.delete('/api/chat/messages/:id', async (req: Request, res: Response) => {
     const sb = getSupabase();
     if (!sb) return res.status(503).json({ error: 'SUPABASE_NOT_CONFIGURED' });
@@ -6866,30 +7566,37 @@ export async function createApp(): Promise<express.Express> {
       if (!existing) return res.status(404).json({ error: 'Pesan tidak ditemukan' });
 
       if (scope === 'all') {
-        if (existing.sender_id !== me.id) {
+        if (existing.sender_id !== me.id && !isUnlimitedOwner(me)) {
           return res.status(403).json({ error: 'Hanya pengirim yang bisa menghapus untuk semua' });
         }
-        const { data: updated, error } = await sb
-          .from('messages')
-          .update({ is_deleted_for_all: true })
-          .eq('id', msgId)
-          .select('*')
-          .single();
-        if (error) throw error;
-        const [hydrated] = await hydrateMessages(sb, [updated], me.id);
-        if (updated.receiver_id) {
-          broadcastToPlayer(updated.receiver_id, 'message:updated', hydrated);
-          broadcastToPlayer(updated.sender_id, 'message:updated', hydrated);
-        } else if (updated.group_id) {
+        await Promise.all([
+          sb.from('messages').update({ reply_to_id: null }).eq('reply_to_id', msgId),
+          sb.from('notifications').delete().eq('type', 'msg_react').eq('title', msgId),
+        ]);
+        const { error: delErr } = await sb.from('messages').delete().eq('id', msgId);
+        if (delErr) {
+          await sb.from('messages').update({ is_deleted_for_all: true }).eq('id', msgId);
+        }
+
+        const deletedPayload = {
+          id: msgId,
+          sender_id: existing.sender_id,
+          receiver_id: existing.receiver_id,
+          group_id: existing.group_id,
+        };
+        if (existing.receiver_id) {
+          broadcastToPlayer(existing.receiver_id, 'message:deleted', deletedPayload);
+          broadcastToPlayer(existing.sender_id, 'message:deleted', deletedPayload);
+        } else if (existing.group_id) {
           const { data: memberRows } = await sb
             .from('group_members')
             .select('player_id')
-            .eq('group_id', updated.group_id);
+            .eq('group_id', existing.group_id);
           for (const m of memberRows || []) {
-            broadcastToPlayer(m.player_id, 'message:updated', hydrated);
+            broadcastToPlayer(m.player_id, 'message:deleted', deletedPayload);
           }
         }
-        return res.json({ ok: true, message: hydrated });
+        return res.json({ ok: true, deletedForAllId: msgId });
       } else {
         const currentDeleted: string[] = Array.isArray(existing.deleted_for_user_ids)
           ? existing.deleted_for_user_ids
@@ -6909,15 +7616,23 @@ export async function createApp(): Promise<express.Express> {
     }
   });
 
-  // Notifications (supports both user_id & to_player_id + title & message columns; excludes internal post_view/post_pin/chat_pin/border_drop_meta/gift_bag records)
+  // Notifications (supports both user_id & to_player_id + title & message columns; excludes internal records)
   const INTERNAL_NOTIF_TYPES = new Set([
     'post_view',
     'post_pin',
     'chat_pin',
+    'chat_hidden',
     'border_drop_meta',
     'gift_drop_meta',
     'gift_bag',
+    'gift_pin',
+    'msg_react',
+    'presence_seen',
+    'presence_privacy',
+    'border_owned',
   ]);
+  const INTERNAL_NOTIF_FILTER =
+    'type.is.null,type.not.in.(post_view,post_pin,chat_pin,chat_hidden,border_drop_meta,gift_drop_meta,gift_bag,gift_pin,msg_react,presence_seen,presence_privacy,border_owned)';
 
   app.get('/api/notifications', async (req: Request, res: Response) => {
     const sb = getSupabase();
@@ -6928,7 +7643,7 @@ export async function createApp(): Promise<express.Express> {
         .from('notifications')
         .select('*')
         .or(`user_id.eq.${me.id},to_player_id.eq.${me.id}`)
-        .or('type.is.null,type.not.in.(post_view,post_pin,chat_pin,border_drop_meta,gift_drop_meta,gift_bag)')
+        .or(INTERNAL_NOTIF_FILTER)
         .order('created_at', { ascending: false })
         .limit(40);
       if (error && /column|schema cache|PGRST204/i.test(String(error.message || ''))) {
@@ -6936,7 +7651,7 @@ export async function createApp(): Promise<express.Express> {
           .from('notifications')
           .select('*')
           .eq('to_player_id', me.id)
-          .or('type.is.null,type.not.in.(post_view,post_pin,chat_pin,border_drop_meta,gift_drop_meta,gift_bag)')
+          .or(INTERNAL_NOTIF_FILTER)
           .order('created_at', { ascending: false })
           .limit(40);
         rows = retry.data;
@@ -6975,14 +7690,14 @@ export async function createApp(): Promise<express.Express> {
         .from('notifications')
         .update({ is_read: true })
         .or(`user_id.eq.${me.id},to_player_id.eq.${me.id}`)
-        .or('type.is.null,type.not.in.(post_view,post_pin,chat_pin,border_drop_meta,gift_drop_meta,gift_bag)')
+        .or(INTERNAL_NOTIF_FILTER)
         .eq('is_read', false);
       if (error && /column|schema cache|PGRST204/i.test(String(error.message || ''))) {
         await sb
           .from('notifications')
           .update({ is_read: true })
           .eq('to_player_id', me.id)
-          .or('type.is.null,type.not.in.(post_view,post_pin,chat_pin,border_drop_meta,gift_drop_meta,gift_bag)')
+          .or(INTERNAL_NOTIF_FILTER)
           .eq('is_read', false);
       }
       return res.json({ ok: true });
@@ -7301,6 +8016,17 @@ export async function createApp(): Promise<express.Express> {
       glow_color: 'rgba(250, 204, 21, 0.44)',
       description: 'Lambang kelelawar Batman bersinar di langit malam',
     },
+    {
+      id: 'rockstar',
+      name: 'Rockstar Guitar',
+      price_coins: 950,
+      category: 'Musik',
+      tag: 'Rockstar',
+      accent_color: '#EF4444',
+      secondary_color: '#FACC15',
+      glow_color: 'rgba(239, 68, 68, 0.48)',
+      description: 'Gitar listrik Rockstar menyala dengan efek panggung & nada musik',
+    },
   ] as const;
 
   const SERVER_GIFT_BY_ID = new Map<string, (typeof SERVER_GIFT_CATALOG)[number]>(
@@ -7464,30 +8190,50 @@ export async function createApp(): Promise<express.Express> {
       }
 
       if (!targetPlayer) {
-        return res.json({ receivedCount: 0, summaryByGift: {}, recentGifts: [] });
+        return res.json({ receivedCount: 0, summaryByGift: {}, recentGifts: [], bagItems: [] });
       }
 
-      let { data: rows, error } = await sb
-        .from('notifications')
-        .select('*')
-        .eq('type', 'gift_received')
-        .or(`user_id.eq.${targetPlayer.id},to_player_id.eq.${targetPlayer.id}`)
-        .order('created_at', { ascending: false })
-        .limit(200);
-      if (error && /column|schema cache|PGRST204/i.test(String(error.message || ''))) {
-        const retry = await sb
+      const [receivedRes, pinRes, bagRows] = await Promise.all([
+        (async () => {
+          let { data: rows, error } = await sb
+            .from('notifications')
+            .select('*')
+            .eq('type', 'gift_received')
+            .or(`user_id.eq.${targetPlayer.id},to_player_id.eq.${targetPlayer.id}`)
+            .order('created_at', { ascending: false })
+            .limit(200);
+          if (error && /column|schema cache|PGRST204/i.test(String(error.message || ''))) {
+            const retry = await sb
+              .from('notifications')
+              .select('*')
+              .eq('type', 'gift_received')
+              .eq('to_player_id', targetPlayer.id)
+              .order('created_at', { ascending: false })
+              .limit(200);
+            rows = retry.data;
+            error = retry.error;
+          }
+          if (error) throw error;
+          return rows || [];
+        })(),
+        sb
           .from('notifications')
-          .select('*')
-          .eq('type', 'gift_received')
-          .eq('to_player_id', targetPlayer.id)
-          .order('created_at', { ascending: false })
-          .limit(200);
-        rows = retry.data;
-        error = retry.error;
-      }
-      if (error) throw error;
+          .select('message, created_at')
+          .eq('type', 'gift_pin')
+          .eq('from_player_id', targetPlayer.id),
+        me && me.id === targetPlayer.id
+          ? fetchPlayerGiftBagRows(sb, targetPlayer.id)
+          : Promise.resolve([] as any[]),
+      ]);
 
-      const list = rows || [];
+      const pinMap = new Map<string, string>();
+      for (const pRow of pinRes.data || []) {
+        if (typeof pRow.message === 'string' && pRow.message) {
+          pinMap.set(pRow.message, pRow.created_at || new Date().toISOString());
+        }
+      }
+
+      const list = receivedRes;
       const fromIds = list.map((r: any) => r.from_player_id).filter(Boolean);
       const pMap = await getPlayersMap(sb, fromIds);
 
@@ -7500,33 +8246,183 @@ export async function createApp(): Promise<express.Express> {
         if (!gid) continue;
         receivedCount += 1;
         summaryByGift[gid] = (summaryByGift[gid] || 0) + 1;
-        if (recentGifts.length < 40) {
-          const fromP = r.from_player_id ? pMap.get(r.from_player_id) || null : null;
-          const { cleanMessage, note } = parseGiftNotificationMessage(r.message);
-          recentGifts.push({
-            id: r.id,
-            gift_id: gid,
-            from_player_id: r.from_player_id || '',
-            to_player_id: targetPlayer.id,
-            from_player: fromP ? compactPlayerForClient(fromP) : null,
-            note,
-            message: cleanMessage,
-            created_at: r.created_at,
-          });
-        }
+        const fromP = r.from_player_id ? pMap.get(r.from_player_id) || null : null;
+        const { cleanMessage, note } = parseGiftNotificationMessage(r.message);
+        const pinnedAt = pinMap.get(r.id) || null;
+        recentGifts.push({
+          id: r.id,
+          gift_id: gid,
+          from_player_id: r.from_player_id || '',
+          to_player_id: targetPlayer.id,
+          from_player: fromP ? compactPlayerForClient(fromP) : null,
+          note,
+          message: cleanMessage,
+          created_at: r.created_at,
+          is_pinned: Boolean(pinnedAt),
+          pinned_at: pinnedAt,
+          item_kind: 'received',
+        });
       }
 
-      const bagCounts =
-        me && me.id === targetPlayer.id ? await fetchPlayerGiftBagCounts(sb, targetPlayer.id) : undefined;
+      recentGifts.sort((a, b) => {
+        const ap = a.is_pinned ? 1 : 0;
+        const bp = b.is_pinned ? 1 : 0;
+        if (ap !== bp) return bp - ap;
+        if (ap && bp) {
+          return String(b.pinned_at || '').localeCompare(String(a.pinned_at || ''));
+        }
+        return String(b.created_at || '').localeCompare(String(a.created_at || ''));
+      });
+
+      const isSelfViewer = Boolean(me && me.id === targetPlayer.id);
+      const bagCounts: Record<string, number> = {};
+      const bagItems: any[] = [];
+      if (isSelfViewer) {
+        const selfCompact = compactPlayerForClient(normalizePlayer(targetPlayer));
+        for (const r of bagRows) {
+          const gid = resolveGiftIdFromRow(r);
+          if (!gid) continue;
+          bagCounts[gid] = (bagCounts[gid] || 0) + 1;
+          const pinnedAt = pinMap.get(r.id) || null;
+          bagItems.push({
+            id: r.id,
+            gift_id: gid,
+            from_player_id: targetPlayer.id,
+            to_player_id: targetPlayer.id,
+            from_player: selfCompact,
+            note: null,
+            message: r.message || '',
+            created_at: r.created_at,
+            is_pinned: Boolean(pinnedAt),
+            pinned_at: pinnedAt,
+            item_kind: 'bag',
+          });
+        }
+        bagItems.sort((a, b) => {
+          const ap = a.is_pinned ? 1 : 0;
+          const bp = b.is_pinned ? 1 : 0;
+          if (ap !== bp) return bp - ap;
+          return String(b.created_at || '').localeCompare(String(a.created_at || ''));
+        });
+      }
 
       return res.json({
         receivedCount,
         summaryByGift,
-        recentGifts,
-        ...(bagCounts !== undefined ? { bagCounts } : {}),
+        recentGifts: recentGifts.slice(0, 120),
+        ...(isSelfViewer ? { bagCounts, bagItems } : {}),
       });
     } catch (err: any) {
       return res.status(500).json({ error: err?.message || 'Gagal memuat riwayat gift' });
+    }
+  });
+
+  app.post('/api/gifts/pin', async (req: Request, res: Response) => {
+    const sb = getSupabase();
+    if (!sb) return res.status(503).json({ error: 'SUPABASE_NOT_CONFIGURED' });
+    try {
+      const me = await ensureOwnerAndResolvePlayer(sb, req);
+      const giftRecordId = typeof req.body?.gift_record_id === 'string' ? req.body.gift_record_id.trim() : '';
+      if (!isUuid(giftRecordId)) {
+        return res.status(400).json({ error: 'ID gift tidak valid' });
+      }
+
+      const { data: row } = await sb
+        .from('notifications')
+        .select('id, type, user_id, to_player_id, from_player_id')
+        .eq('id', giftRecordId)
+        .maybeSingle();
+      if (!row) return res.status(404).json({ error: 'Gift tidak ditemukan' });
+
+      const ownsReceived =
+        row.type === 'gift_received' && (row.to_player_id === me.id || row.user_id === me.id);
+      const ownsBag =
+        row.type === 'gift_bag' &&
+        (row.from_player_id === me.id || row.to_player_id === me.id || row.user_id === me.id);
+      if (!ownsReceived && !ownsBag) {
+        return res.status(403).json({ error: 'Kamu hanya bisa menyematkan gift milikmu sendiri' });
+      }
+
+      const { data: existingPins } = await sb
+        .from('notifications')
+        .select('id')
+        .eq('type', 'gift_pin')
+        .eq('from_player_id', me.id)
+        .eq('message', giftRecordId);
+
+      const forceUnpin = req.body?.unpin === true;
+      if ((existingPins && existingPins.length > 0) || forceUnpin) {
+        await sb
+          .from('notifications')
+          .delete()
+          .eq('type', 'gift_pin')
+          .eq('from_player_id', me.id)
+          .eq('message', giftRecordId);
+        return res.json({ ok: true, is_pinned: false, pinned_at: null });
+      }
+
+      const { data: inserted, error: insErr } = await sb
+        .from('notifications')
+        .insert({
+          user_id: null,
+          to_player_id: null,
+          from_player_id: me.id,
+          type: 'gift_pin',
+          title: row.type,
+          message: giftRecordId,
+          post_id: null,
+          is_read: true,
+        })
+        .select('created_at')
+        .single();
+      if (insErr) throw insErr;
+
+      return res.json({
+        ok: true,
+        is_pinned: true,
+        pinned_at: inserted?.created_at || new Date().toISOString(),
+      });
+    } catch (err: any) {
+      const status = typeof err?.status === 'number' ? err.status : 500;
+      return res.status(status).json({ error: err?.message || 'Gagal menyematkan gift' });
+    }
+  });
+
+  app.delete('/api/gifts/:id', async (req: Request, res: Response) => {
+    const sb = getSupabase();
+    if (!sb) return res.status(503).json({ error: 'SUPABASE_NOT_CONFIGURED' });
+    try {
+      const me = await ensureOwnerAndResolvePlayer(sb, req);
+      const giftRecordId = String(req.params.id || '').trim();
+      if (!isUuid(giftRecordId)) {
+        return res.status(400).json({ error: 'ID gift tidak valid' });
+      }
+
+      const { data: row } = await sb
+        .from('notifications')
+        .select('id, type, user_id, to_player_id, from_player_id')
+        .eq('id', giftRecordId)
+        .maybeSingle();
+      if (!row) return res.status(404).json({ error: 'Gift tidak ditemukan' });
+
+      const ownsReceived =
+        row.type === 'gift_received' && (row.to_player_id === me.id || row.user_id === me.id);
+      const ownsBag =
+        row.type === 'gift_bag' &&
+        (row.from_player_id === me.id || row.to_player_id === me.id || row.user_id === me.id);
+      if (!ownsReceived && !ownsBag) {
+        return res.status(403).json({ error: 'Kamu hanya bisa menghapus gift milikmu sendiri' });
+      }
+
+      await Promise.all([
+        sb.from('notifications').delete().eq('type', 'gift_pin').eq('message', giftRecordId),
+        sb.from('notifications').delete().eq('id', giftRecordId),
+      ]);
+
+      return res.json({ ok: true, deletedId: giftRecordId });
+    } catch (err: any) {
+      const status = typeof err?.status === 'number' ? err.status : 500;
+      return res.status(status).json({ error: err?.message || 'Gagal menghapus gift' });
     }
   });
 
@@ -7800,23 +8696,89 @@ async function startServer() {
 
   // WebSocket server on /ws attached to HTTP server (port 3000)
   const wss = new WebSocketServer({ server, path: '/ws' });
+  const sbRealtime = getSupabase();
+  const wsPlayerNameCache = new Map<string, string>();
+
   wss.on('connection', (ws, req) => {
     const url = new URL(req.url || '/ws', `http://${req.headers.host || 'localhost'}`);
     const playerId = url.searchParams.get('playerId');
     if (playerId && isUuid(playerId)) {
+      const wasOnline = isPlayerOnline(playerId);
       if (!wsClients.has(playerId)) wsClients.set(playerId, new Set());
       wsClients.get(playerId)!.add(ws);
+      if (!wasOnline && sbRealtime) {
+        void broadcastPresenceUpdate(sbRealtime, playerId);
+      }
+
+      ws.on('message', async (raw) => {
+        try {
+          const parsed = JSON.parse(String(raw || ''));
+          if (!parsed || typeof parsed !== 'object') return;
+          if (parsed.event === 'ping') {
+            playerLastSeenMap.set(playerId, new Date().toISOString());
+            return;
+          }
+          if (parsed.event === 'chat:typing' && parsed.payload && typeof parsed.payload === 'object') {
+            const p = parsed.payload as Record<string, any>;
+            const isTyping = Boolean(p.is_typing);
+            let senderName = wsPlayerNameCache.get(playerId) || '';
+            if (!senderName && sbRealtime) {
+              const { data: pr } = await sbRealtime
+                .from('players')
+                .select('name, username')
+                .eq('id', playerId)
+                .maybeSingle();
+              senderName = pr?.name || pr?.username || 'Seseorang';
+              wsPlayerNameCache.set(playerId, senderName);
+            }
+            if (isUuid(p.receiver_id)) {
+              broadcastToPlayer(String(p.receiver_id), 'chat:typing', {
+                sender_id: playerId,
+                sender_name: senderName || 'Seseorang',
+                receiver_id: String(p.receiver_id),
+                is_typing: isTyping,
+              });
+            } else if (isUuid(p.group_id) && sbRealtime) {
+              const { data: members } = await sbRealtime
+                .from('group_members')
+                .select('player_id')
+                .eq('group_id', String(p.group_id));
+              const isMember = (members || []).some((m: any) => m.player_id === playerId);
+              if (isMember) {
+                for (const m of members || []) {
+                  if (m.player_id !== playerId) {
+                    broadcastToPlayer(m.player_id, 'chat:typing', {
+                      sender_id: playerId,
+                      sender_name: senderName || 'Anggota',
+                      group_id: String(p.group_id),
+                      is_typing: isTyping,
+                    });
+                  }
+                }
+              }
+            }
+          }
+        } catch {
+          // Ignore malformed WS payloads
+        }
+      });
+
       ws.on('close', () => {
         wsClients.get(playerId)?.delete(ws);
         if (wsClients.get(playerId)?.size === 0) {
           wsClients.delete(playerId);
+          const offlineAt = new Date().toISOString();
+          if (sbRealtime) {
+            void persistLastSeen(sbRealtime, playerId, offlineAt).then(() =>
+              broadcastPresenceUpdate(sbRealtime, playerId)
+            );
+          } else {
+            playerLastSeenMap.set(playerId, offlineAt);
+          }
         }
       });
     }
   });
-
-  // Supabase Realtime bridge (forwards direct DB changes to connected WS clients)
-  const sbRealtime = getSupabase();
   if (sbRealtime) {
     try {
       sbRealtime

@@ -14,6 +14,7 @@ import {
 import type { Player, Post, PostView } from '../types';
 import { api } from '../services/api';
 import { formatNumber, formatRelativeTime } from '../utils/format';
+import { AppleEmojiText } from './AppleEmoji';
 import { Avatar } from './Avatar';
 import { PostMedia } from './PostMedia';
 import { RichCaption } from './RichCaption';
@@ -278,7 +279,7 @@ const PostCardComponent: React.FC<PostCardProps> = ({
                 className="font-display text-[15px] font-bold tracking-[-0.5px] truncate hover:opacity-80"
                 style={{ color: 'var(--nz-text)' }}
               >
-                {displayAuthor.name || displayAuthor.username}
+                <AppleEmojiText text={displayAuthor.name || displayAuthor.username} />
               </button>
               {displayAuthor.is_owner && <OwnerBadge compact />}
             </div>
@@ -539,7 +540,7 @@ const PostCardComponent: React.FC<PostCardProps> = ({
                         className="font-display text-[13px] font-bold truncate"
                         style={{ color: 'var(--nz-text)' }}
                       >
-                        {orig.player?.name || 'Pengguna'}
+                        <AppleEmojiText text={orig.player?.name || 'Pengguna'} />
                       </span>
                       {orig.player?.is_owner && <OwnerBadge compact />}
                       <span className="text-[12px] truncate" style={{ color: 'var(--nz-text-muted)' }}>
@@ -781,7 +782,7 @@ const PostCardComponent: React.FC<PostCardProps> = ({
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5 min-w-0">
                           <span className="font-display text-[13px] font-bold truncate">
-                            {v.player?.full_name || v.player?.name || 'Pengguna'}
+                            <AppleEmojiText text={v.player?.full_name || v.player?.name || 'Pengguna'} />
                           </span>
                           {v.player?.is_owner && <OwnerBadge compact />}
                         </div>

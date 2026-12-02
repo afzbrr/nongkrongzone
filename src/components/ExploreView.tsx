@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Search, X } from 'lucide-react';
 import type { Player, Post } from '../types';
 import { api } from '../services/api';
+import { AppleEmojiText } from './AppleEmoji';
 import { Avatar } from './Avatar';
 import { CoinDisplay, OwnerBadge } from './PlayerBadges';
 import { PostCard } from './PostCard';
@@ -234,7 +235,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
                           className="font-display text-[14px] font-bold truncate"
                           style={{ color: 'var(--nz-text)' }}
                         >
-                          {p.name}
+                          <AppleEmojiText text={p.name} />
                         </span>
                         {p.is_owner && <OwnerBadge compact />}
                       </div>

@@ -358,6 +358,12 @@ export const api = {
       }),
     }),
 
+  updatePresencePrivacy: (show_online_status: boolean) =>
+    apiFetch<{ ok: boolean; show_online_status: boolean }>('/api/players/me/presence-privacy', {
+      method: 'POST',
+      body: JSON.stringify({ show_online_status }),
+    }),
+
   getPlayers: (q = '') =>
     apiFetch<{ players: Player[] }>(`/api/players${q ? `?q=${encodeURIComponent(q)}` : ''}`),
 
@@ -752,7 +758,25 @@ export const api = {
       summaryByGift: Record<string, number>;
       recentGifts: import('../types').GiftRecord[];
       bagCounts?: Record<string, number>;
+      bagItems?: Array<{
+        id: string;
+        gift_id: string;
+        created_at: string;
+        is_pinned?: boolean;
+        pinned_at?: string | null;
+      }>;
     }>(`/api/players/${encodeURIComponent(playerId)}/gifts`, { cache: 'no-store' }),
+
+  pinGift: (gift_record_id: string, unpin?: boolean) =>
+    apiFetch<{ ok: boolean; is_pinned: boolean; pinned_at: string | null }>('/api/gifts/pin', {
+      method: 'POST',
+      body: JSON.stringify({ gift_record_id, ...(unpin ? { unpin: true } : {}) }),
+    }),
+
+  deleteGift: (gift_record_id: string) =>
+    apiFetch<{ ok: boolean; deletedId: string }>(`/api/gifts/${encodeURIComponent(gift_record_id)}`, {
+      method: 'DELETE',
+    }),
 
   buyGift: (gift_id: string, quantity = 1) =>
     apiFetch<{

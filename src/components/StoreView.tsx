@@ -8,6 +8,7 @@ import {
   MessageCircle,
   Send,
   ShoppingBag,
+  Smile,
   User,
   Users,
   X,
@@ -16,6 +17,8 @@ import type { CoinPackage, GiftItem, Player } from '../types';
 import { COIN_PACKAGES, GIFT_CATALOG } from '../data/storeCatalog';
 import { api } from '../services/api';
 import { formatNumber } from '../utils/format';
+import { AppleEmojiText } from './AppleEmoji';
+import { AppleEmojiPicker } from './AppleEmojiPicker';
 import { Avatar } from './Avatar';
 import { BordersView } from './BordersView';
 import { GiftVisual } from './GiftVisual';
@@ -42,6 +45,7 @@ const GIFT_CATEGORIES = [
   'Semua',
   'Perayaan',
   'Superhero',
+  'Musik',
   'Romantis',
   'Lucu',
   'Manis',
@@ -73,6 +77,7 @@ export const StoreView: React.FC<StoreViewProps> = ({
   const [buyMode, setBuyMode] = useState<'self' | 'friend'>('self');
   const [friendUsername, setFriendUsername] = useState('');
   const [friendNote, setFriendNote] = useState('');
+  const [friendNoteEmojiOpen, setFriendNoteEmojiOpen] = useState(false);
   const [buyModalError, setBuyModalError] = useState<string | null>(null);
   const [sendModalGiftId, setSendModalGiftId] = useState<string | null>(null);
   const [selectedCoinPkg, setSelectedCoinPkg] = useState<CoinPackage | null>(null);
@@ -720,7 +725,7 @@ export const StoreView: React.FC<StoreViewProps> = ({
                     ))}
                   </div>
                 )}
-                <div className="flex flex-col gap-1 pt-0.5">
+                <div className="flex flex-col gap-1.5 pt-0.5">
                   <div className="flex items-center justify-between">
                     <label className="text-[12px] font-semibold" style={{ color: 'var(--nz-text)' }}>
                       Note / Pesan (opsional)
@@ -729,19 +734,40 @@ export const StoreView: React.FC<StoreViewProps> = ({
                       {friendNote.length}/120
                     </span>
                   </div>
-                  <input
-                    type="text"
-                    maxLength={120}
-                    value={friendNote}
-                    onChange={(e) => setFriendNote(e.target.value)}
-                    placeholder="Tulis pesan manis untuk temanmu..."
-                    className="w-full h-10 px-3 rounded-xl border text-[12.5px] focus:outline-none"
-                    style={{
-                      background: 'var(--nz-elevated)',
-                      borderColor: 'var(--nz-border)',
-                      color: 'var(--nz-text)',
-                    }}
-                  />
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setFriendNoteEmojiOpen((v) => !v)}
+                      className="w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 hover:opacity-80"
+                      style={{
+                        background: friendNoteEmojiOpen ? 'var(--nz-btn-bg)' : 'var(--nz-elevated)',
+                        borderColor: 'var(--nz-border)',
+                        color: friendNoteEmojiOpen ? 'var(--nz-btn-text)' : 'var(--nz-text-muted)',
+                      }}
+                      aria-label="Emoji iPhone"
+                    >
+                      <Smile className="w-4 h-4" />
+                    </button>
+                    <input
+                      type="text"
+                      maxLength={120}
+                      value={friendNote}
+                      onChange={(e) => setFriendNote(e.target.value)}
+                      placeholder="Tulis pesan manis untuk temanmu..."
+                      className="flex-1 h-10 px-3 rounded-xl border text-[12.5px] focus:outline-none"
+                      style={{
+                        background: 'var(--nz-elevated)',
+                        borderColor: 'var(--nz-border)',
+                        color: 'var(--nz-text)',
+                      }}
+                    />
+                  </div>
+                  {friendNoteEmojiOpen && (
+                    <AppleEmojiPicker
+                      onSelect={(emoji) => setFriendNote((prev) => `${prev}${emoji}`.slice(0, 120))}
+                      onClose={() => setFriendNoteEmojiOpen(false)}
+                    />
+                  )}
                 </div>
               </div>
             )}
@@ -916,7 +942,7 @@ export const StoreView: React.FC<StoreViewProps> = ({
           style={{ background: 'var(--nz-modal-bg)', borderColor: 'var(--nz-border)' }}
         >
           <span style={{ color: toast.type === 'err' ? '#FF453A' : 'var(--nz-text)' }}>
-            {toast.text}
+            <AppleEmojiText text={toast.text} />
           </span>
         </div>
       )}

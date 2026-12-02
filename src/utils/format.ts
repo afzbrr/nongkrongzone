@@ -42,6 +42,45 @@ export function formatClockTime(isoString?: string | null): string {
   });
 }
 
+export function formatLastSeenWib(isoString?: string | null): string {
+  if (!isoString) return 'offline: terakhir online baru-baru ini';
+  const date = new Date(isoString);
+  if (Number.isNaN(date.getTime())) return 'offline: terakhir online baru-baru ini';
+
+  const wibTime = new Intl.DateTimeFormat('id-ID', {
+    timeZone: 'Asia/Jakarta',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  })
+    .format(date)
+    .replace('.', ':');
+
+  const dayFmt = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Jakarta',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  });
+  const dateKey = dayFmt.format(date);
+  const now = new Date();
+  const todayKey = dayFmt.format(now);
+  const yesterdayKey = dayFmt.format(new Date(now.getTime() - 86_400_000));
+
+  if (dateKey === todayKey) {
+    return `offline: terakhir online ${wibTime} WIB`;
+  }
+  if (dateKey === yesterdayKey) {
+    return `offline: terakhir online kemarin, ${wibTime} WIB`;
+  }
+  const wibDate = new Intl.DateTimeFormat('id-ID', {
+    timeZone: 'Asia/Jakarta',
+    day: 'numeric',
+    month: 'short',
+  }).format(date);
+  return `offline: terakhir online ${wibDate}, ${wibTime} WIB`;
+}
+
 export function formatNumber(num?: number | string | null): string {
   const parsed = typeof num === 'string' ? Number(num) : (num ?? 0);
   if (!Number.isFinite(parsed)) return '0';

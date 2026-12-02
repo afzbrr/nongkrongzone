@@ -26,6 +26,10 @@ export interface Player {
   channel_check_reason?: string;
   channel_check_error?: string | null;
   is_guest?: boolean;
+  is_online?: boolean;
+  last_seen_at?: string | null;
+  show_online_status?: boolean;
+  online_status_hidden?: boolean;
 }
 
 export interface BorderItem {
@@ -128,6 +132,12 @@ export interface StoryGroup {
   has_unseen: boolean;
 }
 
+export interface MessageReaction {
+  emoji: string;
+  player_id: string;
+  player?: Player | null;
+}
+
 export interface Message {
   id: string;
   sender_id: string;
@@ -139,6 +149,7 @@ export interface Message {
   media_type: 'image' | 'video' | 'audio' | 'text' | string | null;
   react_emoji: string | null;
   react_by: string | null;
+  reactions?: MessageReaction[];
   is_deleted_for_all: boolean;
   deleted_for_user_ids: string[] | null;
   is_read: boolean;
@@ -227,6 +238,9 @@ export interface GiftRecord {
   to_player_id?: string | null;
   note?: string | null;
   message?: string | null;
+  is_pinned?: boolean;
+  pinned_at?: string | null;
+  item_kind?: 'received' | 'bag';
   created_at: string;
 }
 

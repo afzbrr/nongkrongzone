@@ -3,6 +3,7 @@ import { ArrowRightLeft, Coins, Search, Send, X } from 'lucide-react';
 import type { Player } from '../types';
 import { api } from '../services/api';
 import { formatNumber } from '../utils/format';
+import { AppleEmojiText } from './AppleEmoji';
 import { Avatar } from './Avatar';
 import { CoinDisplay, OwnerBadge } from './PlayerBadges';
 
@@ -306,7 +307,7 @@ export const TransferCoinModal: React.FC<TransferCoinModalProps> = ({
                                 className="font-display text-[13.5px] font-bold truncate"
                                 style={{ color: 'var(--nz-text)' }}
                               >
-                                {p.name}
+                                <AppleEmojiText text={p.name} />
                               </span>
                               {p.is_owner && <OwnerBadge compact />}
                             </div>
@@ -370,7 +371,7 @@ export const TransferCoinModal: React.FC<TransferCoinModalProps> = ({
                         className="font-display text-[14px] font-bold truncate"
                         style={{ color: 'var(--nz-text)' }}
                       >
-                        {selectedRecipient.name}
+                        <AppleEmojiText text={selectedRecipient.name} />
                       </span>
                       {selectedRecipient.is_owner && <OwnerBadge compact />}
                     </div>

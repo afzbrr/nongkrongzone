@@ -282,6 +282,17 @@ export const GIFT_CATALOG: GiftItem[] = [
     glow_color: 'rgba(250, 204, 21, 0.44)',
     description: 'Lambang kelelawar Batman bersinar di langit malam',
   },
+  {
+    id: 'rockstar',
+    name: 'Rockstar Guitar',
+    price_coins: 950,
+    category: 'Musik',
+    tag: 'Rockstar',
+    accent_color: '#EF4444',
+    secondary_color: '#FACC15',
+    glow_color: 'rgba(239, 68, 68, 0.48)',
+    description: 'Gitar listrik Rockstar menyala dengan efek panggung & nada musik',
+  },
 ];
 
 export const GIFT_BY_ID = new Map<string, GiftItem>(

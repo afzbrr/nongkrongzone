@@ -49,6 +49,7 @@ const CATEGORIES = [
   'Couple Cewe',
   'Kpopers',
   'Gamers',
+  'Musik',
   'Toko 3D',
   'Nonton',
   'Prestasi',

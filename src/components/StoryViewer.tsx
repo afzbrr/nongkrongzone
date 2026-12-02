@@ -5,6 +5,7 @@ import {
   Eye,
   Music,
   Send,
+  Smile,
   Trash2,
   Volume2,
   VolumeX,
@@ -14,6 +15,8 @@ import type { Player, StoryGroup, StoryReact, StoryView } from '../types';
 import { api } from '../services/api';
 import { formatRemainingTime, sanitizeMediaUrl } from '../utils/format';
 import { THEMES } from '../context/ThemeContext';
+import { AppleEmoji, AppleEmojiText } from './AppleEmoji';
+import { AppleEmojiPicker } from './AppleEmojiPicker';
 import { Avatar } from './Avatar';
 import { OwnerBadge } from './PlayerBadges';
 import { MediaVideoPlayer } from './PostMedia';
@@ -67,6 +70,7 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
   const [viewersOpen, setViewersOpen] = useState(false);
   const [viewers, setViewers] = useState<StoryView[]>([]);
   const [reacts, setReacts] = useState<StoryReact[]>([]);
+  const [replyEmojiOpen, setReplyEmojiOpen] = useState(false);
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
   const currentGroup = storyGroups[groupIdx];
@@ -185,7 +189,7 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5">
                   <span className="font-display text-[13px] font-bold text-[#F4F4F5] truncate">
-                    {currentGroup.player.name || 'Pengguna'}
+                    <AppleEmojiText text={currentGroup.player.name || 'Pengguna'} />
                   </span>
                   {currentGroup.player.is_owner && <OwnerBadge compact />}
                 </div>
@@ -329,7 +333,7 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
                   key={r.id}
                   className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[8px] bg-[#141417] border border-[#232328] text-[12px] shrink-0"
                 >
-                  <span>{r.emoji}</span>
+                  <AppleEmoji emoji={r.emoji} size={15} />
                   <span className="text-[11px] text-[#8E8E93]">@{r.player?.username}</span>
                 </span>
               ))}
@@ -343,9 +347,9 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
                   key={emoji}
                   type="button"
                   onClick={() => handleReact(emoji)}
-                  className="w-9 h-9 rounded-full bg-[#141417] border border-[#232328] flex items-center justify-center text-[15px] hover:border-[#8B5CF6] active:scale-95 transition-transform"
+                  className="w-9 h-9 rounded-full bg-[#141417] border border-[#232328] flex items-center justify-center hover:border-[#8B5CF6] active:scale-95 transition-transform"
                 >
-                  {emoji}
+                  <AppleEmoji emoji={emoji} size={18} />
                 </button>
               ))}
             </div>
@@ -361,23 +365,39 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
           </div>
 
           {!isMine && (
-            <form onSubmit={handleReply} className="flex items-center gap-2">
-              <input
-                type="text"
-                value={replyText}
-                onChange={(e) => setReplyText(e.target.value)}
-                placeholder={`Balas story @${currentGroup.player.username}...`}
-                className="flex-1 bg-[#141417] border border-[#232328] rounded-full px-3.5 py-2 text-[13px] text-[#F4F4F5] placeholder:text-[#8E8E93] focus:outline-none focus:border-[#8B5CF6]"
-              />
-              <button
-                type="submit"
-                disabled={!replyText.trim() || sendingReply}
-                className="min-w-[40px] min-h-[40px] rounded-full bg-[#FFFFFF] text-[#0B0B0D] flex items-center justify-center disabled:opacity-40"
-                aria-label="Balas ke chat"
-              >
-                <Send className="w-4 h-4" strokeWidth={1.75} />
-              </button>
-            </form>
+            <>
+              {replyEmojiOpen && (
+                <AppleEmojiPicker
+                  onSelect={(emoji) => setReplyText((prev) => `${prev}${emoji}`)}
+                  onClose={() => setReplyEmojiOpen(false)}
+                />
+              )}
+              <form onSubmit={handleReply} className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setReplyEmojiOpen((v) => !v)}
+                  className="w-9 h-9 rounded-full bg-[#141417] border border-[#232328] text-[#D4D4D8] flex items-center justify-center shrink-0 hover:border-[#8B5CF6]"
+                  aria-label="Emoji iPhone"
+                >
+                  <Smile className="w-4 h-4" />
+                </button>
+                <input
+                  type="text"
+                  value={replyText}
+                  onChange={(e) => setReplyText(e.target.value)}
+                  placeholder={`Balas story @${currentGroup.player.username}...`}
+                  className="flex-1 bg-[#141417] border border-[#232328] rounded-full px-3.5 py-2 text-[13px] text-[#F4F4F5] placeholder:text-[#8E8E93] focus:outline-none focus:border-[#8B5CF6]"
+                />
+                <button
+                  type="submit"
+                  disabled={!replyText.trim() || sendingReply}
+                  className="min-w-[40px] min-h-[40px] rounded-full bg-[#FFFFFF] text-[#0B0B0D] flex items-center justify-center disabled:opacity-40"
+                  aria-label="Balas ke chat"
+                >
+                  <Send className="w-4 h-4" strokeWidth={1.75} />
+                </button>
+              </form>
+            </>
           )}
 
           {replySentPeer && (
@@ -435,7 +455,7 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
                         <Avatar player={v.player} size={32} />
                         <div>
                           <div className="text-[13px] font-semibold text-[#F4F4F5]">
-                            {v.player?.name || 'Pengguna'}
+                            <AppleEmojiText text={v.player?.name || 'Pengguna'} />
                           </div>
                           <div className="text-[12px] text-[#8E8E93]">@{v.player?.username}</div>
                         </div>

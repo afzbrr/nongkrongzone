@@ -11,8 +11,10 @@ import {
   Mic,
   MoreVertical,
   Pin,
+  Plus,
   Reply,
   Send,
+  Smile,
   Square,
   Trash2,
   UserPlus,
@@ -21,8 +23,10 @@ import {
 } from 'lucide-react';
 import type { ChatGroup, ConversationItem, Message, Player } from '../types';
 import { api, uploadMediaFile } from '../services/api';
-import { formatClockTime, formatRelativeTime, sanitizeMediaUrl } from '../utils/format';
+import { formatClockTime, formatLastSeenWib, formatRelativeTime, sanitizeMediaUrl } from '../utils/format';
 import { Avatar } from './Avatar';
+import { AppleEmoji, AppleEmojiText } from './AppleEmoji';
+import { AppleEmojiPicker } from './AppleEmojiPicker';
 import { OwnerBadge } from './PlayerBadges';
 import { RichCaption } from './RichCaption';
 import { VoiceNotePlayer } from './VoiceNotePlayer';
@@ -33,6 +37,7 @@ interface ChatViewProps {
   initialDmPeer?: Player | null;
   initialDraftText?: string | null;
   wsEvents: { event: string; payload: any; seq: number } | null;
+  sendWsEvent?: (event: string, payload: unknown) => void;
   onClose: () => void;
   onOpenProfile: (username: string) => void;
 }
@@ -63,6 +68,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
   initialDmPeer,
   initialDraftText,
   wsEvents,
+  sendWsEvent,
   onClose,
   onOpenProfile,
 }) => {
@@ -81,6 +87,12 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const [messages, setMessages] = useState<Message[]>([]);
   const [threadBlocked, setThreadBlocked] = useState(false);
   const [loadingThread, setLoadingThread] = useState(false);
+
+  // Typing & Emoji Pickers
+  const [typingByPeer, setTypingByPeer] = useState<Record<string, boolean>>({});
+  const [typingByGroup, setTypingByGroup] = useState<Record<string, string | null>>({});
+  const [composerEmojiOpen, setComposerEmojiOpen] = useState(false);
+  const [reactEmojiPickerMsgId, setReactEmojiPickerMsgId] = useState<string | null>(null);
 
   // Composer
   const [text, setText] = useState('');
@@ -122,6 +134,38 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const recordingAutoSendRef = useRef(false);
   const pendingAudioUrlRef = useRef<string | null>(null);
   const activeThreadKeyRef = useRef<string>('');
+  const typingTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+  const lastTypingSentAtRef = useRef<number>(0);
+  const stopTypingEmitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const emitTypingSignal = (isTyping: boolean) => {
+    if (!sendWsEvent) return;
+    if (activeDmPeer && !threadBlocked) {
+      sendWsEvent('chat:typing', { receiver_id: activeDmPeer.id, is_typing: isTyping });
+    } else if (activeGroup) {
+      sendWsEvent('chat:typing', { group_id: activeGroup.id, is_typing: isTyping });
+    }
+  };
+
+  const handleComposerTextChange = (val: string) => {
+    setText(val);
+    if (!val.trim()) {
+      if (stopTypingEmitTimerRef.current) clearTimeout(stopTypingEmitTimerRef.current);
+      lastTypingSentAtRef.current = 0;
+      emitTypingSignal(false);
+      return;
+    }
+    const now = Date.now();
+    if (now - lastTypingSentAtRef.current > 1100) {
+      lastTypingSentAtRef.current = now;
+      emitTypingSignal(true);
+    }
+    if (stopTypingEmitTimerRef.current) clearTimeout(stopTypingEmitTimerRef.current);
+    stopTypingEmitTimerRef.current = setTimeout(() => {
+      lastTypingSentAtRef.current = 0;
+      emitTypingSignal(false);
+    }, 2400);
+  };
 
   const loadConversations = async () => {
     try {
@@ -211,6 +255,11 @@ export const ChatView: React.FC<ChatViewProps> = ({
           if (prev.some((m) => m.id === incoming.id)) return prev;
           return [...prev, incoming];
         });
+        if (incoming.sender_id && !incoming.group_id) {
+          setTypingByPeer((prev) => ({ ...prev, [incoming.sender_id]: false }));
+        } else if (incoming.group_id) {
+          setTypingByGroup((prev) => ({ ...prev, [incoming.group_id!]: null }));
+        }
         if (belongsToActiveDm && incoming.sender_id === activeDmPeer?.id) {
           api.markDmRead(activeDmPeer.id).catch(() => {});
         }
@@ -220,6 +269,68 @@ export const ChatView: React.FC<ChatViewProps> = ({
       const updated: Message = payload;
       setMessages((prev) => prev.map((m) => (m.id === updated.id ? updated : m)));
       loadConversations();
+    } else if (event === 'message:deleted' && payload?.id) {
+      const deletedId = String(payload.id);
+      setMessages((prev) => prev.filter((m) => m.id !== deletedId));
+      setReplyTarget((prev) => (prev?.id === deletedId ? null : prev));
+      setSelectedMsgId((prev) => (prev === deletedId ? null : prev));
+      loadConversations();
+    } else if (event === 'chat:typing' && payload?.sender_id) {
+      const senderId = String(payload.sender_id);
+      const senderName = String(payload.sender_name || 'Seseorang');
+      const isTyping = Boolean(payload.is_typing);
+      if (payload.group_id) {
+        const gid = String(payload.group_id);
+        const timerKey = `group:${gid}`;
+        if (typingTimersRef.current[timerKey]) clearTimeout(typingTimersRef.current[timerKey]);
+        setTypingByGroup((prev) => ({ ...prev, [gid]: isTyping ? senderName : null }));
+        if (isTyping) {
+          typingTimersRef.current[timerKey] = setTimeout(() => {
+            setTypingByGroup((prev) => ({ ...prev, [gid]: null }));
+          }, 4200);
+        }
+      } else {
+        const timerKey = `dm:${senderId}`;
+        if (typingTimersRef.current[timerKey]) clearTimeout(typingTimersRef.current[timerKey]);
+        setTypingByPeer((prev) => ({ ...prev, [senderId]: isTyping }));
+        if (isTyping) {
+          typingTimersRef.current[timerKey] = setTimeout(() => {
+            setTypingByPeer((prev) => ({ ...prev, [senderId]: false }));
+          }, 4200);
+        }
+      }
+    } else if (event === 'presence:updated' && payload?.player_id) {
+      const pr = payload as {
+        player_id: string;
+        is_online: boolean;
+        last_seen_at: string | null;
+        show_online_status?: boolean;
+        online_status_hidden?: boolean;
+      };
+      const applyPresence = (p: Player): Player =>
+        p.id === pr.player_id
+          ? {
+              ...p,
+              is_online: pr.is_online,
+              last_seen_at: pr.last_seen_at,
+              ...(typeof pr.show_online_status === 'boolean'
+                ? { show_online_status: pr.show_online_status }
+                : {}),
+              ...(typeof pr.online_status_hidden === 'boolean'
+                ? { online_status_hidden: pr.online_status_hidden }
+                : {}),
+            }
+          : p;
+      setActiveDmPeer((prev) => (prev ? applyPresence(prev) : prev));
+      setConversations((prev) =>
+        prev.map((c) =>
+          c.type === 'dm' && c.peer
+            ? { ...c, peer: applyPresence(c.peer) }
+            : c.type === 'group' && c.group
+              ? { ...c, group: { ...c.group, members: (c.group.members || []).map(applyPresence) } }
+              : c
+        )
+      );
     } else if (event === 'chat:read' && payload) {
       const { reader_id, message_ids, read_at } = payload;
       if (activeDmPeer && reader_id === activeDmPeer.id) {
@@ -311,6 +422,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
   useEffect(() => {
     return () => {
+      if (stopTypingEmitTimerRef.current) clearTimeout(stopTypingEmitTimerRef.current);
+      Object.values(typingTimersRef.current).forEach((t) => clearTimeout(t));
       recordingCancelRef.current = true;
       try {
         if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
@@ -612,6 +725,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
     // Instant UI update: clear composer and render message bubble right away
     setMicError(null);
     setText('');
+    setComposerEmojiOpen(false);
+    if (stopTypingEmitTimerRef.current) clearTimeout(stopTypingEmitTimerRef.current);
+    lastTypingSentAtRef.current = 0;
+    emitTypingSignal(false);
     setPendingMedia(null);
     setReplyTarget(null);
     setMessages((prev) => [...prev, optimisticMsg]);
@@ -651,16 +768,14 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const handleReact = async (messageId: string, emoji: string) => {
     const res = await api.reactMessage(messageId, emoji);
     setMessages((prev) => prev.map((m) => (m.id === messageId ? res.message : m)));
+    setReactEmojiPickerMsgId(null);
     setSelectedMsgId(null);
   };
 
   const handleDeleteMessage = async (messageId: string, scope: 'me' | 'all') => {
-    const res = await api.deleteMessage(messageId, scope);
-    if (scope === 'me') {
-      setMessages((prev) => prev.filter((m) => m.id !== messageId));
-    } else if (res.message) {
-      setMessages((prev) => prev.map((m) => (m.id === messageId ? res.message! : m)));
-    }
+    await api.deleteMessage(messageId, scope);
+    setMessages((prev) => prev.filter((m) => m.id !== messageId));
+    setReplyTarget((prev) => (prev?.id === messageId ? null : prev));
     setSelectedMsgId(null);
     loadConversations();
   };
@@ -803,8 +918,11 @@ export const ChatView: React.FC<ChatViewProps> = ({
               <button
                 type="button"
                 onClick={() => {
+                  emitTypingSignal(false);
                   setActiveDmPeer(null);
                   setActiveGroup(null);
+                  setComposerEmojiOpen(false);
+                  setReactEmojiPickerMsgId(null);
                   loadConversations();
                 }}
                 className="min-w-[40px] min-h-[40px] flex items-center justify-center"
@@ -831,25 +949,52 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   <button
                     type="button"
                     onClick={() => {
+                      emitTypingSignal(false);
                       onClose();
                       onOpenProfile(activeDmPeer.username);
                     }}
                     className="flex items-center gap-2.5 min-w-0 text-left"
                   >
-                    <Avatar player={activeDmPeer} size={32} />
+                    <div className="relative shrink-0">
+                      <Avatar player={activeDmPeer} size={32} />
+                      {activeDmPeer.is_online &&
+                        (!activeDmPeer.online_status_hidden || currentUser.is_owner) && (
+                          <span
+                            className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-[#30D158] ring-2"
+                            style={{ ['--tw-ring-color' as string]: 'var(--nz-header-bg)' }}
+                          />
+                        )}
+                    </div>
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5 min-w-0">
                         <span
                           className="font-display text-[14px] font-bold truncate"
                           style={{ color: 'var(--nz-text)' }}
                         >
-                          {activeDmPeer.name}
+                          <AppleEmojiText text={activeDmPeer.name} size={15} />
                         </span>
                         {activeDmPeer.is_owner && <OwnerBadge compact />}
                       </div>
-                      <div className="text-[11px] truncate" style={{ color: 'var(--nz-text-muted)' }}>
-                        @{activeDmPeer.username}
-                      </div>
+                      {typingByPeer[activeDmPeer.id] ? (
+                        <div
+                          className="text-[11px] font-medium truncate flex items-center gap-1"
+                          style={{ color: 'var(--nz-accent-text)' }}
+                        >
+                          <span>sedang mengetik...</span>
+                        </div>
+                      ) : activeDmPeer.online_status_hidden && !currentUser.is_owner ? (
+                        <div className="text-[11px] truncate" style={{ color: 'var(--nz-text-muted)' }}>
+                          @{activeDmPeer.username}
+                        </div>
+                      ) : activeDmPeer.is_online ? (
+                        <div className="text-[11px] font-semibold truncate text-[#30D158]">
+                          online
+                        </div>
+                      ) : (
+                        <div className="text-[10.5px] truncate" style={{ color: 'var(--nz-text-muted)' }}>
+                          {formatLastSeenWib(activeDmPeer.last_seen_at)}
+                        </div>
+                      )}
                     </div>
                   </button>
                 )
@@ -866,11 +1011,20 @@ export const ChatView: React.FC<ChatViewProps> = ({
                       className="font-display text-[14px] font-bold truncate"
                       style={{ color: 'var(--nz-text)' }}
                     >
-                      {activeGroup.name}
+                      <AppleEmojiText text={activeGroup.name} size={15} />
                     </div>
-                    <div className="text-[11px] tabular-nums" style={{ color: 'var(--nz-text-muted)' }}>
-                      {activeGroup.members?.length || 0} anggota
-                    </div>
+                    {typingByGroup[activeGroup.id] ? (
+                      <div
+                        className="text-[11px] font-medium truncate"
+                        style={{ color: 'var(--nz-accent-text)' }}
+                      >
+                        <AppleEmojiText text={`${typingByGroup[activeGroup.id]} sedang mengetik...`} size={11} />
+                      </div>
+                    ) : (
+                      <div className="text-[11px] tabular-nums" style={{ color: 'var(--nz-text-muted)' }}>
+                        {activeGroup.members?.length || 0} anggota
+                      </div>
+                    )}
                   </div>
                 </div>
               ) : null}
@@ -1025,6 +1179,32 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 const mediaUrl = sanitizeMediaUrl(msg.media_url);
                 const isSelected = selectedMsgId === msg.id;
 
+                const rawReactions =
+                  Array.isArray(msg.reactions) && msg.reactions.length > 0
+                    ? msg.reactions
+                    : msg.react_emoji && msg.react_by
+                      ? [{ emoji: msg.react_emoji, player_id: msg.react_by }]
+                      : [];
+
+                const groupedMap = new Map<
+                  string,
+                  { emoji: string; count: number; mine: boolean; names: string[] }
+                >();
+                for (const r of rawReactions) {
+                  if (!r?.emoji) continue;
+                  const existing = groupedMap.get(r.emoji) || {
+                    emoji: r.emoji,
+                    count: 0,
+                    mine: false,
+                    names: [],
+                  };
+                  existing.count += 1;
+                  if (r.player_id === currentUser.id) existing.mine = true;
+                  if (r.player?.name) existing.names.push(r.player.name);
+                  groupedMap.set(r.emoji, existing);
+                }
+                const groupedReactions = Array.from(groupedMap.values());
+
                 return (
                   <div
                     key={msg.id}
@@ -1036,7 +1216,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                           className="text-[11px] font-semibold"
                           style={{ color: 'var(--nz-accent-text)' }}
                         >
-                          {msg.sender?.name || 'Anggota'}
+                          <AppleEmojiText text={msg.sender?.name || 'Anggota'} size={12} />
                         </span>
                         {msg.sender?.is_owner && <OwnerBadge compact />}
                         <span className="text-[10.5px]" style={{ color: 'var(--nz-text-muted)' }}>
@@ -1045,9 +1225,12 @@ export const ChatView: React.FC<ChatViewProps> = ({
                       </div>
                     )}
 
-                    <div className="relative max-w-[80%]">
+                    <div className="relative max-w-[80%] flex flex-col">
                       <div
-                        onClick={() => setSelectedMsgId(isSelected ? null : msg.id)}
+                        onClick={() => {
+                          setSelectedMsgId(isSelected ? null : msg.id);
+                          setReactEmojiPickerMsgId(null);
+                        }}
                         className="px-3.5 py-2 rounded-[16px] cursor-pointer transition-opacity border"
                         style={
                           isMine
@@ -1064,63 +1247,60 @@ export const ChatView: React.FC<ChatViewProps> = ({
                         }
                       >
                         {/* Quoted Reply Snippet */}
-                        {msg.reply_to && !msg.is_deleted_for_all && (
+                        {msg.reply_to && (
                           <div className="mb-1.5 px-2.5 py-1.5 rounded-[10px] text-[11.5px] bg-black/15 opacity-90">
                             <div className="font-semibold text-[11px]">
                               Membalas @{msg.reply_to.sender?.username || 'user'}
                             </div>
                             <div className="truncate">
-                              {msg.reply_to.is_deleted_for_all
-                                ? 'Pesan ini dihapus'
-                                : msg.reply_to.text ||
-                                  (msg.reply_to.media_type === 'audio' ? 'Pesan suara' : 'Media')}
+                              <AppleEmojiText
+                                text={
+                                  msg.reply_to.text ||
+                                  (msg.reply_to.media_type === 'audio' ? 'Pesan suara' : 'Media')
+                                }
+                                size={12}
+                              />
                             </div>
                           </div>
                         )}
 
-                        {msg.is_deleted_for_all ? (
-                          <p className="text-[13px] italic opacity-65">Pesan ini dihapus</p>
-                        ) : (
-                          <>
-                            {mediaUrl && msg.media_type === 'audio' ? (
-                              <div className="mb-1">
-                                <VoiceNotePlayer src={mediaUrl} isMine={isMine} />
-                              </div>
-                            ) : mediaUrl ? (
-                              <div className="mb-1.5 rounded-[10px] overflow-hidden bg-black">
-                                {msg.media_type === 'video' ? (
-                                  <video
-                                    src={mediaUrl}
-                                    controls
-                                    className="w-full max-h-64 object-contain bg-black"
-                                  />
-                                ) : (
-                                  <img
-                                    src={mediaUrl}
-                                    alt="Media chat"
-                                    referrerPolicy="no-referrer"
-                                    className="w-full max-h-64 object-contain bg-black"
-                                  />
-                                )}
-                              </div>
-                            ) : null}
-
-                            {msg.text && (
-                              <RichCaption
-                                text={msg.text}
-                                parseMentions={false}
-                                textStyle={{ color: 'inherit' }}
-                                linkStyle={{ color: isMine ? '#FFFFFF' : 'var(--nz-accent-text)' }}
-                                className="text-[13.5px] leading-[1.45]"
+                        {mediaUrl && msg.media_type === 'audio' ? (
+                          <div className="mb-1">
+                            <VoiceNotePlayer src={mediaUrl} isMine={isMine} />
+                          </div>
+                        ) : mediaUrl ? (
+                          <div className="mb-1.5 rounded-[10px] overflow-hidden bg-black">
+                            {msg.media_type === 'video' ? (
+                              <video
+                                src={mediaUrl}
+                                controls
+                                className="w-full max-h-64 object-contain bg-black"
+                              />
+                            ) : (
+                              <img
+                                src={mediaUrl}
+                                alt="Media chat"
+                                referrerPolicy="no-referrer"
+                                className="w-full max-h-64 object-contain bg-black"
                               />
                             )}
-                          </>
+                          </div>
+                        ) : null}
+
+                        {msg.text && (
+                          <RichCaption
+                            text={msg.text}
+                            parseMentions={false}
+                            textStyle={{ color: 'inherit' }}
+                            linkStyle={{ color: isMine ? '#FFFFFF' : 'var(--nz-accent-text)' }}
+                            className="text-[13.5px] leading-[1.45]"
+                          />
                         )}
 
                         {/* Timestamp + Read Checkmarks */}
                         <div className="mt-1 flex items-center justify-end gap-1 text-[10px] tabular-nums opacity-70">
                           <span>{formatClockTime(msg.created_at)}</span>
-                          {isMine && !msg.is_deleted_for_all && (
+                          {isMine && (
                             msg.is_read ? (
                               <CheckCheck className="w-3 h-3 text-[#38BDF8]" strokeWidth={2} />
                             ) : msg.delivered ? (
@@ -1132,73 +1312,140 @@ export const ChatView: React.FC<ChatViewProps> = ({
                         </div>
                       </div>
 
-                      {/* Message Reaction Badge */}
-                      {msg.react_emoji && !msg.is_deleted_for_all && (
+                      {/* All Message Reactions Row (multi-user grouped iPhone emojis) */}
+                      {groupedReactions.length > 0 && (
                         <div
-                          className={`absolute -bottom-2.5 ${
-                            isMine ? 'left-2' : 'right-2'
-                          } px-1.5 py-0.5 rounded-full border text-[11px] leading-none`}
-                          style={{ background: 'var(--nz-modal-bg)', borderColor: 'var(--nz-border)' }}
+                          className={`mt-1 flex items-center gap-1 flex-wrap ${
+                            isMine ? 'justify-end' : 'justify-start'
+                          }`}
                         >
-                          {msg.react_emoji}
+                          {groupedReactions.map((g) => (
+                            <button
+                              key={g.emoji}
+                              type="button"
+                              onClick={() => handleReact(msg.id, g.emoji)}
+                              title={g.names.length > 0 ? g.names.join(', ') : g.emoji}
+                              className="px-2 py-0.5 rounded-full border text-[11px] leading-none inline-flex items-center gap-1 hover:opacity-85 active:scale-95 transition-transform"
+                              style={{
+                                background: g.mine ? 'var(--nz-elevated)' : 'var(--nz-modal-bg)',
+                                borderColor: g.mine ? 'var(--nz-accent)' : 'var(--nz-border)',
+                                color: 'var(--nz-text)',
+                              }}
+                            >
+                              <AppleEmoji emoji={g.emoji} size={14} />
+                              {g.count > 1 && <span className="font-semibold tabular-nums">{g.count}</span>}
+                            </button>
+                          ))}
                         </div>
                       )}
                     </div>
 
                     {/* Message Context Action Bar */}
                     {isSelected && (
-                      <div
-                        className="mt-2 p-1.5 rounded-[12px] border flex items-center gap-1 flex-wrap z-10 shadow-md"
-                        style={{ background: 'var(--nz-modal-bg)', borderColor: 'var(--nz-border)' }}
-                      >
-                        {!msg.is_deleted_for_all && (
-                          <>
-                            {CHAT_REACTION_EMOJIS.map((emoji) => (
-                              <button
-                                key={emoji}
-                                type="button"
-                                onClick={() => handleReact(msg.id, emoji)}
-                                className="w-7 h-7 rounded-full hover:bg-white/10 flex items-center justify-center text-[14px]"
-                              >
-                                {emoji}
-                              </button>
-                            ))}
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setReplyTarget(msg);
-                                setSelectedMsgId(null);
-                              }}
-                              className="px-2.5 h-7 rounded-[8px] text-[11.5px] flex items-center gap-1"
-                              style={{ color: 'var(--nz-text)' }}
-                            >
-                              <Reply className="w-3.5 h-3.5" strokeWidth={1.5} />
-                              <span>Balas</span>
-                            </button>
-                          </>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteMessage(msg.id, 'me')}
-                          className="px-2.5 h-7 rounded-[8px] text-[11.5px] text-[#FF453A] flex items-center gap-1"
+                      <div className="mt-2 flex flex-col gap-1.5 z-10 max-w-[92%]">
+                        <div
+                          className="p-1.5 rounded-[12px] border flex items-center gap-1 flex-wrap shadow-md"
+                          style={{ background: 'var(--nz-modal-bg)', borderColor: 'var(--nz-border)' }}
                         >
-                          <Trash2 className="w-3.5 h-3.5" strokeWidth={1.5} />
-                          <span>Hapus utk Saya</span>
-                        </button>
-                        {isMine && !msg.is_deleted_for_all && (
+                          {CHAT_REACTION_EMOJIS.map((emoji) => (
+                            <button
+                              key={emoji}
+                              type="button"
+                              onClick={() => handleReact(msg.id, emoji)}
+                              className="w-8 h-8 rounded-full hover:bg-white/10 flex items-center justify-center"
+                            >
+                              <AppleEmoji emoji={emoji} size={19} />
+                            </button>
+                          ))}
                           <button
                             type="button"
-                            onClick={() => handleDeleteMessage(msg.id, 'all')}
-                            className="px-2.5 h-7 rounded-[8px] text-[11.5px] text-[#FF453A] font-medium"
+                            onClick={() =>
+                              setReactEmojiPickerMsgId((curr) => (curr === msg.id ? null : msg.id))
+                            }
+                            className="w-7 h-7 rounded-full border flex items-center justify-center hover:opacity-80"
+                            style={{
+                              borderColor: 'var(--nz-border)',
+                              color: 'var(--nz-text-muted)',
+                            }}
+                            aria-label="Pilih emoji reaksi lain"
                           >
-                            Hapus utk Semua
+                            <Plus className="w-3.5 h-3.5" strokeWidth={2} />
                           </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setReplyTarget(msg);
+                              setSelectedMsgId(null);
+                              setReactEmojiPickerMsgId(null);
+                            }}
+                            className="px-2.5 h-7 rounded-[8px] text-[11.5px] flex items-center gap-1"
+                            style={{ color: 'var(--nz-text)' }}
+                          >
+                            <Reply className="w-3.5 h-3.5" strokeWidth={1.5} />
+                            <span>Balas</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteMessage(msg.id, 'me')}
+                            className="px-2.5 h-7 rounded-[8px] text-[11.5px] text-[#FF453A] flex items-center gap-1"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" strokeWidth={1.5} />
+                            <span>Hapus utk Saya</span>
+                          </button>
+                          {(isMine || currentUser.is_owner) && (
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteMessage(msg.id, 'all')}
+                              className="px-2.5 h-7 rounded-[8px] text-[11.5px] text-[#FF453A] font-medium"
+                            >
+                              Hapus utk Semua
+                            </button>
+                          )}
+                        </div>
+                        {reactEmojiPickerMsgId === msg.id && (
+                          <div className="w-[290px]">
+                            <AppleEmojiPicker
+                              compact
+                              onSelect={(em) => handleReact(msg.id, em)}
+                              onClose={() => setReactEmojiPickerMsgId(null)}
+                            />
+                          </div>
                         )}
                       </div>
                     )}
                   </div>
                 );
               })
+            )}
+            {((activeDmPeer && typingByPeer[activeDmPeer.id]) ||
+              (activeGroup && typingByGroup[activeGroup.id])) && (
+              <div className="flex items-start">
+                <div
+                  className="px-3.5 py-2 rounded-[16px] border text-[12px] flex items-center gap-2"
+                  style={{
+                    background: 'var(--nz-bubble-other-bg)',
+                    borderColor: 'var(--nz-border)',
+                    color: 'var(--nz-text-muted)',
+                  }}
+                >
+                  <span className="inline-flex items-center gap-1">
+                    <span className="w-1.5 h-1.5 rounded-full bg-current animate-bounce" />
+                    <span
+                      className="w-1.5 h-1.5 rounded-full bg-current animate-bounce"
+                      style={{ animationDelay: '0.15s' }}
+                    />
+                    <span
+                      className="w-1.5 h-1.5 rounded-full bg-current animate-bounce"
+                      style={{ animationDelay: '0.3s' }}
+                    />
+                  </span>
+                  <span>
+                    {activeGroup && typingByGroup[activeGroup.id]
+                      ? `${typingByGroup[activeGroup.id]} mengetik...`
+                      : 'sedang mengetik...'}
+                  </span>
+                </div>
+              </div>
             )}
             <div ref={messagesEndRef} />
           </div>
@@ -1220,8 +1467,13 @@ export const ChatView: React.FC<ChatViewProps> = ({
                       Membalas @{replyTarget.sender?.username}
                     </span>
                     <p className="truncate" style={{ color: 'var(--nz-text-muted)' }}>
-                      {replyTarget.text ||
-                        (replyTarget.media_type === 'audio' ? 'Pesan suara' : 'Media')}
+                      <AppleEmojiText
+                        text={
+                          replyTarget.text ||
+                          (replyTarget.media_type === 'audio' ? 'Pesan suara' : 'Media')
+                        }
+                        size={13}
+                      />
                     </p>
                   </div>
                   <button
@@ -1377,73 +1629,99 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   </div>
                 </div>
               ) : (
-                <div className="flex items-center gap-1.5">
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    accept="image/*,video/*"
-                    onChange={handleUploadChatMedia}
-                    className="hidden"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => fileInputRef.current?.click()}
-                    disabled={uploading || sending}
-                    className="min-w-[38px] min-h-[38px] rounded-full border flex items-center justify-center shrink-0"
-                    style={{
-                      background: 'var(--nz-card)',
-                      borderColor: 'var(--nz-border)',
-                      color: 'var(--nz-text-muted)',
-                    }}
-                    aria-label="Lampirkan foto atau video"
-                  >
-                    <ImagePlus className="w-[18px] h-[18px]" strokeWidth={1.5} />
-                  </button>
-                  <input
-                    type="text"
-                    value={text}
-                    onChange={(e) => setText(e.target.value)}
-                    placeholder={
-                      uploading
-                        ? 'Mengunggah media...'
-                        : pendingMedia
-                          ? 'Tambah teks / keterangan (opsional)...'
-                          : pendingAudio
-                            ? 'Tambah catatan (opsional)...'
-                            : 'Tulis pesan...'
-                    }
-                    className="flex-1 min-w-0 border rounded-full px-3.5 py-2 text-[13.5px] focus:outline-none"
-                    style={{
-                      background: 'var(--nz-card)',
-                      borderColor: 'var(--nz-border)',
-                      color: 'var(--nz-text)',
-                    }}
-                  />
-                  <button
-                    type="button"
-                    onClick={startRecording}
-                    disabled={uploading}
-                    className="min-w-[38px] min-h-[38px] rounded-full border flex items-center justify-center shrink-0 hover:opacity-85 disabled:opacity-40"
-                    style={{
-                      background: 'var(--nz-card)',
-                      borderColor: 'var(--nz-border)',
-                      color: 'var(--nz-accent-text)',
-                    }}
-                    aria-label="Rekam pesan suara"
-                    title="Rekam pesan suara"
-                  >
-                    <Mic className="w-[18px] h-[18px]" strokeWidth={1.75} />
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={(!text.trim() && !pendingMedia && !pendingAudio) || uploading}
-                    className="min-w-[38px] min-h-[38px] rounded-full flex items-center justify-center shrink-0 disabled:opacity-40"
-                    style={{ background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }}
-                    aria-label="Kirim pesan"
-                  >
-                    <Send className="w-4 h-4" strokeWidth={1.75} />
-                  </button>
-                </div>
+                <>
+                  {composerEmojiOpen && (
+                    <AppleEmojiPicker
+                      onSelect={(em) => handleComposerTextChange(text + em)}
+                      onClose={() => setComposerEmojiOpen(false)}
+                    />
+                  )}
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept="image/*,video/*"
+                      onChange={handleUploadChatMedia}
+                      className="hidden"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      disabled={uploading || sending}
+                      className="min-w-[36px] min-h-[36px] rounded-full border flex items-center justify-center shrink-0"
+                      style={{
+                        background: 'var(--nz-card)',
+                        borderColor: 'var(--nz-border)',
+                        color: 'var(--nz-text-muted)',
+                      }}
+                      aria-label="Lampirkan foto atau video"
+                    >
+                      <ImagePlus className="w-[17px] h-[17px]" strokeWidth={1.5} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setComposerEmojiOpen((v) => !v)}
+                      className="min-w-[36px] min-h-[36px] rounded-full border flex items-center justify-center shrink-0"
+                      style={{
+                        background: composerEmojiOpen ? 'var(--nz-elevated)' : 'var(--nz-card)',
+                        borderColor: composerEmojiOpen ? 'var(--nz-accent)' : 'var(--nz-border)',
+                        color: composerEmojiOpen ? 'var(--nz-accent-text)' : 'var(--nz-text-muted)',
+                      }}
+                      aria-label="Pilih emoji iPhone"
+                    >
+                      <Smile className="w-[17px] h-[17px]" strokeWidth={1.6} />
+                    </button>
+                    <input
+                      type="text"
+                      value={text}
+                      onChange={(e) => handleComposerTextChange(e.target.value)}
+                      onBlur={() => {
+                        if (stopTypingEmitTimerRef.current) clearTimeout(stopTypingEmitTimerRef.current);
+                        lastTypingSentAtRef.current = 0;
+                        emitTypingSignal(false);
+                      }}
+                      placeholder={
+                        uploading
+                          ? 'Mengunggah media...'
+                          : pendingMedia
+                            ? 'Tambah teks / keterangan (opsional)...'
+                            : pendingAudio
+                              ? 'Tambah catatan (opsional)...'
+                              : 'Tulis pesan...'
+                      }
+                      className="flex-1 min-w-0 border rounded-full px-3.5 py-2 text-[13.5px] focus:outline-none"
+                      style={{
+                        background: 'var(--nz-card)',
+                        borderColor: 'var(--nz-border)',
+                        color: 'var(--nz-text)',
+                      }}
+                    />
+                    <button
+                      type="button"
+                      onClick={startRecording}
+                      disabled={uploading}
+                      className="min-w-[36px] min-h-[36px] rounded-full border flex items-center justify-center shrink-0 hover:opacity-85 disabled:opacity-40"
+                      style={{
+                        background: 'var(--nz-card)',
+                        borderColor: 'var(--nz-border)',
+                        color: 'var(--nz-accent-text)',
+                      }}
+                      aria-label="Rekam pesan suara"
+                      title="Rekam pesan suara"
+                    >
+                      <Mic className="w-[17px] h-[17px]" strokeWidth={1.75} />
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={(!text.trim() && !pendingMedia && !pendingAudio) || uploading}
+                      className="min-w-[36px] min-h-[36px] rounded-full flex items-center justify-center shrink-0 disabled:opacity-40"
+                      style={{ background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }}
+                      aria-label="Kirim pesan"
+                    >
+                      <Send className="w-4 h-4" strokeWidth={1.75} />
+                    </button>
+                  </div>
+                </>
               )}
             </form>
           )}
@@ -1639,7 +1917,17 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   }}
                 >
                   {item.type === 'dm' ? (
-                    <Avatar player={item.peer} size={44} blankSilhouette={isMaskedBlockedPeer} />
+                    <div className="relative shrink-0">
+                      <Avatar player={item.peer} size={44} blankSilhouette={isMaskedBlockedPeer} />
+                      {!isMaskedBlockedPeer &&
+                        item.peer?.is_online &&
+                        (!item.peer?.online_status_hidden || currentUser.is_owner) && (
+                          <span
+                            className="absolute bottom-0 right-0 w-3 h-3 rounded-full bg-[#30D158] ring-2"
+                            style={{ ['--tw-ring-color' as string]: 'var(--nz-bg)' }}
+                          />
+                        )}
+                    </div>
                   ) : (
                     <div
                       className="w-[44px] h-[44px] rounded-full border flex items-center justify-center shrink-0"
@@ -1663,7 +1951,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                           className="font-display text-[14px] font-bold truncate"
                           style={{ color: 'var(--nz-text)' }}
                         >
-                          {title || 'Obrolan'}
+                          <AppleEmojiText text={title || 'Obrolan'} size={15} />
                         </span>
                         {item.type === 'dm' && !isMaskedBlockedPeer && item.peer?.is_owner && (
                           <OwnerBadge compact />
@@ -1681,38 +1969,49 @@ export const ChatView: React.FC<ChatViewProps> = ({
                         className="flex items-center gap-1 min-w-0 text-[12.5px]"
                         style={{ color: 'var(--nz-text-muted)' }}
                       >
-                        {isMineLast && last && !last.is_deleted_for_all && (
-                          last.is_read ? (
-                            <CheckCheck className="w-3.5 h-3.5 text-[#38BDF8] shrink-0" strokeWidth={1.75} />
-                          ) : last.delivered ? (
-                            <CheckCheck className="w-3.5 h-3.5 opacity-75 shrink-0" strokeWidth={1.75} />
-                          ) : (
-                            <Check className="w-3.5 h-3.5 opacity-75 shrink-0" strokeWidth={1.75} />
-                          )
+                        {item.type === 'dm' && typingByPeer[item.id] ? (
+                          <span className="font-medium truncate" style={{ color: 'var(--nz-accent-text)' }}>
+                            sedang mengetik...
+                          </span>
+                        ) : item.type === 'group' && typingByGroup[item.id] ? (
+                          <span className="font-medium truncate" style={{ color: 'var(--nz-accent-text)' }}>
+                            <AppleEmojiText text={`${typingByGroup[item.id]} sedang mengetik...`} size={13} />
+                          </span>
+                        ) : (
+                          <>
+                            {isMineLast && last && (
+                              last.is_read ? (
+                                <CheckCheck className="w-3.5 h-3.5 text-[#38BDF8] shrink-0" strokeWidth={1.75} />
+                              ) : last.delivered ? (
+                                <CheckCheck className="w-3.5 h-3.5 opacity-75 shrink-0" strokeWidth={1.75} />
+                              ) : (
+                                <Check className="w-3.5 h-3.5 opacity-75 shrink-0" strokeWidth={1.75} />
+                              )
+                            )}
+                            <span className="truncate inline-flex items-center gap-1">
+                              {last ? (
+                                last.media_type === 'audio' ? (
+                                  <>
+                                    <Mic className="w-3 h-3 shrink-0" strokeWidth={1.8} />
+                                    <AppleEmojiText text={last.text || 'Pesan suara'} size={13} />
+                                  </>
+                                ) : last.media_url ? (
+                                  <>
+                                    <Camera className="w-3 h-3 shrink-0" strokeWidth={1.8} />
+                                    <AppleEmojiText
+                                      text={last.text || (last.media_type === 'video' ? 'Video' : 'Foto')}
+                                      size={13}
+                                    />
+                                  </>
+                                ) : (
+                                  <AppleEmojiText text={last.text || 'Pesan'} size={13} />
+                                )
+                              ) : (
+                                'Belum ada pesan'
+                              )}
+                            </span>
+                          </>
                         )}
-                        <span className="truncate inline-flex items-center gap-1">
-                          {last ? (
-                            last.is_deleted_for_all ? (
-                              'Pesan ini dihapus'
-                            ) : last.media_type === 'audio' ? (
-                              <>
-                                <Mic className="w-3 h-3 shrink-0" strokeWidth={1.8} />
-                                <span>{last.text || 'Pesan suara'}</span>
-                              </>
-                            ) : last.media_url ? (
-                              <>
-                                <Camera className="w-3 h-3 shrink-0" strokeWidth={1.8} />
-                                <span>
-                                  {last.text || (last.media_type === 'video' ? 'Video' : 'Foto')}
-                                </span>
-                              </>
-                            ) : (
-                              last.text || 'Pesan'
-                            )
-                          ) : (
-                            'Belum ada pesan'
-                          )}
-                        </span>
                       </div>
 
                       <div className="flex items-center gap-1.5 shrink-0">

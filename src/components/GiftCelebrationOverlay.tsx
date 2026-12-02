@@ -1,5 +1,6 @@
 import React, { useEffect } from 'react';
 import type { GiftItem, Player } from '../types';
+import { AppleEmojiText } from './AppleEmoji';
 import { Avatar } from './Avatar';
 import { GiftVisual } from './GiftVisual';
 
@@ -138,7 +139,9 @@ export const GiftCelebrationOverlay: React.FC<GiftCelebrationOverlayProps> = ({
         </span>
         {note && (
           <div className="mt-2 px-3.5 py-1.5 rounded-xl bg-black/65 border border-white/15 max-w-[290px] text-center">
-            <span className="text-[12px] text-[#F4F4F5] italic break-words">“{note}”</span>
+            <span className="text-[12px] text-[#F4F4F5] italic break-words">
+              “<AppleEmojiText text={note} />”
+            </span>
           </div>
         )}
       </div>

@@ -52,7 +52,8 @@ export type BorderEffectKey =
   | 'kpop_lightstick'
   | 'kpop_pink'
   | 'gamers_neon'
-  | 'gamers_pro';
+  | 'gamers_pro'
+  | 'rockstar';
 
 export interface ResolvedBorderVisual {
   effectKey: BorderEffectKey;
@@ -147,6 +148,7 @@ function detectEffectKey(
   if (upperId === 'KPOP_PINK' || upperName === 'KPOP PINK') return 'kpop_pink';
   if (upperId === 'GAMERS_NEON' || upperName === 'GAMERS NEON') return 'gamers_neon';
   if (upperId === 'GAMERS_PRO' || upperName === 'GAMERS PRO') return 'gamers_pro';
+  if (upperId === 'ROCKSTAR' || upperId === 'ROCKSTAR_GUITAR' || upperName.includes('ROCKSTAR')) return 'rockstar';
 
   return 'default';
 }
@@ -959,6 +961,22 @@ export function resolveBorderVisual(
           outerRingColor: '#FF453A',
           outerRingPattern: 'dashed',
           spinClass: 'nz-spin-2s',
+          isThickGlow: true,
+        }
+      );
+
+    case 'rockstar':
+      return buildVisual(
+        'rockstar',
+        '#EF4444',
+        '#F97316',
+        'conic-gradient(from 0deg, #09090B, #EF4444, #FACC15, #F97316, #18181B, #DC2626, #FACC15, #09090B)',
+        '#FFF7ED',
+        {
+          outerRingColor: '#FACC15',
+          outerRingPattern: 'dashed',
+          spinClass: 'nz-spin-2s',
+          outerSpinClass: 'nz-spin-reverse',
           isThickGlow: true,
         }
       );

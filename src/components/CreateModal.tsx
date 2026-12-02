@@ -7,12 +7,15 @@ import {
   Film,
   Link2,
   Music,
+  Smile,
   Upload,
   X,
 } from 'lucide-react';
 import type { Player, Post } from '../types';
 import { api, uploadMediaFile } from '../services/api';
 import { THEMES } from '../context/ThemeContext';
+import { AppleEmojiText } from './AppleEmoji';
+import { AppleEmojiPicker } from './AppleEmojiPicker';
 import { Avatar } from './Avatar';
 import { MediaVideoPlayer } from './PostMedia';
 
@@ -93,6 +96,8 @@ export const CreateModal: React.FC<CreateModalProps> = ({
   const [uploading, setUploading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [postEmojiOpen, setPostEmojiOpen] = useState(false);
+  const [storyEmojiOpen, setStoryEmojiOpen] = useState(false);
 
   const postImageRef = useRef<HTMLInputElement | null>(null);
   const postVideoRef = useRef<HTMLInputElement | null>(null);
@@ -411,7 +416,7 @@ export const CreateModal: React.FC<CreateModalProps> = ({
             <Avatar player={currentUser} size={32} />
             <div>
               <div className="font-display text-[13px] font-bold" style={{ color: 'var(--nz-text)' }}>
-                {currentUser.name}
+                <AppleEmojiText text={currentUser.name} />
               </div>
               <div className="text-[12px]" style={{ color: 'var(--nz-text-muted)' }}>
                 @{currentUser.username}
@@ -427,18 +432,41 @@ export const CreateModal: React.FC<CreateModalProps> = ({
 
           {mode === 'post' ? (
             <>
-              <textarea
-                rows={3}
-                value={caption}
-                onChange={(e) => setCaption(e.target.value)}
-                placeholder="Lagi nongkrong di mana? Ketik @username untuk tag teman..."
-                className="w-full border rounded-[12px] p-3 text-[13.5px] leading-[1.5] focus:outline-none resize-none"
-                style={{
-                  background: 'var(--nz-elevated)',
-                  borderColor: 'var(--nz-border)',
-                  color: 'var(--nz-text)',
-                }}
-              />
+              <div className="flex flex-col gap-1.5">
+                <textarea
+                  rows={3}
+                  value={caption}
+                  onChange={(e) => setCaption(e.target.value)}
+                  placeholder="Lagi nongkrong di mana? Ketik @username untuk tag teman..."
+                  className="w-full border rounded-[12px] p-3 text-[13.5px] leading-[1.5] focus:outline-none resize-none"
+                  style={{
+                    background: 'var(--nz-elevated)',
+                    borderColor: 'var(--nz-border)',
+                    color: 'var(--nz-text)',
+                  }}
+                />
+                <div className="flex items-center justify-end">
+                  <button
+                    type="button"
+                    onClick={() => setPostEmojiOpen((v) => !v)}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11.5px] font-semibold"
+                    style={{
+                      background: postEmojiOpen ? 'var(--nz-btn-bg)' : 'var(--nz-elevated)',
+                      color: postEmojiOpen ? 'var(--nz-btn-text)' : 'var(--nz-text)',
+                      borderColor: 'var(--nz-border)',
+                    }}
+                  >
+                    <Smile className="w-3.5 h-3.5" />
+                    <span>Emoji iPhone</span>
+                  </button>
+                </div>
+                {postEmojiOpen && (
+                  <AppleEmojiPicker
+                    onSelect={(emoji) => setCaption((prev) => `${prev}${emoji}`)}
+                    onClose={() => setPostEmojiOpen(false)}
+                  />
+                )}
+              </div>
 
               {mentionCandidates.length > 0 && (
                 <div
@@ -717,7 +745,11 @@ export const CreateModal: React.FC<CreateModalProps> = ({
                       className="font-display text-[19px] font-bold leading-[1.35] break-words max-w-full"
                       style={{ color: selectedTheme.isLight ? '#111111' : '#FFFFFF' }}
                     >
-                      {storyText.trim() || 'Tulis sesuatu untuk Story kamu...'}
+                      {storyText.trim() ? (
+                        <AppleEmojiText text={storyText.trim()} />
+                      ) : (
+                        'Tulis sesuatu untuk Story kamu...'
+                      )}
                     </p>
                   </div>
 
@@ -756,18 +788,41 @@ export const CreateModal: React.FC<CreateModalProps> = ({
                     </div>
                   </div>
 
-                  <textarea
-                    rows={3}
-                    value={storyText}
-                    onChange={(e) => setStoryText(e.target.value)}
-                    placeholder="Tulis teks story..."
-                    className="w-full border rounded-[12px] p-3 text-[13.5px] leading-[1.5] focus:outline-none resize-none"
-                    style={{
-                      background: 'var(--nz-elevated)',
-                      borderColor: 'var(--nz-border)',
-                      color: 'var(--nz-text)',
-                    }}
-                  />
+                  <div className="flex flex-col gap-1.5">
+                    <textarea
+                      rows={3}
+                      value={storyText}
+                      onChange={(e) => setStoryText(e.target.value)}
+                      placeholder="Tulis teks story..."
+                      className="w-full border rounded-[12px] p-3 text-[13.5px] leading-[1.5] focus:outline-none resize-none"
+                      style={{
+                        background: 'var(--nz-elevated)',
+                        borderColor: 'var(--nz-border)',
+                        color: 'var(--nz-text)',
+                      }}
+                    />
+                    <div className="flex items-center justify-end">
+                      <button
+                        type="button"
+                        onClick={() => setStoryEmojiOpen((v) => !v)}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11.5px] font-semibold"
+                        style={{
+                          background: storyEmojiOpen ? 'var(--nz-btn-bg)' : 'var(--nz-elevated)',
+                          color: storyEmojiOpen ? 'var(--nz-btn-text)' : 'var(--nz-text)',
+                          borderColor: 'var(--nz-border)',
+                        }}
+                      >
+                        <Smile className="w-3.5 h-3.5" />
+                        <span>Emoji iPhone</span>
+                      </button>
+                    </div>
+                    {storyEmojiOpen && (
+                      <AppleEmojiPicker
+                        onSelect={(emoji) => setStoryText((prev) => `${prev}${emoji}`)}
+                        onClose={() => setStoryEmojiOpen(false)}
+                      />
+                    )}
+                  </div>
                 </>
               ) : storyKind === 'image' ? (
                 <>

@@ -1,9 +1,11 @@
 import React, { useMemo, useState } from 'react';
-import { Check, Coins, Gift, Search, Send, X } from 'lucide-react';
+import { Check, Coins, Gift, Search, Send, Smile, X } from 'lucide-react';
 import type { GiftItem, Player } from '../types';
 import { GIFT_CATALOG } from '../data/storeCatalog';
 import { api } from '../services/api';
 import { formatNumber } from '../utils/format';
+import { AppleEmojiText } from './AppleEmoji';
+import { AppleEmojiPicker } from './AppleEmojiPicker';
 import { Avatar } from './Avatar';
 import { CoinDisplay } from './PlayerBadges';
 import { GiftVisual } from './GiftVisual';
@@ -37,6 +39,7 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
   const [recipient, setRecipient] = useState<Player | null>(initialRecipient);
   const [searchQ, setSearchQ] = useState('');
   const [note, setNote] = useState('');
+  const [noteEmojiOpen, setNoteEmojiOpen] = useState(false);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -158,7 +161,7 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
                 <Avatar player={recipient} size={36} />
                 <div className="min-w-0">
                   <div className="text-[13px] font-bold truncate" style={{ color: 'var(--nz-text)' }}>
-                    {recipient.name}
+                    <AppleEmojiText text={recipient.name} />
                   </div>
                   <div className="text-[11px] truncate" style={{ color: 'var(--nz-text-muted)' }}>
                     @{recipient.username}
@@ -287,19 +290,40 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
           className="px-4 py-3 border-t flex flex-col gap-2 shrink-0 pb-safe"
           style={{ borderColor: 'var(--nz-border)', background: 'var(--nz-header-bg)' }}
         >
-          <input
-            type="text"
-            maxLength={120}
-            value={note}
-            onChange={(e) => setNote(e.target.value)}
-            placeholder="Tambahkan note / pesan untuk penerima (opsional)..."
-            className="w-full h-9 px-3 rounded-[10px] border text-[12px] focus:outline-none"
-            style={{
-              background: 'var(--nz-elevated)',
-              borderColor: 'var(--nz-border)',
-              color: 'var(--nz-text)',
-            }}
-          />
+          {noteEmojiOpen && (
+            <AppleEmojiPicker
+              onSelect={(emoji) => setNote((prev) => `${prev}${emoji}`.slice(0, 120))}
+              onClose={() => setNoteEmojiOpen(false)}
+            />
+          )}
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setNoteEmojiOpen((v) => !v)}
+              className="w-9 h-9 rounded-[10px] border flex items-center justify-center shrink-0 hover:opacity-80"
+              style={{
+                background: noteEmojiOpen ? 'var(--nz-btn-bg)' : 'var(--nz-elevated)',
+                borderColor: 'var(--nz-border)',
+                color: noteEmojiOpen ? 'var(--nz-btn-text)' : 'var(--nz-text-muted)',
+              }}
+              aria-label="Emoji iPhone"
+            >
+              <Smile className="w-4 h-4" />
+            </button>
+            <input
+              type="text"
+              maxLength={120}
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              placeholder="Tambahkan note / pesan untuk penerima (opsional)..."
+              className="flex-1 h-9 px-3 rounded-[10px] border text-[12px] focus:outline-none"
+              style={{
+                background: 'var(--nz-elevated)',
+                borderColor: 'var(--nz-border)',
+                color: 'var(--nz-text)',
+              }}
+            />
+          </div>
           {error && <p className="text-[11.5px] text-[#FF453A] font-medium">{error}</p>}
           <div className="flex items-center justify-between gap-3">
             <div className="min-w-0">

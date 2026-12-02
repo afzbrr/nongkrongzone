@@ -1618,6 +1618,52 @@ const BorderEffectStageComponent: React.FC<BorderEffectStageProps> = ({
             ))}
           </>
         )}
+
+        {/* 48. ROCKSTAR: Stage Spotlight Beams, Floating Notes & Electric Sparks */}
+        {k === 'rockstar' && (
+          <>
+            <div
+              className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-28 h-28 rounded-full opacity-55 nz-spin-4s"
+              style={{
+                background:
+                  'conic-gradient(from 0deg, rgba(239,68,68,0.55) 0deg 25deg, transparent 25deg 90deg, rgba(250,204,21,0.55) 90deg 115deg, transparent 115deg 180deg, rgba(249,115,22,0.55) 180deg 205deg, transparent 205deg 270deg, rgba(239,68,68,0.55) 270deg 295deg, transparent 295deg 360deg)',
+                filter: 'blur(2px)',
+              }}
+            />
+            {PARTICLE_SLOTS.slice(0, 12).map((p, idx) =>
+              idx % 3 === 0 ? (
+                <span
+                  key={idx}
+                  className="absolute bottom-2 text-[11px] font-black text-[#FACC15]"
+                  style={{
+                    left: p.left,
+                    textShadow: '0 0 7px #EF4444',
+                    animation: `float-up ${p.dur} ease-out infinite`,
+                    animationDelay: p.delay,
+                  }}
+                >
+                  {idx % 2 === 0 ? '♫' : '♪'}
+                </span>
+              ) : (
+                <div
+                  key={idx}
+                  className="absolute"
+                  style={{
+                    top: p.top,
+                    left: p.left,
+                    animation: `twinkle ${p.dur} ease-in-out infinite`,
+                    animationDelay: p.delay,
+                  }}
+                >
+                  <StarSvg
+                    className="w-2.5 h-2.5 drop-shadow-[0_0_5px_#EF4444]"
+                    color={idx % 2 === 0 ? '#FACC15' : '#EF4444'}
+                  />
+                </div>
+              )
+            )}
+          </>
+        )}
       </div>
       )}
     </div>

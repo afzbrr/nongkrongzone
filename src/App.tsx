@@ -44,10 +44,10 @@ import { BordersProvider } from './context/BordersContext';
 import { StoryBar } from './components/StoryBar';
 import { PostCard } from './components/PostCard';
 import { BrandLogo } from './components/BrandLogo';
-import { SplashScreen } from './components/SplashScreen';
 import { HomeOwnerBanners } from './components/HomeOwnerBanners';
 import { CoinDisplay } from './components/PlayerBadges';
 import { Avatar } from './components/Avatar';
+import { AppleEmojiText } from './components/AppleEmoji';
 import {
   GiftCelebrationOverlay,
   type ActiveGiftCelebration,
@@ -76,32 +76,151 @@ const OwnerPanelModal = lazy(() =>
 );
 
 type Tab = 'feed' | 'nobar' | 'game' | 'explore' | 'store' | 'profile';
-type BootState = 'loading' | 'ready' | 'unconfigured' | 'telegram_required' | 'static_host' | 'error';
+type BootState = 'ready' | 'unconfigured' | 'telegram_required' | 'static_host' | 'error';
+
+const PLACEHOLDER_BOOT_PLAYER: Player = {
+  id: '',
+  telegram_id: null,
+  name: 'Pengguna',
+  username: 'user',
+  avatar_url: null,
+  bio: null,
+  coins: 0,
+  is_owner: false,
+  is_banned: false,
+  border_id: null,
+  created_at: '1970-01-01T00:00:00.000Z',
+  is_guest: false,
+};
+
+function readInitialAppSnapshot() {
+  initTelegramWebAppSafe();
+  const auth = readTelegramClientAuthSafe({ debug: false });
+  const tgId = auth.tgUser?.id ? Number(auth.tgUser.id) : null;
+  let player: Player | null = auth.tgUser?.id
+    ? buildTelegramPlayerFromClient(auth.tgUser)
+    : null;
+  let cacheKey: string | null = null;
+  let initialPosts: Post[] = [];
+  let initialStories: StoryGroup[] = [];
+  let hadHint = false;
+  let cachedAuthVerified = false;
+
+  if (typeof window !== 'undefined') {
+    const hostname = window.location.hostname || '';
+    const isLocalHost = hostname === 'localhost' || hostname === '127.0.0.1';
+    const isAiStudioDevHost = /^ais-dev-.*\.run\.app$/i.test(hostname);
+    const isFramed = window.self !== window.top;
+    const ref = typeof document !== 'undefined' ? document.referrer || '' : '';
+    const isStudioFrame =
+      isFramed &&
+      (!ref || /aistudio\.google|googleusercontent\.com|usercontent\.goog|google\.com|run\.app|localhost/i.test(ref));
+    const inTg = Boolean(auth.isTelegramEnv || tgId || auth.initData);
+    const allowOwnerPreview = !inTg && (isLocalHost || isStudioFrame || isAiStudioDevHost);
+    setNoOwnerFallback(!allowOwnerPreview);
+
+    if (tgId) {
+      cacheKey = `nz_home_cache_v1_tg_${tgId}`;
+      try {
+        const rawHint = localStorage.getItem('nz_tg_session_hint_v1');
+        if (rawHint) {
+          const hint = JSON.parse(rawHint);
+          if (
+            hint &&
+            Number(hint.tgId) === tgId &&
+            typeof hint.playerId === 'string' &&
+            typeof hint.sessionToken === 'string'
+          ) {
+            setActivePlayerId(hint.playerId);
+            setActiveSessionToken(hint.sessionToken);
+            hadHint = true;
+            if (hint.playerSnapshot && player) {
+              const mergedPlayer: Player = {
+                ...player,
+                ...hint.playerSnapshot,
+                id: hint.playerId,
+              };
+              player = mergedPlayer;
+              if (
+                mergedPlayer.is_owner ||
+                mergedPlayer.telegram_id === 6189849073 ||
+                (mergedPlayer.follows_owner === true && mergedPlayer.joined_channel === true)
+              ) {
+                cachedAuthVerified = true;
+              }
+            }
+          }
+        }
+      } catch {
+        // ignore storage errors
+      }
+    } else if (allowOwnerPreview) {
+      cacheKey = 'nz_home_cache_v1_owner_preview';
+    } else {
+      cacheKey = 'nz_home_cache_v1_guest';
+    }
+
+    if (cacheKey) {
+      try {
+        const rawCached = localStorage.getItem(cacheKey);
+        if (rawCached) {
+          const parsed = JSON.parse(rawCached);
+          if (parsed && Date.now() - Number(parsed.ts || 0) < 60 * 60 * 1000) {
+            if (Array.isArray(parsed.posts) && parsed.posts.length > 0) {
+              initialPosts = parsed.posts;
+            }
+            if (Array.isArray(parsed.storyGroups)) {
+              initialStories = parsed.storyGroups;
+            }
+          }
+        }
+      } catch {
+        // ignore storage errors
+      }
+    }
+  }
+
+  return {
+    inTelegram: Boolean(auth.isTelegramEnv || tgId || auth.initData),
+    player: player || PLACEHOLDER_BOOT_PLAYER,
+    cacheKey,
+    initialPosts,
+    initialStories,
+    hadHint,
+    cachedAuthVerified,
+  };
+}
 
 export default function App() {
-  const [bootState, setBootState] = useState<BootState>('loading');
+  const initialSnapRef = useRef<ReturnType<typeof readInitialAppSnapshot> | null>(null);
+  if (!initialSnapRef.current) {
+    initialSnapRef.current = readInitialAppSnapshot();
+  }
+  const initialSnap = initialSnapRef.current;
+
+  const [bootState, setBootState] = useState<BootState>('ready');
   const [bootError, setBootError] = useState<string | null>(null);
   const [missingEnv, setMissingEnv] = useState<string[]>([]);
-  const [splashPhase, setSplashPhase] = useState<'showing' | 'fading' | 'done'>('showing');
-  const [splashMinElapsed, setSplashMinElapsed] = useState(false);
-  const [initialFeedReady, setInitialFeedReady] = useState(false);
-  const homeCacheKeyRef = useRef<string | null>(null);
+  const [sessionAuthVerified, setSessionAuthVerified] = useState<boolean>(initialSnap.cachedAuthVerified);
+  const [initialFeedReady, setInitialFeedReady] = useState<boolean>(initialSnap.initialPosts.length > 0);
+  const homeCacheKeyRef = useRef<string | null>(initialSnap.cacheKey);
+  const hadSessionHintRef = useRef<boolean>(initialSnap.hadHint);
 
-  const [currentUser, setCurrentUser] = useState<Player | null>(null);
+  const [currentUser, setCurrentUser] = useState<Player | null>(initialSnap.player);
   const [ownerPlayer, setOwnerPlayer] = useState<Player | null>(null);
   const [allPlayers, setAllPlayers] = useState<Player[]>([]);
   const [activeTab, setActiveTab] = useState<Tab>('feed');
   const [storeSubTab, setStoreSubTab] = useState<'border' | 'gift' | 'coin'>('border');
   const [viewingUsername, setViewingUsername] = useState<string | null>(null);
-  const [isTelegramMiniApp, setIsTelegramMiniApp] = useState(false);
-  const isTelegramMiniAppRef = useRef(false);
+  const [isTelegramMiniApp, setIsTelegramMiniApp] = useState(initialSnap.inTelegram);
+  const isTelegramMiniAppRef = useRef(initialSnap.inTelegram);
   const [chromeBannerDismissed, setChromeBannerDismissed] = useState(false);
 
   // Feed & Stories
-  const [posts, setPosts] = useState<Post[]>([]);
+  const [posts, setPosts] = useState<Post[]>(initialSnap.initialPosts);
   const [repostCache, setRepostCache] = useState<Post[]>([]);
-  const [loadingFeed, setLoadingFeed] = useState(false);
-  const [storyGroups, setStoryGroups] = useState<StoryGroup[]>([]);
+  const [loadingFeed, setLoadingFeed] = useState<boolean>(initialSnap.initialPosts.length === 0);
+  const [storyGroups, setStoryGroups] = useState<StoryGroup[]>(initialSnap.initialStories);
   const [storyViewerIndex, setStoryViewerIndex] = useState<number | null>(null);
   const homePosts = useMemo(() => {
     const base = posts.filter((p) => !p.original_post_id);
@@ -190,6 +309,17 @@ export default function App() {
   const wsRef = useRef<WebSocket | null>(null);
   const globalSyncChannelRef = useRef<any>(null);
 
+  const sendWsEvent = useCallback((event: string, payload: unknown) => {
+    try {
+      const ws = wsRef.current;
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ event, payload }));
+      }
+    } catch {
+      // Ignore WS send failures
+    }
+  }, []);
+
   const broadcastOwnerPanelUpdate = useCallback(() => {
     try {
       const ch = globalSyncChannelRef.current;
@@ -241,44 +371,69 @@ export default function App() {
       if (!silent) {
         setLoadingFeed(true);
       }
-      try {
-        const [postsRes, storiesRes, playersRes] = await Promise.allSettled([
-          api.getPosts(),
-          api.getStories(),
-          skipPlayers ? Promise.resolve(null) : api.getPlayers(),
-          loadOwnerPanelState(),
-        ]);
-        const nextPosts =
-          postsRes.status === 'fulfilled'
-            ? (postsRes.value.posts || []).filter((p) => !p.original_post_id)
-            : null;
-        if (nextPosts) {
-          setPosts(nextPosts);
-        }
-        const nextStories =
-          storiesRes.status === 'fulfilled' ? storiesRes.value.storyGroups : null;
-        if (nextStories) {
-          setStoryGroups(nextStories);
-        }
-        if (playersRes.status === 'fulfilled' && playersRes.value?.players) {
-          setAllPlayers(playersRes.value.players);
-        }
-        if (homeCacheKeyRef.current && (nextPosts || nextStories)) {
-          try {
-            localStorage.setItem(
-              homeCacheKeyRef.current,
-              JSON.stringify({
-                ts: Date.now(),
-                ...(nextPosts ? { posts: nextPosts.slice(0, 20) } : {}),
-                ...(nextStories ? { storyGroups: nextStories } : {}),
-              })
-            );
-          } catch {
-            // ignore storage quota errors
+
+      const writeHomeCache = (patch: { posts?: Post[]; storyGroups?: StoryGroup[] }) => {
+        if (!homeCacheKeyRef.current) return;
+        try {
+          let existing: Record<string, unknown> = {};
+          const rawExisting = localStorage.getItem(homeCacheKeyRef.current);
+          if (rawExisting) {
+            existing = JSON.parse(rawExisting) || {};
           }
+          localStorage.setItem(
+            homeCacheKeyRef.current,
+            JSON.stringify({
+              ...existing,
+              ts: Date.now(),
+              ...(patch.posts ? { posts: patch.posts.slice(0, 20) } : {}),
+              ...(patch.storyGroups ? { storyGroups: patch.storyGroups } : {}),
+            })
+          );
+        } catch {
+          // ignore storage quota errors
         }
-      } catch {
-        // Keep current visible feed/stories on transient background polling errors
+      };
+
+      try {
+        const postsPromise = api
+          .getPosts()
+          .then((res) => {
+            const nextPosts = (res.posts || []).filter((p) => !p.original_post_id);
+            setPosts(nextPosts);
+            writeHomeCache({ posts: nextPosts });
+          })
+          .catch(() => {})
+          .finally(() => {
+            setInitialFeedReady(true);
+            if (!silent) {
+              setLoadingFeed(false);
+            }
+          });
+
+        const storiesPromise = api
+          .getStories()
+          .then((res) => {
+            if (Array.isArray(res.storyGroups)) {
+              setStoryGroups(res.storyGroups);
+              writeHomeCache({ storyGroups: res.storyGroups });
+            }
+          })
+          .catch(() => {});
+
+        const playersPromise = skipPlayers
+          ? Promise.resolve()
+          : api
+              .getPlayers()
+              .then((res) => {
+                if (res?.players) {
+                  setAllPlayers(res.players);
+                }
+              })
+              .catch(() => {});
+
+        const ownerPromise = loadOwnerPanelState();
+
+        await Promise.allSettled([postsPromise, storiesPromise, playersPromise, ownerPromise]);
       } finally {
         feedInFlightRef.current = false;
         setInitialFeedReady(true);
@@ -296,7 +451,20 @@ export default function App() {
         api.getNotifications(),
         api.getConversations(),
       ]);
-      const internalTypes = new Set(['post_view', 'post_pin', 'chat_pin', 'border_drop_meta', 'gift_bag']);
+      const internalTypes = new Set([
+        'post_view',
+        'post_pin',
+        'chat_pin',
+        'chat_hidden',
+        'border_drop_meta',
+        'gift_drop_meta',
+        'gift_bag',
+        'gift_pin',
+        'msg_react',
+        'presence_seen',
+        'presence_privacy',
+        'border_owned',
+      ]);
       const mergedNotifs = (notifRes.notifications || [])
         .filter((n) => !internalTypes.has(String(n.type || '')))
         .map((n) => {
@@ -373,7 +541,6 @@ export default function App() {
     }
   }, [showTransferToast]);
 
-  const [slowLoading, setSlowLoading] = useState(false);
   const autoRetryCountRef = useRef(0);
   const resolvedByServerRef = useRef(false);
   const bootstrapInFlightRef = useRef(false);
@@ -394,13 +561,11 @@ export default function App() {
     setNoOwnerFallback(true);
     setGuestMode(true);
     setOwnerPlayer(null);
+    setSessionAuthVerified(true);
     setCurrentUser(buildGuestPlayerFromLocal());
     setBootState('ready');
-    Promise.allSettled([
-      loadFeedAndStories(false),
-      loadOwnerPanelState(),
-    ]).catch(() => {});
-  }, [loadFeedAndStories, loadOwnerPanelState]);
+    void loadFeedAndStories(false, true);
+  }, [loadFeedAndStories]);
 
   const enterTelegramRequired = useCallback((insideTelegram = false) => {
     resolvedByServerRef.current = true;
@@ -415,6 +580,7 @@ export default function App() {
     setGuestMode(false);
     setOwnerPlayer(null);
     setCurrentUser(null);
+    setSessionAuthVerified(true);
     setAllPlayers([]);
     setPosts([]);
     setInitialFeedReady(true);
@@ -427,12 +593,9 @@ export default function App() {
       bootstrapInFlightRef.current = true;
       if (!backgroundRefresh) {
         resolvedByServerRef.current = false;
-        setActivePlayerId(null);
-        setActiveSessionToken(null);
         setGuestMode(false);
-        setBootState('loading');
+        setBootState('ready');
         setBootError(null);
-        setSlowLoading(false);
       }
       try {
         initTelegramWebAppSafe();
@@ -453,6 +616,12 @@ export default function App() {
           isFramed &&
           (!ref || /aistudio\.google|googleusercontent\.com|usercontent\.goog|google\.com|run\.app|localhost/i.test(ref));
 
+        const allowOwnerPreview = !inTelegram && (isLocalHost || isStudioFrame || isAiStudioDevHost);
+        setNoOwnerFallback(!allowOwnerPreview);
+
+        // Start fetching posts & stories immediately in parallel without waiting for Telegram auth
+        const eagerFeedPromise = !backgroundRefresh ? loadFeedAndStories(false, true) : null;
+
         if (!auth.tgUser?.id && !auth.initData && !backgroundRefresh && inTelegram) {
           for (const waitMs of [40, 100, 180]) {
             await new Promise((r) => setTimeout(r, waitMs));
@@ -466,14 +635,11 @@ export default function App() {
           }
         }
 
-        const allowOwnerPreview = !inTelegram && (isLocalHost || isStudioFrame || isAiStudioDevHost);
-        setNoOwnerFallback(!allowOwnerPreview);
-
         const { initData, tgUser } = auth;
         const immediateTgPlayer = tgUser?.id ? buildTelegramPlayerFromClient(tgUser) : null;
         if (immediateTgPlayer && !backgroundRefresh) {
           setGuestMode(false);
-          setCurrentUser((prev) => prev || immediateTgPlayer);
+          setCurrentUser((prev) => (prev && prev.id ? prev : immediateTgPlayer));
         }
 
         let meRes: {
@@ -482,8 +648,6 @@ export default function App() {
           players: Player[];
           ownerPlayer?: Player | null;
         };
-
-        let parallelFeedPromise: Promise<unknown> | null = null;
 
         if (tgUser?.id || initData) {
           isTelegramMiniAppRef.current = true;
@@ -496,12 +660,14 @@ export default function App() {
               const rawCached = localStorage.getItem(cacheKey);
               if (rawCached) {
                 const parsed = JSON.parse(rawCached);
-                if (parsed && Date.now() - Number(parsed.ts || 0) < 15 * 60 * 1000) {
+                if (parsed && Date.now() - Number(parsed.ts || 0) < 60 * 60 * 1000) {
                   if (Array.isArray(parsed.posts) && parsed.posts.length > 0) {
-                    setPosts(parsed.posts);
+                    setPosts((prev) => (prev.length > 0 ? prev : parsed.posts));
+                    setInitialFeedReady(true);
+                    setLoadingFeed(false);
                   }
                   if (Array.isArray(parsed.storyGroups)) {
-                    setStoryGroups(parsed.storyGroups);
+                    setStoryGroups((prev) => (prev.length > 0 ? prev : parsed.storyGroups));
                   }
                 }
               }
@@ -516,7 +682,7 @@ export default function App() {
                 ) {
                   setActivePlayerId(hint.playerId);
                   setActiveSessionToken(hint.sessionToken);
-                  parallelFeedPromise = loadFeedAndStories(true, true);
+                  hadSessionHintRef.current = true;
                 }
               }
             } catch {
@@ -565,14 +731,11 @@ export default function App() {
             ) {
               throw firstErr;
             }
-            await new Promise((r) => setTimeout(r, 450));
+            await new Promise((r) => setTimeout(r, 350));
             meRes = await tryLoginOnce();
           }
         } else if (allowOwnerPreview) {
           homeCacheKeyRef.current = 'nz_home_cache_v1_owner_preview';
-          if (!backgroundRefresh) {
-            parallelFeedPromise = loadFeedAndStories(true, true);
-          }
           try {
             meRes = await api.getMe();
           } catch (previewErr: any) {
@@ -599,20 +762,6 @@ export default function App() {
         setActivePlayerId(meRes.player.id);
         if (meRes.sessionToken) {
           setActiveSessionToken(meRes.sessionToken);
-        }
-        if (meRes.player.telegram_id && meRes.sessionToken) {
-          try {
-            localStorage.setItem(
-              'nz_tg_session_hint_v1',
-              JSON.stringify({
-                tgId: meRes.player.telegram_id,
-                playerId: meRes.player.id,
-                sessionToken: meRes.sessionToken,
-              })
-            );
-          } catch {
-            // ignore storage errors
-          }
         }
         const tgHasUser = tgUser?.id
           ? Boolean(typeof tgUser?.username === 'string' && tgUser.username.trim())
@@ -643,6 +792,30 @@ export default function App() {
           }
         }
 
+        if (resolvedPlayer.telegram_id && meRes.sessionToken) {
+          try {
+            localStorage.setItem(
+              'nz_tg_session_hint_v1',
+              JSON.stringify({
+                tgId: resolvedPlayer.telegram_id,
+                playerId: resolvedPlayer.id,
+                sessionToken: meRes.sessionToken,
+                playerSnapshot: {
+                  is_owner: resolvedPlayer.is_owner,
+                  role: resolvedPlayer.role,
+                  coins: resolvedPlayer.coins,
+                  balance: resolvedPlayer.balance,
+                  border_id: resolvedPlayer.border_id,
+                  follows_owner: resolvedPlayer.follows_owner,
+                  joined_channel: resolvedPlayer.joined_channel,
+                },
+              })
+            );
+          } catch {
+            // ignore storage errors
+          }
+        }
+
         const resolvedOwner =
           meRes.ownerPlayer ||
           (meRes.players || []).find((p) => p.is_owner || p.telegram_id === 6189849073) ||
@@ -650,18 +823,19 @@ export default function App() {
         setOwnerPlayer(resolvedOwner);
         setCurrentUser(resolvedPlayer);
         setAllPlayers(meRes.players || [resolvedPlayer]);
+        setSessionAuthVerified(true);
         setBootState('ready');
 
         if (
           resolvedPlayer.is_owner ||
           (resolvedPlayer.follows_owner === true && resolvedPlayer.joined_channel === true)
         ) {
-          if (parallelFeedPromise) {
-            void parallelFeedPromise;
+          if (eagerFeedPromise && hadSessionHintRef.current) {
+            void eagerFeedPromise;
             void loadNotificationsAndChats();
           } else {
             Promise.allSettled([
-              loadFeedAndStories(backgroundRefresh, true),
+              loadFeedAndStories(true, true),
               loadNotificationsAndChats(),
             ]).catch(() => {});
           }
@@ -743,27 +917,7 @@ export default function App() {
   useEffect(() => {
     document.title = 'NONGKRONG ZONE - Tempat Nongkrong Anak Muda';
     initTelegramWebAppSafe();
-    const minTimer = setTimeout(() => setSplashMinElapsed(true), 150);
-    const maxFade = setTimeout(() => setSplashPhase((p) => (p === 'showing' ? 'fading' : p)), 900);
-    const maxDone = setTimeout(() => setSplashPhase('done'), 1100);
-    return () => {
-      clearTimeout(minTimer);
-      clearTimeout(maxFade);
-      clearTimeout(maxDone);
-    };
   }, []);
-
-  useEffect(() => {
-    if (!splashMinElapsed || bootState === 'loading' || splashPhase !== 'showing') return;
-    const tFade = setTimeout(() => setSplashPhase('fading'), 10);
-    return () => clearTimeout(tFade);
-  }, [bootState, splashMinElapsed, splashPhase]);
-
-  useEffect(() => {
-    if (splashPhase !== 'fading') return;
-    const tDone = setTimeout(() => setSplashPhase('done'), 150);
-    return () => clearTimeout(tDone);
-  }, [splashPhase]);
 
   useEffect(() => {
     bootstrap(false);
@@ -901,15 +1055,6 @@ export default function App() {
     return () => clearInterval(pollTimer);
   }, [bootState, currentUser, hasActiveGiveaways, loadOwnerPanelState]);
 
-  // Show manual retry button if network takes unusually long (never fabricate a fake Owner account)
-  useEffect(() => {
-    if (bootState !== 'loading') return;
-    const slowTimer = setTimeout(() => setSlowLoading(true), 4500);
-    return () => {
-      clearTimeout(slowTimer);
-    };
-  }, [bootState]);
-
   useEffect(() => {
     if (bootState !== 'error') return;
     if (autoRetryCountRef.current >= 1) return;
@@ -929,6 +1074,7 @@ export default function App() {
     if (!isRealUuid) return;
     let closedByCleanup = false;
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+    let pingTimer: ReturnType<typeof setInterval> | null = null;
     let wsOpened = false;
     let wsFailures = 0;
 
@@ -977,6 +1123,12 @@ export default function App() {
         ws.onopen = () => {
           wsOpened = true;
           wsFailures = 0;
+          if (pingTimer) clearInterval(pingTimer);
+          pingTimer = setInterval(() => {
+            if (ws.readyState === WebSocket.OPEN) {
+              ws.send(JSON.stringify({ event: 'ping' }));
+            }
+          }, 25000);
         };
 
         ws.onmessage = (e) => {
@@ -985,9 +1137,59 @@ export default function App() {
             wsSeqRef.current += 1;
             setWsEvent({ event: parsed.event, payload: parsed.payload, seq: wsSeqRef.current });
 
-            if (parsed.event === 'notification:new' && parsed.payload) {
+            if (parsed.event === 'presence:updated' && parsed.payload?.player_id) {
+              const pr = parsed.payload as {
+                player_id: string;
+                is_online: boolean;
+                last_seen_at: string | null;
+                show_online_status?: boolean;
+                online_status_hidden?: boolean;
+              };
+              const applyPresence = (p: Player): Player =>
+                p.id === pr.player_id
+                  ? {
+                      ...p,
+                      is_online: pr.is_online,
+                      last_seen_at: pr.last_seen_at,
+                      ...(typeof pr.show_online_status === 'boolean'
+                        ? { show_online_status: pr.show_online_status }
+                        : {}),
+                      ...(typeof pr.online_status_hidden === 'boolean'
+                        ? { online_status_hidden: pr.online_status_hidden }
+                        : {}),
+                    }
+                  : p;
+              setAllPlayers((prev) => prev.map(applyPresence));
+              setOwnerPlayer((prev) => (prev ? applyPresence(prev) : prev));
+              setChatInitialPeer((prev) => (prev ? applyPresence(prev) : prev));
+              if (pr.player_id === currentUser.id && typeof pr.show_online_status === 'boolean') {
+                setCurrentUser((prev) =>
+                  prev
+                    ? {
+                        ...prev,
+                        show_online_status: pr.show_online_status,
+                        is_online: pr.is_online,
+                        last_seen_at: pr.last_seen_at,
+                      }
+                    : prev
+                );
+              }
+            } else if (parsed.event === 'notification:new' && parsed.payload) {
               const notif = parsed.payload as NotificationItem;
-              const internalTypes = new Set(['post_view', 'post_pin', 'chat_pin', 'border_drop_meta', 'gift_bag']);
+              const internalTypes = new Set([
+                'post_view',
+                'post_pin',
+                'chat_pin',
+                'chat_hidden',
+                'border_drop_meta',
+                'gift_drop_meta',
+                'gift_bag',
+                'gift_pin',
+                'msg_react',
+                'presence_seen',
+                'presence_privacy',
+                'border_owned',
+              ]);
               if (internalTypes.has(String(notif.type || ''))) return;
               if (!seenWsNotifIdsRef.current.has(notif.id)) {
                 seenWsNotifIdsRef.current.add(notif.id);
@@ -1125,6 +1327,10 @@ export default function App() {
         };
 
         ws.onclose = () => {
+          if (pingTimer) {
+            clearInterval(pingTimer);
+            pingTimer = null;
+          }
           wsFailures += 1;
           if (!closedByCleanup && (wsOpened || wsFailures < 2)) {
             reconnectTimer = setTimeout(connect, 2500);
@@ -1135,10 +1341,18 @@ export default function App() {
       }
     };
 
+    const onPageHide = () => {
+      closedByCleanup = true;
+      wsRef.current?.close();
+    };
+    window.addEventListener('pagehide', onPageHide);
+
     connect();
 
     return () => {
       closedByCleanup = true;
+      window.removeEventListener('pagehide', onPageHide);
+      if (pingTimer) clearInterval(pingTimer);
       if (reconnectTimer) clearTimeout(reconnectTimer);
       wsRef.current?.close();
     };
@@ -1275,11 +1489,20 @@ export default function App() {
                 const row = payload?.new;
                 if (
                   row &&
-                  row.type !== 'post_view' &&
-                  row.type !== 'post_pin' &&
-                  row.type !== 'chat_pin' &&
-                  row.type !== 'border_drop_meta' &&
-                  row.type !== 'gift_bag' &&
+                  ![
+                    'post_view',
+                    'post_pin',
+                    'chat_pin',
+                    'chat_hidden',
+                    'border_drop_meta',
+                    'gift_drop_meta',
+                    'gift_bag',
+                    'gift_pin',
+                    'msg_react',
+                    'presence_seen',
+                    'presence_privacy',
+                    'border_owned',
+                  ].includes(String(row.type || '')) &&
                   !seenWsNotifIdsRef.current.has(row.id)
                 ) {
                   loadNotificationsAndChats();
@@ -1512,83 +1735,46 @@ export default function App() {
     }
   };
 
-  // LOADING OR ERROR STATE
+  // ERROR STATE
   if (bootState === 'error') {
     return (
-      <>
-        {splashPhase !== 'done' && <SplashScreen fadingOut={splashPhase === 'fading'} />}
-        <div className="min-h-dvh flex justify-center" style={{ background: 'var(--nz-bg)', color: 'var(--nz-text)' }}>
-          <div
-            className="w-full max-w-[480px] min-h-dvh sm:border-x flex flex-col items-center justify-center gap-3 px-6 text-center"
-            style={{ borderColor: 'var(--nz-border)' }}
-          >
-            <BrandLogo size="md" />
-            <p className="text-[13px] max-w-[320px]" style={{ color: 'var(--nz-text-muted)' }}>
-              {bootError || 'Gagal memuat aplikasi. Periksa koneksi kamu.'}
-            </p>
-            <div className="mt-1 flex items-center justify-center gap-2 flex-wrap">
-              <button
-                type="button"
-                onClick={() => {
-                  autoRetryCountRef.current = 0;
-                  bootstrap();
-                }}
-                className="h-9 px-4 rounded-full text-[12.5px] font-semibold inline-flex items-center justify-center gap-1.5 hover:opacity-90"
-                style={{ background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }}
-              >
-                <RefreshCw className="w-3.5 h-3.5" strokeWidth={1.75} />
-                <span>Coba Lagi</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => window.location.reload()}
-                className="h-9 px-4 rounded-full text-[12.5px] font-semibold inline-flex items-center justify-center gap-1.5 border hover:opacity-90"
-                style={{
-                  background: 'var(--nz-elevated)',
-                  borderColor: 'var(--nz-border)',
-                  color: 'var(--nz-text)',
-                }}
-              >
-                <span>Muat Ulang Halaman</span>
-              </button>
-            </div>
+      <div className="min-h-dvh flex justify-center" style={{ background: 'var(--nz-bg)', color: 'var(--nz-text)' }}>
+        <div
+          className="w-full max-w-[480px] min-h-dvh sm:border-x flex flex-col items-center justify-center gap-3 px-6 text-center"
+          style={{ borderColor: 'var(--nz-border)' }}
+        >
+          <BrandLogo size="md" />
+          <p className="text-[13px] max-w-[320px]" style={{ color: 'var(--nz-text-muted)' }}>
+            {bootError || 'Gagal memuat aplikasi. Periksa koneksi kamu.'}
+          </p>
+          <div className="mt-1 flex items-center justify-center gap-2 flex-wrap">
+            <button
+              type="button"
+              onClick={() => {
+                autoRetryCountRef.current = 0;
+                bootstrap();
+              }}
+              className="h-9 px-4 rounded-full text-[12.5px] font-semibold inline-flex items-center justify-center gap-1.5 hover:opacity-90"
+              style={{ background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }}
+            >
+              <RefreshCw className="w-3.5 h-3.5" strokeWidth={1.75} />
+              <span>Coba Lagi</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="h-9 px-4 rounded-full text-[12.5px] font-semibold inline-flex items-center justify-center gap-1.5 border hover:opacity-90"
+              style={{
+                background: 'var(--nz-elevated)',
+                borderColor: 'var(--nz-border)',
+                color: 'var(--nz-text)',
+              }}
+            >
+              <span>Muat Ulang Halaman</span>
+            </button>
           </div>
         </div>
-      </>
-    );
-  }
-
-  if (bootState === 'loading' || (bootState === 'ready' && !currentUser)) {
-    return (
-      <>
-        {splashPhase !== 'done' && <SplashScreen fadingOut={splashPhase === 'fading'} />}
-        <div className="min-h-dvh flex justify-center" style={{ background: 'var(--nz-bg)', color: 'var(--nz-text)' }}>
-          <div
-            className="w-full max-w-[480px] min-h-dvh sm:border-x flex flex-col items-center justify-center gap-3 px-6 text-center"
-            style={{ borderColor: 'var(--nz-border)' }}
-          >
-            <BrandLogo size="md" />
-            <span className="text-[12px]" style={{ color: 'var(--nz-text-muted)' }}>
-              Memuat...
-            </span>
-            {slowLoading && (
-              <button
-                type="button"
-                onClick={() => bootstrap(false)}
-                className="mt-1 h-8 px-3.5 rounded-full text-[12px] font-semibold inline-flex items-center justify-center gap-1.5 border"
-                style={{
-                  background: 'var(--nz-elevated)',
-                  borderColor: 'var(--nz-border)',
-                  color: 'var(--nz-text)',
-                }}
-              >
-                <RefreshCw className="w-3 h-3" strokeWidth={1.75} />
-                <span>Muat Ulang</span>
-              </button>
-            )}
-          </div>
-        </div>
-      </>
+      </div>
     );
   }
 
@@ -1596,143 +1782,137 @@ export default function App() {
   if (bootState === 'telegram_required' || bootState === 'static_host') {
     const isStatic = bootState === 'static_host';
     return (
-      <>
-        {splashPhase !== 'done' && <SplashScreen fadingOut={splashPhase === 'fading'} />}
-        <div className="min-h-dvh flex justify-center" style={{ background: 'var(--nz-bg)', color: 'var(--nz-text)' }}>
-          <div
-            className="w-full max-w-[480px] min-h-dvh sm:border-x flex flex-col"
-            style={{ borderColor: 'var(--nz-border)' }}
+      <div className="min-h-dvh flex justify-center" style={{ background: 'var(--nz-bg)', color: 'var(--nz-text)' }}>
+        <div
+          className="w-full max-w-[480px] min-h-dvh sm:border-x flex flex-col"
+          style={{ borderColor: 'var(--nz-border)' }}
+        >
+          <header
+            className="h-[48px] px-4 border-b flex items-center justify-between"
+            style={{ background: 'var(--nz-header-bg)', borderColor: 'var(--nz-border)' }}
           >
-            <header
-              className="h-[48px] px-4 border-b flex items-center justify-between"
-              style={{ background: 'var(--nz-header-bg)', borderColor: 'var(--nz-border)' }}
+            <BrandLogo size="sm" />
+          </header>
+          <main className="flex-1 flex items-center justify-center p-6">
+            <div
+              className="w-full border rounded-[16px] p-5 flex flex-col items-center text-center gap-3"
+              style={{ background: 'var(--nz-card)', borderColor: 'var(--nz-border)' }}
             >
-              <BrandLogo size="sm" />
-            </header>
-            <main className="flex-1 flex items-center justify-center p-6">
               <div
-                className="w-full border rounded-[16px] p-5 flex flex-col items-center text-center gap-3"
-                style={{ background: 'var(--nz-card)', borderColor: 'var(--nz-border)' }}
+                className="w-11 h-11 rounded-full border flex items-center justify-center"
+                style={{
+                  background: 'var(--nz-elevated)',
+                  borderColor: 'var(--nz-border)',
+                  color: 'var(--nz-accent-text)',
+                }}
               >
-                <div
-                  className="w-11 h-11 rounded-full border flex items-center justify-center"
+                {isStatic ? (
+                  <Database className="w-5 h-5" strokeWidth={1.75} />
+                ) : (
+                  <Send className="w-5 h-5" strokeWidth={1.75} />
+                )}
+              </div>
+              <h1 className="font-display text-[16px] font-bold tracking-[-0.4px]">
+                {isStatic ? 'Server API Belum Terhubung' : 'Akses Khusus Pengguna Telegram'}
+              </h1>
+              <p className="text-[13px] leading-[1.55] max-w-[330px]" style={{ color: 'var(--nz-text-muted)' }}>
+                {isStatic
+                  ? 'URL Mini App saat ini mengarah ke hosting statis tanpa server API & Supabase. Gunakan URL server Node/Cloud Run yang aktif agar semua postingan & profil Telegram sinkron untuk semua pengguna.'
+                  : 'Akun tamu atau anonim tidak diizinkan. Buka NONGKRONG ZONE langsung lewat tombol Mini App di Bot Telegram menggunakan akun Telegram kamu.'}
+              </p>
+              <div className="mt-1 flex items-center justify-center gap-2 flex-wrap">
+                {!isTelegramMiniApp && !isStatic && (
+                  <button
+                    type="button"
+                    onClick={() => enterGuestPreview()}
+                    className="h-9 px-4 rounded-full text-[12.5px] font-semibold inline-flex items-center justify-center gap-1.5 hover:opacity-90"
+                    style={{ background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }}
+                  >
+                    <span>Lihat sebagai Guest</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => bootstrap(false)}
+                  className="h-9 px-4 rounded-full border text-[12.5px] font-semibold inline-flex items-center justify-center gap-1.5 hover:opacity-90"
+                  style={
+                    !isTelegramMiniApp && !isStatic
+                      ? {
+                          background: 'var(--nz-elevated)',
+                          borderColor: 'var(--nz-border)',
+                          color: 'var(--nz-text)',
+                        }
+                      : { background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }
+                  }
+                >
+                  <RefreshCw className="w-3.5 h-3.5" strokeWidth={1.75} />
+                  <span>Coba Lagi</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => window.location.reload()}
+                  className="h-9 px-4 rounded-full border text-[12.5px] font-semibold inline-flex items-center justify-center gap-1.5 hover:opacity-90"
                   style={{
                     background: 'var(--nz-elevated)',
                     borderColor: 'var(--nz-border)',
-                    color: 'var(--nz-accent-text)',
+                    color: 'var(--nz-text)',
                   }}
                 >
-                  {isStatic ? (
-                    <Database className="w-5 h-5" strokeWidth={1.75} />
-                  ) : (
-                    <Send className="w-5 h-5" strokeWidth={1.75} />
-                  )}
-                </div>
-                <h1 className="font-display text-[16px] font-bold tracking-[-0.4px]">
-                  {isStatic ? 'Server API Belum Terhubung' : 'Akses Khusus Pengguna Telegram'}
-                </h1>
-                <p className="text-[13px] leading-[1.55] max-w-[330px]" style={{ color: 'var(--nz-text-muted)' }}>
-                  {isStatic
-                    ? 'URL Mini App saat ini mengarah ke hosting statis tanpa server API & Supabase. Gunakan URL server Node/Cloud Run yang aktif agar semua postingan & profil Telegram sinkron untuk semua pengguna.'
-                    : 'Akun tamu atau anonim tidak diizinkan. Buka NONGKRONG ZONE langsung lewat tombol Mini App di Bot Telegram menggunakan akun Telegram kamu.'}
-                </p>
-                <div className="mt-1 flex items-center justify-center gap-2 flex-wrap">
-                  {!isTelegramMiniApp && !isStatic && (
-                    <button
-                      type="button"
-                      onClick={() => enterGuestPreview()}
-                      className="h-9 px-4 rounded-full text-[12.5px] font-semibold inline-flex items-center justify-center gap-1.5 hover:opacity-90"
-                      style={{ background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }}
-                    >
-                      <span>Lihat sebagai Guest</span>
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => bootstrap(false)}
-                    className="h-9 px-4 rounded-full border text-[12.5px] font-semibold inline-flex items-center justify-center gap-1.5 hover:opacity-90"
-                    style={
-                      !isTelegramMiniApp && !isStatic
-                        ? {
-                            background: 'var(--nz-elevated)',
-                            borderColor: 'var(--nz-border)',
-                            color: 'var(--nz-text)',
-                          }
-                        : { background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }
-                    }
-                  >
-                    <RefreshCw className="w-3.5 h-3.5" strokeWidth={1.75} />
-                    <span>Coba Lagi</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => window.location.reload()}
-                    className="h-9 px-4 rounded-full border text-[12.5px] font-semibold inline-flex items-center justify-center gap-1.5 hover:opacity-90"
-                    style={{
-                      background: 'var(--nz-elevated)',
-                      borderColor: 'var(--nz-border)',
-                      color: 'var(--nz-text)',
-                    }}
-                  >
-                    <span>Muat Ulang</span>
-                  </button>
-                </div>
+                  <span>Muat Ulang</span>
+                </button>
               </div>
-            </main>
-          </div>
+            </div>
+          </main>
         </div>
-      </>
+      </div>
     );
   }
 
   // UNCONFIGURED SUPABASE SECRETS NOTICE
   if (bootState === 'unconfigured' || !currentUser) {
     return (
-      <>
-        {splashPhase !== 'done' && <SplashScreen fadingOut={splashPhase === 'fading'} />}
-        <div className="min-h-dvh flex justify-center" style={{ background: 'var(--nz-bg)', color: 'var(--nz-text)' }}>
-          <div
-            className="w-full max-w-[480px] min-h-dvh sm:border-x flex flex-col"
-            style={{ borderColor: 'var(--nz-border)' }}
+      <div className="min-h-dvh flex justify-center" style={{ background: 'var(--nz-bg)', color: 'var(--nz-text)' }}>
+        <div
+          className="w-full max-w-[480px] min-h-dvh sm:border-x flex flex-col"
+          style={{ borderColor: 'var(--nz-border)' }}
+        >
+          <header
+            className="h-[48px] px-4 border-b flex items-center justify-between"
+            style={{ background: 'var(--nz-header-bg)', borderColor: 'var(--nz-border)' }}
           >
-            <header
-              className="h-[48px] px-4 border-b flex items-center justify-between"
-              style={{ background: 'var(--nz-header-bg)', borderColor: 'var(--nz-border)' }}
+            <BrandLogo size="sm" />
+          </header>
+          <main className="flex-1 flex items-center justify-center p-6">
+            <div
+              className="w-full border rounded-[14px] p-5 flex flex-col gap-3"
+              style={{ background: 'var(--nz-card)', borderColor: 'var(--nz-border)' }}
             >
-              <BrandLogo size="sm" />
-            </header>
-            <main className="flex-1 flex items-center justify-center p-6">
-              <div
-                className="w-full border rounded-[14px] p-5 flex flex-col gap-3"
-                style={{ background: 'var(--nz-card)', borderColor: 'var(--nz-border)' }}
-              >
-                <div className="flex items-center gap-2.5" style={{ color: 'var(--nz-text)' }}>
-                  <Database className="w-5 h-5" style={{ color: 'var(--nz-accent)' }} strokeWidth={1.5} />
-                  <h1 className="font-display text-[16px] font-bold tracking-[-0.5px]">
-                    Koneksi Supabase Diperlukan
-                  </h1>
-                </div>
-                <p className="text-[13px] leading-[1.5]" style={{ color: 'var(--nz-text-muted)' }}>
-                  Tambahkan variabel{' '}
-                  <span className="font-medium" style={{ color: 'var(--nz-text)' }}>
-                    {missingEnv.join(' & ') || 'SUPABASE_URL & SUPABASE_ANON_KEY'}
-                  </span>{' '}
-                  pada panel Secrets di Settings agar aplikasi terhubung ke database Supabase kamu.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => bootstrap(false)}
-                  className="mt-1 h-9 px-4 rounded-full text-[12.5px] font-semibold inline-flex items-center justify-center gap-1.5 self-start hover:opacity-90"
-                  style={{ background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }}
-                >
-                  <RefreshCw className="w-3.5 h-3.5" strokeWidth={1.75} />
-                  <span>Coba Lagi</span>
-                </button>
+              <div className="flex items-center gap-2.5" style={{ color: 'var(--nz-text)' }}>
+                <Database className="w-5 h-5" style={{ color: 'var(--nz-accent)' }} strokeWidth={1.5} />
+                <h1 className="font-display text-[16px] font-bold tracking-[-0.5px]">
+                  Koneksi Supabase Diperlukan
+                </h1>
               </div>
-            </main>
-          </div>
+              <p className="text-[13px] leading-[1.5]" style={{ color: 'var(--nz-text-muted)' }}>
+                Tambahkan variabel{' '}
+                <span className="font-medium" style={{ color: 'var(--nz-text)' }}>
+                  {missingEnv.join(' & ') || 'SUPABASE_URL & SUPABASE_ANON_KEY'}
+                </span>{' '}
+                pada panel Secrets di Settings agar aplikasi terhubung ke database Supabase kamu.
+              </p>
+              <button
+                type="button"
+                onClick={() => bootstrap(false)}
+                className="mt-1 h-9 px-4 rounded-full text-[12.5px] font-semibold inline-flex items-center justify-center gap-1.5 self-start hover:opacity-90"
+                style={{ background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }}
+              >
+                <RefreshCw className="w-3.5 h-3.5" strokeWidth={1.75} />
+                <span>Coba Lagi</span>
+              </button>
+            </div>
+          </main>
         </div>
-      </>
+      </div>
     );
   }
 
@@ -1744,7 +1924,8 @@ export default function App() {
   );
 
   const mustFollowOwner = Boolean(
-    currentUser &&
+    sessionAuthVerified &&
+      currentUser &&
       !currentUser.is_guest &&
       !isCurrentUserOwner &&
       (currentUser.follows_owner !== true || currentUser.joined_channel !== true)
@@ -1752,7 +1933,6 @@ export default function App() {
 
   return (
     <BordersProvider playerId={currentUser.id}>
-    {splashPhase !== 'done' && <SplashScreen fadingOut={splashPhase === 'fading'} />}
     {mustFollowOwner ? (
       <Suspense fallback={null}>
         <FollowOwnerGate
@@ -2078,9 +2258,30 @@ export default function App() {
                 }}
               />
 
-              {loadingFeed && homePosts.length === 0 ? (
-                <div className="py-16 text-center text-[13px]" style={{ color: 'var(--nz-text-muted)' }}>
-                  Memuat postingan...
+              {(!initialFeedReady || loadingFeed) && homePosts.length === 0 ? (
+                <div>
+                  {[0, 1, 2].map((idx) => (
+                    <div
+                      key={idx}
+                      className="px-4 py-3.5 border-b animate-pulse"
+                      style={{ borderColor: 'var(--nz-border)' }}
+                    >
+                      <div className="flex items-center gap-2.5 mb-3">
+                        <div className="w-9 h-9 rounded-full" style={{ background: 'var(--nz-elevated)' }} />
+                        <div className="flex-1 flex flex-col gap-1.5">
+                          <div className="h-3 w-28 rounded" style={{ background: 'var(--nz-elevated)' }} />
+                          <div className="h-2.5 w-20 rounded" style={{ background: 'var(--nz-elevated)', opacity: 0.7 }} />
+                        </div>
+                      </div>
+                      <div className="space-y-2">
+                        <div className="h-3 w-11/12 rounded" style={{ background: 'var(--nz-elevated)' }} />
+                        <div className="h-3 w-3/4 rounded" style={{ background: 'var(--nz-elevated)', opacity: 0.85 }} />
+                      </div>
+                      {idx === 0 && (
+                        <div className="mt-3 h-44 w-full rounded-xl" style={{ background: 'var(--nz-elevated)', opacity: 0.65 }} />
+                      )}
+                    </div>
+                  ))}
                 </div>
               ) : homePosts.length === 0 ? (
                 <div
@@ -2460,6 +2661,7 @@ export default function App() {
               initialDmPeer={chatInitialPeer}
               initialDraftText={chatInitialDraft}
               wsEvents={wsEvent}
+              sendWsEvent={sendWsEvent}
               onClose={() => {
                 setChatOpen(false);
                 setChatInitialPeer(null);
@@ -2634,7 +2836,9 @@ export default function App() {
                 </div>
               )}
               <div className="flex-1 min-w-0">
-                <p className="text-[12.5px] font-semibold leading-snug">{transferToast.text}</p>
+                <p className="text-[12.5px] font-semibold leading-snug">
+                  <AppleEmojiText text={transferToast.text} size={15} />
+                </p>
               </div>
               <button
                 type="button"

@@ -1464,6 +1464,177 @@ export const GiftVisual: React.FC<GiftVisualProps> = ({
           </svg>
         );
 
+      case 'rockstar':
+        return (
+          <svg
+            viewBox="0 0 80 80"
+            className={`w-full h-full ${animate ? 'nz-gift-bob' : ''}`}
+            aria-hidden="true"
+          >
+            <defs>
+              <radialGradient id={`rks-bg-${uid}`} cx="50%" cy="50%" r="52%">
+                <stop offset="0%" stopColor="#EF4444" stopOpacity="0.45" />
+                <stop offset="55%" stopColor="#F97316" stopOpacity="0.22" />
+                <stop offset="100%" stopColor="#09090B" stopOpacity="0" />
+              </radialGradient>
+              <linearGradient id={`rks-cone1-${uid}`} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#FACC15" stopOpacity="0.35" />
+                <stop offset="100%" stopColor="#EF4444" stopOpacity="0" />
+              </linearGradient>
+              <linearGradient id={`rks-cone2-${uid}`} x1="1" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#EF4444" stopOpacity="0.32" />
+                <stop offset="100%" stopColor="#F97316" stopOpacity="0" />
+              </linearGradient>
+              <linearGradient id={`rks-body-${uid}`} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#FF4D4D" />
+                <stop offset="48%" stopColor="#DC2626" />
+                <stop offset="100%" stopColor="#18181B" />
+              </linearGradient>
+              <linearGradient id={`rks-neck-${uid}`} x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#3F3F46" />
+                <stop offset="100%" stopColor="#18181B" />
+              </linearGradient>
+            </defs>
+
+            {/* Stage Glow & Crossing Concert Spotlight Beams */}
+            <circle cx="40" cy="41" r="34" fill={`url(#rks-bg-${uid})`} />
+            <polygon points="10,8 28,8 62,72 28,72" fill={`url(#rks-cone1-${uid})`} />
+            <polygon points="70,8 52,8 18,72 52,72" fill={`url(#rks-cone2-${uid})`} />
+
+            {/* Soundwave Shock Ring Behind Guitar */}
+            <circle
+              cx="40"
+              cy="45"
+              r="23"
+              fill="none"
+              stroke="#FACC15"
+              strokeWidth="1.2"
+              strokeDasharray="4 4"
+              opacity="0.55"
+              style={animate ? { animation: 'spin 8s linear infinite', transformOrigin: '40px 45px' } : undefined}
+            />
+
+            {/* Tilted Flying-V Rockstar Electric Guitar */}
+            <g transform="rotate(32 40 42)">
+              {/* Headstock */}
+              <polygon
+                points="36.2,6 44.5,4.5 42.8,14 37.2,14"
+                fill="#18181B"
+                stroke="#FACC15"
+                strokeWidth="1.2"
+                strokeLinejoin="round"
+              />
+              {/* Tuning Pegs */}
+              <circle cx="44.2" cy="6.4" r="1.25" fill="#FACC15" />
+              <circle cx="43.7" cy="9.2" r="1.25" fill="#FACC15" />
+              <circle cx="43.2" cy="12" r="1.25" fill="#FACC15" />
+
+              {/* Guitar Neck & Frets */}
+              <rect
+                x="37.4"
+                y="13.5"
+                width="5.2"
+                height="24"
+                rx="1"
+                fill={`url(#rks-neck-${uid})`}
+                stroke="#E4E4E7"
+                strokeWidth="0.8"
+              />
+              <g stroke="#A1A1AA" strokeWidth="0.7" opacity="0.85">
+                <line x1="37.6" y1="17" x2="42.4" y2="17" />
+                <line x1="37.6" y1="20.5" x2="42.4" y2="20.5" />
+                <line x1="37.6" y1="24" x2="42.4" y2="24" />
+                <line x1="37.6" y1="27.5" x2="42.4" y2="27.5" />
+                <line x1="37.6" y1="31" x2="42.4" y2="31" />
+                <line x1="37.6" y1="34.5" x2="42.4" y2="34.5" />
+              </g>
+
+              {/* Sharp Flying-V Electric Guitar Body */}
+              <path
+                d="M35.5 34.5 L44.5 34.5 L55.5 64.5 C56.4 67.8 52.8 70.2 49.6 67.6 L40 56.5 L30.4 67.6 C27.2 70.2 23.6 67.8 24.5 64.5 Z"
+                fill={`url(#rks-body-${uid})`}
+                stroke="#FACC15"
+                strokeWidth="1.5"
+                strokeLinejoin="round"
+              />
+
+              {/* Glossy Flame Accent Strip */}
+              <path
+                d="M37 37.5 L43 37.5 L51 61 L46 57.5 L40 50.5 L34 57.5 L29 61 Z"
+                fill="#FFFFFF"
+                opacity="0.12"
+              />
+
+              {/* White Pickguard & Dual Humbuckers */}
+              <polygon
+                points="36.5,38 43.5,38 45.5,48 34.5,48"
+                fill="#F8FAFC"
+                opacity="0.92"
+              />
+              <rect
+                x="35.8"
+                y="39.5"
+                width="8.4"
+                height="2.8"
+                rx="0.8"
+                fill="#111827"
+                stroke="#FACC15"
+                strokeWidth="0.7"
+              />
+              <rect
+                x="35.8"
+                y="45.2"
+                width="8.4"
+                height="3.2"
+                rx="0.8"
+                fill="#111827"
+                stroke="#FACC15"
+                strokeWidth="0.7"
+              />
+              {/* Bridge & Gold Control Knobs */}
+              <rect x="35.5" y="51" width="9" height="2" rx="0.8" fill="#E4E4E7" />
+              <circle cx="47.2" cy="54.2" r="1.4" fill="#FACC15" stroke="#18181B" strokeWidth="0.6" />
+              <circle cx="49" cy="57.6" r="1.4" fill="#FACC15" stroke="#18181B" strokeWidth="0.6" />
+
+              {/* Gleaming Guitar Strings */}
+              <line x1="38.8" y1="12" x2="38.5" y2="51.5" stroke="#FEF08A" strokeWidth="0.65" strokeOpacity="0.9" />
+              <line x1="40" y1="12" x2="40" y2="51.5" stroke="#FFFFFF" strokeWidth="0.65" strokeOpacity="0.9" />
+              <line x1="41.2" y1="12" x2="41.5" y2="51.5" stroke="#FEF08A" strokeWidth="0.65" strokeOpacity="0.9" />
+            </g>
+
+            {/* Floating Gold Music Notes */}
+            <path
+              d="M15 27.5a2.4 2.4 0 1 1-1.4-2.2V16l10-2.3v9.3a2.4 2.4 0 1 1-1.4-2.2v-5l-7.2 1.7v10z"
+              fill="#FACC15"
+              stroke="#EA580C"
+              strokeWidth="0.7"
+              style={animate ? { animation: 'gift-sway 1.7s ease-in-out infinite', transformOrigin: '18px 23px' } : undefined}
+            />
+            <path
+              d="M64 62a2.2 2.2 0 1 1-1.3-2v-7.5l6.5-1.5v2.2l-5.2 1.2V62z"
+              fill="#FACC15"
+              stroke="#EA580C"
+              strokeWidth="0.7"
+              style={animate ? { animation: 'twinkle 1.5s ease-in-out infinite', transformOrigin: '64px 58px' } : undefined}
+            />
+
+            {/* Electric Lightning Bolt & Stage Sparks */}
+            <polygon
+              points="16,54 20.5,54 18.5,59 23,59 16.5,67 18,61.5 14,61.5"
+              fill="#FACC15"
+              stroke="#EF4444"
+              strokeWidth="0.7"
+              strokeLinejoin="round"
+              style={animate ? { animation: 'twinkle 1.3s ease-in-out infinite' } : undefined}
+            />
+            <path
+              d="M65 18l1.4 3.2 3.2 1.4-3.2 1.4-1.4 3.2-1.4-3.2-3.2-1.4 3.2-1.4z"
+              fill="#FEF08A"
+              style={animate ? { animation: 'twinkle 1.45s ease-in-out 0.3s infinite' } : undefined}
+            />
+          </svg>
+        );
+
       case 'rocket':
       default:
         return (

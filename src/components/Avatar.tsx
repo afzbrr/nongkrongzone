@@ -4,6 +4,7 @@ import type { BorderItem, Player } from '../types';
 import { useBorders } from '../context/BordersContext';
 import { resolveBorderVisual } from '../utils/borderStyles';
 import { getInitials, sanitizeMediaUrl } from '../utils/format';
+import { AppleEmoji } from './AppleEmoji';
 
 interface AvatarProps {
   player?: Pick<Player, 'name' | 'username' | 'avatar_url' | 'is_owner' | 'border_id' | 'has_blocked_me'> | null;
@@ -57,11 +58,21 @@ const AvatarComponent: React.FC<AvatarProps> = ({
               css_ring: null,
               icon_emoji: null,
             }
-          : isOwner
-            ? bordersById.get('FAIZ_OWNER') ||
-              Array.from(bordersById.values()).find((b) => b.is_owner_only) ||
-              null
-            : null)
+          : String(playerBorderId).toUpperCase() === 'ROCKSTAR'
+            ? {
+                id: 'ROCKSTAR',
+                name: 'ROCKSTAR GUITAR',
+                category: 'Musik',
+                price_coins: 4500,
+                is_owner_only: false,
+                css_ring: null,
+                icon_emoji: '🎸',
+              }
+            : isOwner
+              ? bordersById.get('FAIZ_OWNER') ||
+                Array.from(bordersById.values()).find((b) => b.is_owner_only) ||
+                null
+              : null)
       );
     }
     return isOwner
@@ -1036,6 +1047,44 @@ const AvatarComponent: React.FC<AvatarProps> = ({
           </svg>
         )}
 
+        {visual.effectKey === 'rockstar' && (
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 100 100"
+            className="absolute inset-0 w-full h-full z-[2] overflow-visible"
+            style={{ filter: 'drop-shadow(0 0 6px #EF4444)' }}
+          >
+            {/* Dark metallic guitar fretboard track */}
+            <circle cx="50" cy="50" r="46" fill="none" stroke="#18181B" strokeWidth="4.2" />
+            <circle
+              cx="50"
+              cy="50"
+              r="45.8"
+              fill="none"
+              stroke="url(#nzRockstarGrad)"
+              strokeWidth="2.4"
+              strokeDasharray="18 7 6 7"
+              strokeLinecap="round"
+              className="origin-center nz-spin-3s"
+            />
+            {/* Spinning golden lightning & star studs along the ring */}
+            <g className="origin-center nz-spin-4s">
+              {[0, 120, 240].map((deg) => (
+                <g key={deg} transform={`rotate(${deg} 50 50) translate(50 4.2)`}>
+                  <polygon points="1.2,-3.8 -2.2,0.5 0.4,0.5 -1,3.8 2.6,-0.6 0,-0.6" fill="#FACC15" stroke="#EA580C" strokeWidth="0.4" />
+                </g>
+              ))}
+            </g>
+            <defs>
+              <linearGradient id="nzRockstarGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stopColor="#EF4444" />
+                <stop offset="50%" stopColor="#FACC15" />
+                <stop offset="100%" stopColor="#F97316" />
+              </linearGradient>
+            </defs>
+          </svg>
+        )}
+
         {/* White Glossy Specular Highlight on Top of Main Ring */}
         <div
           aria-hidden="true"
@@ -1070,7 +1119,7 @@ const AvatarComponent: React.FC<AvatarProps> = ({
               className={`absolute left-1/2 leading-none pointer-events-none select-none z-20 nz-crown-rock ${crownClass}`}
               style={{ filter: 'drop-shadow(0 0 10px rgba(255, 214, 10, 0.95))' }}
             >
-              👑
+              <AppleEmoji emoji="👑" size={size >= 64 ? 24 : size >= 44 ? 15 : 11} />
             </span>
             {size >= 56 && (
               <>
@@ -1322,6 +1371,74 @@ const AvatarComponent: React.FC<AvatarProps> = ({
             <rect x="5" y="3" width="23" height="7" fill="#DC2626" />
             <rect x="5" y="10" width="23" height="7" fill="#FFFFFF" stroke="#E5E7EB" strokeWidth="0.6" />
           </svg>
+        )}
+
+        {/* ROCKSTAR GUITAR: Detailed Electric Guitar & Music Notes */}
+        {visual.effectKey === 'rockstar' && size >= 44 && (
+          <>
+            {/* Detailed Flying-V / Electric Guitar on right rim */}
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 42 56"
+              className={
+                size >= 64
+                  ? 'absolute -right-6 -bottom-1 w-10 h-14 z-20 pointer-events-none rotate-[14deg]'
+                  : 'absolute -right-3 -bottom-1 w-6 h-8 z-20 pointer-events-none rotate-[14deg]'
+              }
+              style={{
+                animation: 'float 1.7s ease-in-out infinite',
+                filter: 'drop-shadow(0 0 8px rgba(239,68,68,0.85))',
+              }}
+            >
+              <defs>
+                <linearGradient id="nzGuitarBody" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0%" stopColor="#EF4444" />
+                  <stop offset="55%" stopColor="#B91C1C" />
+                  <stop offset="100%" stopColor="#18181B" />
+                </linearGradient>
+              </defs>
+              {/* Headstock */}
+              <polygon points="27,3 35,2 33,10 28,11" fill="#18181B" stroke="#FACC15" strokeWidth="1" />
+              <circle cx="34" cy="4.2" r="1.1" fill="#FACC15" />
+              <circle cx="33.5" cy="7.2" r="1.1" fill="#FACC15" />
+              {/* Guitar Neck & Frets */}
+              <rect x="20.5" y="9" width="4.4" height="20" rx="1" transform="rotate(24 22.7 19)" fill="#27272A" stroke="#D4D4D8" strokeWidth="0.7" />
+              {/* Electric Guitar Body */}
+              <path
+                d="M17 25 L26 29 L31 45 C31 49 27 51 23 48 L17 42 L11 49 C7 50 5 46 7 41 L12 28 C13.5 25 15.2 24.4 17 25 Z"
+                fill="url(#nzGuitarBody)"
+                stroke="#FACC15"
+                strokeWidth="1.2"
+                strokeLinejoin="round"
+              />
+              {/* Pickguard & Pickups */}
+              <rect x="14.5" y="33" width="8" height="2.4" rx="0.8" transform="rotate(24 18.5 34.2)" fill="#F4F4F5" />
+              <rect x="13" y="37" width="8" height="2.4" rx="0.8" transform="rotate(24 17 38.2)" fill="#111827" stroke="#FACC15" strokeWidth="0.6" />
+              {/* Strings */}
+              <line x1="29.5" y1="9" x2="17" y2="39" stroke="#FDE047" strokeWidth="0.6" strokeOpacity="0.85" />
+              <line x1="30.8" y1="9.5" x2="18.5" y2="39.5" stroke="#FFFFFF" strokeWidth="0.55" strokeOpacity="0.8" />
+            </svg>
+
+            {/* Glowing Rock Note on top-left rim */}
+            {size >= 56 && (
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 24 24"
+                className="absolute -left-3.5 -top-2.5 w-6 h-6 z-20 pointer-events-none"
+                style={{
+                  animation: 'twinkle 1.5s ease-in-out infinite',
+                  filter: 'drop-shadow(0 0 6px #FACC15)',
+                }}
+              >
+                <path
+                  d="M9 17.5a2.5 2.5 0 1 1-1.5-2.3V6l11-2.5v10.2a2.5 2.5 0 1 1-1.5-2.3V6.8L9 8.6v8.9z"
+                  fill="#FACC15"
+                  stroke="#EA580C"
+                  strokeWidth="0.8"
+                />
+              </svg>
+            )}
+          </>
         )}
       </div>
     </div>
