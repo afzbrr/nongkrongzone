@@ -5396,7 +5396,7 @@ export async function createApp(): Promise<express.Express> {
         .eq('is_banned', false)
         .order('is_owner', { ascending: false })
         .order('created_at', { ascending: false })
-        .limit(50);
+        .limit(q ? 50 : 150);
 
       if (q) {
         const safeQ = q.replace(/[%_,()]/g, '');
@@ -5464,6 +5464,42 @@ export async function createApp(): Promise<express.Express> {
       return res.json({ players: (players || []).map((p) => normalizePlayer(p)) });
     } catch (err: any) {
       return res.status(500).json({ error: err?.message || 'Gagal memuat daftar blokir' });
+    }
+  });
+
+  // Lightweight cached list of all registered usernames for @mention recognition
+  let cachedUsernamesList: { ts: number; usernames: string[] } | null = null;
+  app.get('/api/players/usernames', async (_req: Request, res: Response) => {
+    const sb = getSupabase();
+    if (!sb) return res.status(503).json({ error: 'SUPABASE_NOT_CONFIGURED' });
+    try {
+      const now = Date.now();
+      if (cachedUsernamesList && now - cachedUsernamesList.ts < 15000) {
+        return res.json({ usernames: cachedUsernamesList.usernames });
+      }
+      const { data: rows, error } = await sb
+        .from('players')
+        .select('id, telegram_id, name, username, is_owner, is_banned')
+        .eq('is_banned', false)
+        .order('created_at', { ascending: false })
+        .limit(2000);
+      if (error) throw error;
+      const seen = new Set<string>();
+      const usernames: string[] = [];
+      for (const p of rows || []) {
+        if (!isValidRealTelegramPlayerRow(p)) continue;
+        const uname = String(p.username || '').trim();
+        if (!uname || uname === '-') continue;
+        const lower = uname.toLowerCase();
+        if (!seen.has(lower)) {
+          seen.add(lower);
+          usernames.push(uname);
+        }
+      }
+      cachedUsernamesList = { ts: now, usernames };
+      return res.json({ usernames });
+    } catch (err: any) {
+      return res.status(500).json({ error: err?.message || 'Gagal memuat daftar username' });
     }
   });
 
@@ -8140,8 +8176,12 @@ export async function createApp(): Promise<express.Express> {
         .limit(200);
 
       if (error) throw error;
-      const messages = await hydrateMessages(sb, rawMsgs || [], me.id);
-      return res.json({ peer: normalizedPeer, messages, blocked: false });
+      const roomKey = resolveRoomAppearanceKey(me.id, 'dm', peerId);
+      const [messages, appearance] = await Promise.all([
+        hydrateMessages(sb, rawMsgs || [], me.id),
+        loadRoomChatAppearance(sb, roomKey),
+      ]);
+      return res.json({ peer: normalizedPeer, messages, blocked: false, appearance, roomKey });
     } catch (err: any) {
       return res.status(500).json({ error: err?.message || 'Gagal memuat chat' });
     }
@@ -8165,7 +8205,8 @@ export async function createApp(): Promise<express.Express> {
         .maybeSingle();
       if (!membership) return res.status(403).json({ error: 'Kamu bukan anggota grup ini' });
 
-      const [{ data: group }, { data: memberRows }, { data: rawMsgs }] = await Promise.all([
+      const groupRoomKey = resolveRoomAppearanceKey(me.id, 'group', groupId);
+      const [{ data: group }, { data: memberRows }, { data: rawMsgs }, appearance] = await Promise.all([
         sb.from('chat_groups').select('*').eq('id', groupId).maybeSingle(),
         sb.from('group_members').select('player_id').eq('group_id', groupId),
         sb
@@ -8174,6 +8215,7 @@ export async function createApp(): Promise<express.Express> {
           .eq('group_id', groupId)
           .order('created_at', { ascending: true })
           .limit(200),
+        loadRoomChatAppearance(sb, groupRoomKey),
       ]);
 
       if (!group) return res.status(404).json({ error: 'Grup tidak ditemukan' });
@@ -8184,9 +8226,212 @@ export async function createApp(): Promise<express.Express> {
       const members = Array.from(playersMap.values()).map((m) => attachPresenceToPlayer(m, me));
       const messages = await hydrateMessages(sb, rawMsgs || [], me.id);
 
-      return res.json({ group: { ...group, members }, messages });
+      return res.json({
+        group: { ...group, members },
+        messages,
+        appearance,
+        roomKey: groupRoomKey,
+      });
     } catch (err: any) {
       return res.status(500).json({ error: err?.message || 'Gagal memuat grup' });
+    }
+  });
+
+  const ALLOWED_CHAT_THEME_IDS = new Set([
+    'cotton-candy',
+    'sakura-milk',
+    'peach-boba',
+    'lavender-cloud',
+    'matcha-berry',
+    'midnight-cyber',
+    'emerald-tactical',
+    'crimson-carbon',
+    'cobalt-storm',
+    'noir-gold',
+  ]);
+  const ALLOWED_CHAT_WALLPAPER_IDS = new Set([
+    'wp-sweet-ribbon',
+    'wp-fluffy-cloud',
+    'wp-sakura-breeze',
+    'wp-strawberry-boba',
+    'wp-butterfly-garden',
+    'wp-topo-stealth',
+    'wp-nebula-orbit',
+    'wp-ocean-waves',
+    'wp-cyber-trace',
+    'wp-arctic-aurora',
+  ]);
+
+  function resolveRoomAppearanceKey(
+    myId: string,
+    targetType: 'dm' | 'group',
+    targetId: string
+  ): string {
+    if (targetType === 'group') return `group:${targetId}`;
+    return `dm:${[myId, targetId].sort().join(':')}`;
+  }
+
+  function sanitizeChatAppearanceInput(raw: any) {
+    const rawTheme = typeof raw?.chatThemeId === 'string' ? raw.chatThemeId.trim() : '';
+    const rawWallpaper = typeof raw?.wallpaperId === 'string' ? raw.wallpaperId.trim() : '';
+    const customWallpaperUrl = sanitizeUrl(raw?.customWallpaperUrl);
+    const wallpaperDim = typeof raw?.wallpaperDim === 'boolean' ? raw.wallpaperDim : true;
+
+    const chatThemeId = rawTheme && ALLOWED_CHAT_THEME_IDS.has(rawTheme) ? rawTheme : null;
+    const wallpaperId =
+      !customWallpaperUrl && rawWallpaper && ALLOWED_CHAT_WALLPAPER_IDS.has(rawWallpaper)
+        ? rawWallpaper
+        : null;
+
+    return {
+      chatThemeId,
+      wallpaperId,
+      customWallpaperUrl,
+      wallpaperDim,
+    };
+  }
+
+  async function loadRoomChatAppearance(sb: SupabaseClient, roomKey: string) {
+    const { data: row } = await sb
+      .from('notifications')
+      .select('message, from_player_id, created_at')
+      .eq('type', 'chat_appearance')
+      .eq('title', roomKey)
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (!row || typeof row.message !== 'string') return null;
+    try {
+      const parsed = JSON.parse(row.message);
+      return sanitizeChatAppearanceInput(parsed);
+    } catch {
+      return null;
+    }
+  }
+
+  // Get shared chat theme & wallpaper for a DM or Group
+  app.get('/api/chat/appearance', async (req: Request, res: Response) => {
+    const sb = getSupabase();
+    if (!sb) return res.status(503).json({ error: 'SUPABASE_NOT_CONFIGURED' });
+    try {
+      const me = await ensureOwnerAndResolvePlayer(sb, req);
+      const targetType = String(req.query.target_type || '').trim() as 'dm' | 'group';
+      const targetId = String(req.query.target_id || '').trim();
+      if ((targetType !== 'dm' && targetType !== 'group') || !isUuid(targetId)) {
+        return res.status(400).json({ error: 'Target obrolan tidak valid' });
+      }
+
+      if (targetType === 'group') {
+        const { data: membership } = await sb
+          .from('group_members')
+          .select('id')
+          .eq('group_id', targetId)
+          .eq('player_id', me.id)
+          .maybeSingle();
+        if (!membership) return res.status(403).json({ error: 'Kamu bukan anggota grup ini' });
+      } else {
+        const { data: peer } = await sb.from('players').select('id').eq('id', targetId).maybeSingle();
+        if (!peer) return res.status(404).json({ error: 'Pengguna tidak ditemukan' });
+      }
+
+      const roomKey = resolveRoomAppearanceKey(me.id, targetType, targetId);
+      const appearance = await loadRoomChatAppearance(sb, roomKey);
+      return res.json({ appearance, roomKey });
+    } catch (err: any) {
+      if (err?.status === 401) return res.status(401).json({ error: err.message });
+      return res.status(500).json({ error: err?.message || 'Gagal memuat tampilan obrolan' });
+    }
+  });
+
+  // Update & broadcast shared chat theme & wallpaper for a DM or Group
+  app.put('/api/chat/appearance', async (req: Request, res: Response) => {
+    const sb = getSupabase();
+    if (!sb) return res.status(503).json({ error: 'SUPABASE_NOT_CONFIGURED' });
+    try {
+      const me = await ensureOwnerAndResolvePlayer(sb, req);
+      if ((me as any).is_guest) {
+        return res.status(401).json({ error: 'Silakan login terlebih dahulu' });
+      }
+
+      const targetType = String(req.body?.target_type || '').trim() as 'dm' | 'group';
+      const targetId = String(req.body?.target_id || '').trim();
+      if ((targetType !== 'dm' && targetType !== 'group') || !isUuid(targetId)) {
+        return res.status(400).json({ error: 'Target obrolan tidak valid' });
+      }
+
+      let recipientIds: string[] = [];
+      if (targetType === 'group') {
+        const { data: membership } = await sb
+          .from('group_members')
+          .select('id')
+          .eq('group_id', targetId)
+          .eq('player_id', me.id)
+          .maybeSingle();
+        if (!membership) return res.status(403).json({ error: 'Kamu bukan anggota grup ini' });
+
+        const { data: memberRows } = await sb
+          .from('group_members')
+          .select('player_id')
+          .eq('group_id', targetId);
+        recipientIds = Array.from(
+          new Set([me.id, ...(memberRows || []).map((m: any) => String(m.player_id)).filter(Boolean)])
+        );
+      } else {
+        const { data: peer } = await sb.from('players').select('id').eq('id', targetId).maybeSingle();
+        if (!peer) return res.status(404).json({ error: 'Pengguna tidak ditemukan' });
+        const blocks = await getBlockedSet(sb, me.id);
+        if (blocks.anyBlocked.has(targetId)) {
+          return res.status(403).json({ error: 'Tidak dapat mengubah tema obrolan yang diblokir' });
+        }
+        recipientIds = Array.from(new Set([me.id, targetId]));
+      }
+
+      const appearance = sanitizeChatAppearanceInput(req.body);
+      const roomKey = resolveRoomAppearanceKey(me.id, targetType, targetId);
+      const isDefaultReset =
+        !appearance.chatThemeId && !appearance.wallpaperId && !appearance.customWallpaperUrl;
+
+      await sb
+        .from('notifications')
+        .delete()
+        .eq('type', 'chat_appearance')
+        .eq('title', roomKey);
+
+      const savedPayload = {
+        ...appearance,
+        updatedBy: me.id,
+        updatedAt: new Date().toISOString(),
+      };
+
+      const { error: insertErr } = await sb.from('notifications').insert({
+        user_id: null,
+        to_player_id: null,
+        from_player_id: me.id,
+        type: 'chat_appearance',
+        title: roomKey,
+        message: JSON.stringify(savedPayload),
+        post_id: null,
+        is_read: true,
+      });
+      if (insertErr) throw insertErr;
+
+      const wsPayload = {
+        roomKey,
+        target_type: targetType,
+        target_id: targetId,
+        appearance,
+        is_reset: isDefaultReset,
+        updated_by: compactPlayerForClient(me),
+      };
+      for (const pid of recipientIds) {
+        broadcastToPlayer(pid, 'chat:appearance', wsPayload);
+      }
+
+      return res.json({ ok: true, roomKey, appearance });
+    } catch (err: any) {
+      if (err?.status === 401) return res.status(401).json({ error: err.message });
+      return res.status(500).json({ error: err?.message || 'Gagal menyinkronkan tema obrolan' });
     }
   });
 
@@ -8555,6 +8800,7 @@ export async function createApp(): Promise<express.Express> {
     'post_meta',
     'chat_pin',
     'chat_hidden',
+    'chat_appearance',
     'border_drop_meta',
     'gift_drop_meta',
     'gift_bag',
@@ -8569,7 +8815,7 @@ export async function createApp(): Promise<express.Express> {
     'nobar_msg_react',
   ]);
   const INTERNAL_NOTIF_FILTER =
-    'type.is.null,type.not.in.(post_view,post_pin,post_meta,chat_pin,chat_hidden,border_drop_meta,gift_drop_meta,gift_bag,gift_pin,gift_order,msg_react,presence_seen,presence_privacy,border_owned,nobar_room,nobar_msg,nobar_msg_react)';
+    'type.is.null,type.not.in.(post_view,post_pin,post_meta,chat_pin,chat_hidden,chat_appearance,border_drop_meta,gift_drop_meta,gift_bag,gift_pin,gift_order,msg_react,presence_seen,presence_privacy,border_owned,nobar_room,nobar_msg,nobar_msg_react)';
 
   app.get('/api/notifications', async (req: Request, res: Response) => {
     const sb = getSupabase();

@@ -6,16 +6,21 @@ import {
   openProtectedExternalUrl,
   tokenizeRichText,
 } from '../utils/links';
+import { useKnownUsers } from '../context/KnownUsersContext';
+import { useTheme } from '../context/ThemeContext';
 import { AppleEmojiText } from './AppleEmoji';
 
 interface RichCaptionProps {
   text?: string | null;
   onSelectUsername?: (username: string) => void;
+  allowMentionPreview?: boolean;
+  isLightSurface?: boolean;
   className?: string;
   parseMentions?: boolean;
   inline?: boolean;
   textStyle?: React.CSSProperties;
   linkStyle?: React.CSSProperties;
+  mentionStyle?: React.CSSProperties;
 }
 
 const blockCopyAndContext = (e: React.SyntheticEvent) => {
@@ -134,34 +139,71 @@ const DanaKagetProtectedLink: React.FC<{ href: string; inline?: boolean }> = ({ 
 export const RichCaption: React.FC<RichCaptionProps> = ({
   text,
   onSelectUsername,
+  allowMentionPreview = false,
+  isLightSurface,
   className = '',
   parseMentions = true,
   inline = false,
   textStyle,
   linkStyle,
+  mentionStyle,
 }) => {
+  const { resolveCanonicalUsername } = useKnownUsers();
+  const { theme } = useTheme();
+
   if (!text) return null;
 
-  const tokens = tokenizeRichText(text, { parseMentions: parseMentions && Boolean(onSelectUsername) });
+  const onLightBg = isLightSurface ?? theme.isLight;
+  const shouldParseMentions = parseMentions && (Boolean(onSelectUsername) || allowMentionPreview);
+  const tokens = tokenizeRichText(text, { parseMentions: shouldParseMentions });
   const hasDanaKaget = tokens.some((tok) => tok.type === 'link' && isDanaKagetUrl(tok.href));
+
+  const registeredMentionColor = onLightBg ? '#0284C7' : '#38BDF8';
+  const unregisteredMentionColor = onLightBg ? 'var(--nz-text)' : '#FFFFFF';
 
   const content = tokens.map((tok, idx) => {
     if (tok.type === 'mention') {
+      const canonical = resolveCanonicalUsername(tok.username);
+      if (canonical) {
+        if (onSelectUsername) {
+          return (
+            <button
+              key={`${idx}-m-${tok.username}`}
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onSelectUsername(canonical);
+              }}
+              className="relative z-30 inline font-semibold hover:underline cursor-pointer focus:outline-none"
+              style={mentionStyle || { color: registeredMentionColor }}
+            >
+              {tok.value}
+            </button>
+          );
+        }
+        return (
+          <span
+            key={`${idx}-m-${tok.username}`}
+            className="font-semibold"
+            style={mentionStyle || { color: registeredMentionColor }}
+          >
+            {tok.value}
+          </span>
+        );
+      }
+
+      // Username tidak ada di mini app: tampil putih (atau gelap hanya jika latar putih terang agar tetap terbaca) & tidak bisa diklik
       return (
-        <button
-          key={`${idx}-m-${tok.username}`}
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            onSelectUsername?.(tok.username);
-          }}
-          className="font-medium hover:underline focus:outline-none"
-          style={linkStyle || { color: 'var(--nz-accent-text)' }}
+        <span
+          key={`${idx}-u-${tok.username}`}
+          className="font-normal"
+          style={{ color: unregisteredMentionColor }}
         >
           {tok.value}
-        </button>
+        </span>
       );
     }
+
     if (tok.type === 'link') {
       if (isDanaKagetUrl(tok.href)) {
         return <DanaKagetProtectedLink key={`${idx}-dk`} href={tok.href} inline={inline} />;
@@ -214,4 +256,3 @@ export const RichCaption: React.FC<RichCaptionProps> = ({
     </p>
   );
 };
-

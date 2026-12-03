@@ -2853,6 +2853,7 @@ export const NobarView: React.FC<NobarViewProps> = ({
                   >
                     <SwipeToReplyRow
                       onReply={() => triggerNobarReply(msg)}
+                      direction={isMine ? 'left' : 'right'}
                       accentColor="#E5C158"
                       className="w-full"
                     >

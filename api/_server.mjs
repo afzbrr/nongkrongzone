@@ -4237,7 +4237,7 @@ async function createApp() {
         const me = await resolveViewerOrGuest(sb, req);
         await ensurePresenceCaches(sb);
         const q = typeof req.query.q === "string" ? req.query.q.trim() : "";
-        let query = sb.from("players").select("*").eq("is_banned", false).order("is_owner", { ascending: false }).order("created_at", { ascending: false }).limit(50);
+        let query = sb.from("players").select("*").eq("is_banned", false).order("is_owner", { ascending: false }).order("created_at", { ascending: false }).limit(q ? 50 : 150);
         if (q) {
           const safeQ = q.replace(/[%_,()]/g, "");
           if (safeQ) {
@@ -4288,6 +4288,35 @@ async function createApp() {
         return res.json({ players: (players || []).map((p) => normalizePlayer(p)) });
       } catch (err) {
         return res.status(500).json({ error: err?.message || "Gagal memuat daftar blokir" });
+      }
+    });
+    let cachedUsernamesList = null;
+    app.get("/api/players/usernames", async (_req, res) => {
+      const sb = getSupabase();
+      if (!sb) return res.status(503).json({ error: "SUPABASE_NOT_CONFIGURED" });
+      try {
+        const now = Date.now();
+        if (cachedUsernamesList && now - cachedUsernamesList.ts < 15e3) {
+          return res.json({ usernames: cachedUsernamesList.usernames });
+        }
+        const { data: rows, error } = await sb.from("players").select("id, telegram_id, name, username, is_owner, is_banned").eq("is_banned", false).order("created_at", { ascending: false }).limit(2e3);
+        if (error) throw error;
+        const seen = /* @__PURE__ */ new Set();
+        const usernames = [];
+        for (const p of rows || []) {
+          if (!isValidRealTelegramPlayerRow(p)) continue;
+          const uname = String(p.username || "").trim();
+          if (!uname || uname === "-") continue;
+          const lower = uname.toLowerCase();
+          if (!seen.has(lower)) {
+            seen.add(lower);
+            usernames.push(uname);
+          }
+        }
+        cachedUsernamesList = { ts: now, usernames };
+        return res.json({ usernames });
+      } catch (err) {
+        return res.status(500).json({ error: err?.message || "Gagal memuat daftar username" });
       }
     });
     app.get("/api/players/:identifier", async (req, res) => {

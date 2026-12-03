@@ -10,6 +10,7 @@ import {
   MessageSquarePlus,
   Mic,
   MoreVertical,
+  Palette,
   Pin,
   Reply,
   Send,
@@ -24,9 +25,20 @@ import type { ChatGroup, ConversationItem, Message, Player } from '../types';
 import { api, uploadMediaFile } from '../services/api';
 import { formatClockTime, formatLastSeenWib, formatRelativeTime, sanitizeMediaUrl } from '../utils/format';
 import { maskDanaKagetUrlsInPreview } from '../utils/links';
+import {
+  DEFAULT_CHAT_APPEARANCE,
+  getChatAppearanceRoomKey,
+  getChatThemeById,
+  getChatWallpaperById,
+  loadChatAppearance,
+  normalizeChatAppearance,
+  saveChatAppearance,
+  type ChatAppearanceConfig,
+} from '../utils/chatAppearance';
 import { Avatar } from './Avatar';
 import { AppleEmoji, AppleEmojiText } from './AppleEmoji';
 import { AppleEmojiPicker } from './AppleEmojiPicker';
+import { ChatAppearanceSheet, type ChatAppearanceTargetOption } from './ChatAppearanceSheet';
 import { OwnerBadge } from './PlayerBadges';
 import { RichCaption } from './RichCaption';
 import { SwipeToReplyRow } from './SwipeToReplyRow';
@@ -115,12 +127,17 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const [sending, setSending] = useState(false);
   const [selectedMsgId, setSelectedMsgId] = useState<string | null>(null);
 
-  // Modals: New DM, New Group, Add Member
+  // Modals: New DM, New Group, Add Member, Chat Appearance
   const [newDmOpen, setNewDmOpen] = useState(false);
   const [newGroupOpen, setNewGroupOpen] = useState(false);
   const [groupName, setGroupName] = useState('');
   const [selectedGroupMemberIds, setSelectedGroupMemberIds] = useState<string[]>([]);
   const [addMemberOpen, setAddMemberOpen] = useState(false);
+  const [appearanceSheetOpen, setAppearanceSheetOpen] = useState(false);
+  const [appearanceTargetOverride, setAppearanceTargetOverride] =
+    useState<ChatAppearanceTargetOption | null>(null);
+  const [savingAppearance, setSavingAppearance] = useState(false);
+  const [appearanceByRoom, setAppearanceByRoom] = useState<Record<string, ChatAppearanceConfig>>({});
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const composerInputRef = useRef<HTMLInputElement | null>(null);
@@ -137,6 +154,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const typingTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
   const lastTypingSentAtRef = useRef<number>(0);
   const stopTypingEmitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const conversationsRef = useRef<ConversationItem[]>(conversations);
+  conversationsRef.current = conversations;
+  const activeGroupRef = useRef<ChatGroup | null>(activeGroup);
+  activeGroupRef.current = activeGroup;
 
   const triggerReply = (msg: Message) => {
     setReplyTarget(msg);
@@ -187,7 +208,159 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
   useEffect(() => {
     loadConversations();
+    setAppearanceByRoom({});
   }, [currentUser.id]);
+
+  const availableAppearanceTargets = useMemo<ChatAppearanceTargetOption[]>(() => {
+    const out: ChatAppearanceTargetOption[] = [];
+    for (const c of conversations) {
+      if (c.type === 'dm' && c.peer && !c.peer.has_blocked_me) {
+        out.push({ type: 'dm', id: c.id, label: c.peer.name || `@${c.peer.username}` });
+      } else if (c.type === 'group' && c.group) {
+        out.push({ type: 'group', id: c.id, label: c.group.name || 'Grup' });
+      }
+    }
+    return out;
+  }, [conversations]);
+
+  const activeThreadAppearanceTarget = useMemo<ChatAppearanceTargetOption | null>(() => {
+    if (activeDmPeer) {
+      return {
+        type: 'dm',
+        id: activeDmPeer.id,
+        label: activeDmPeer.has_blocked_me ? 'Pengguna' : activeDmPeer.name || `@${activeDmPeer.username}`,
+      };
+    }
+    if (activeGroup) {
+      return {
+        type: 'group',
+        id: activeGroup.id,
+        label: activeGroup.name || 'Grup',
+      };
+    }
+    return null;
+  }, [activeDmPeer, activeGroup]);
+
+  const effectiveAppearanceTarget: ChatAppearanceTargetOption | null =
+    activeThreadAppearanceTarget || appearanceTargetOverride;
+
+  const activeRoomKey = activeThreadAppearanceTarget
+    ? getChatAppearanceRoomKey(
+        currentUser.id,
+        activeThreadAppearanceTarget.type,
+        activeThreadAppearanceTarget.id
+      )
+    : null;
+
+  const sheetRoomKey = effectiveAppearanceTarget
+    ? getChatAppearanceRoomKey(
+        currentUser.id,
+        effectiveAppearanceTarget.type,
+        effectiveAppearanceTarget.id
+      )
+    : null;
+
+  const chatAppearance: ChatAppearanceConfig = activeRoomKey
+    ? appearanceByRoom[activeRoomKey] || loadChatAppearance(currentUser.id, activeRoomKey)
+    : DEFAULT_CHAT_APPEARANCE;
+
+  const sheetAppearance: ChatAppearanceConfig = sheetRoomKey
+    ? appearanceByRoom[sheetRoomKey] || loadChatAppearance(currentUser.id, sheetRoomKey)
+    : DEFAULT_CHAT_APPEARANCE;
+
+  const activeChatTheme = useMemo(
+    () => getChatThemeById(chatAppearance.chatThemeId),
+    [chatAppearance.chatThemeId]
+  );
+  const activeChatWallpaper = useMemo(
+    () => getChatWallpaperById(chatAppearance.wallpaperId),
+    [chatAppearance.wallpaperId]
+  );
+  const hasCustomFeedWallpaper = Boolean(chatAppearance.customWallpaperUrl || activeChatWallpaper);
+  const feedWallpaperStyle: React.CSSProperties = chatAppearance.customWallpaperUrl
+    ? {
+        backgroundImage: chatAppearance.wallpaperDim
+          ? `linear-gradient(rgba(0, 0, 0, 0.42), rgba(0, 0, 0, 0.42)), url("${chatAppearance.customWallpaperUrl}")`
+          : `url("${chatAppearance.customWallpaperUrl}")`,
+        backgroundSize: 'cover',
+        backgroundPosition: 'center',
+        backgroundRepeat: 'no-repeat',
+      }
+    : activeChatWallpaper
+      ? {
+          backgroundColor: activeChatWallpaper.backgroundColor,
+          backgroundImage: activeChatWallpaper.backgroundImage,
+          backgroundSize: activeChatWallpaper.backgroundSize,
+          backgroundRepeat: activeChatWallpaper.backgroundRepeat,
+        }
+      : {
+          background:
+            'radial-gradient(120% 45% at 50% 0%, color-mix(in srgb, var(--nz-accent) 7%, transparent) 0%, transparent 70%)',
+        };
+
+  const openAppearanceSheet = async (explicitTarget?: ChatAppearanceTargetOption | null) => {
+    const resolvedTarget =
+      explicitTarget || activeThreadAppearanceTarget || availableAppearanceTargets[0] || null;
+    setAppearanceTargetOverride(explicitTarget || (activeThreadAppearanceTarget ? null : resolvedTarget));
+    setAppearanceSheetOpen(true);
+
+    if (resolvedTarget) {
+      const rk = getChatAppearanceRoomKey(currentUser.id, resolvedTarget.type, resolvedTarget.id);
+      try {
+        const res = await api.getChatAppearance(resolvedTarget.type, resolvedTarget.id);
+        const normalized = normalizeChatAppearance(res.appearance || DEFAULT_CHAT_APPEARANCE);
+        setAppearanceByRoom((prev) => ({ ...prev, [res.roomKey || rk]: normalized }));
+        saveChatAppearance(currentUser.id, normalized, res.roomKey || rk);
+      } catch {
+        // fallback to cached state
+      }
+    }
+  };
+
+  const handleChangeChatAppearance = async (
+    next: ChatAppearanceConfig
+  ): Promise<{ ok: boolean; error?: string }> => {
+    if (!effectiveAppearanceTarget || !sheetRoomKey) {
+      return {
+        ok: false,
+        error: 'Buka salah satu chat atau grup dulu agar tema bisa tersinkronisasi.',
+      };
+    }
+
+    const normalizedNext = normalizeChatAppearance(next);
+    const prevSnapshot = appearanceByRoom[sheetRoomKey];
+
+    setAppearanceByRoom((prev) => ({ ...prev, [sheetRoomKey]: normalizedNext }));
+    saveChatAppearance(currentUser.id, normalizedNext, sheetRoomKey);
+    setSavingAppearance(true);
+
+    try {
+      const res = await api.updateChatAppearance({
+        target_type: effectiveAppearanceTarget.type,
+        target_id: effectiveAppearanceTarget.id,
+        chatThemeId: normalizedNext.chatThemeId,
+        wallpaperId: normalizedNext.wallpaperId,
+        customWallpaperUrl: normalizedNext.customWallpaperUrl,
+        wallpaperDim: normalizedNext.wallpaperDim,
+      });
+      const synced = normalizeChatAppearance(res.appearance);
+      const rk = res.roomKey || sheetRoomKey;
+      setAppearanceByRoom((prev) => ({ ...prev, [rk]: synced }));
+      saveChatAppearance(currentUser.id, synced, rk);
+      return { ok: true };
+    } catch (err: any) {
+      if (prevSnapshot) {
+        setAppearanceByRoom((prev) => ({ ...prev, [sheetRoomKey]: prevSnapshot }));
+        saveChatAppearance(currentUser.id, prevSnapshot, sheetRoomKey);
+      }
+      return {
+        ok: false,
+        error: err?.message || 'Gagal menyinkronkan tema chat',
+      };
+    } finally {
+      setSavingAppearance(false);
+    }
+  };
 
   useEffect(() => {
     if (initialDmPeer) {
@@ -202,6 +375,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
     activeThreadKeyRef.current = `dm:${peer.id}`;
     setActiveGroup(null);
     setActiveDmPeer(peer);
+    setAppearanceTargetOverride(null);
     setReplyTarget(null);
     setSelectedMsgId(null);
     setThreadMenuOpen(false);
@@ -212,6 +386,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
       setActiveDmPeer(res.peer);
       setMessages(res.messages);
       setThreadBlocked(res.blocked);
+      const rk = res.roomKey || getChatAppearanceRoomKey(currentUser.id, 'dm', res.peer.id);
+      const normalized = normalizeChatAppearance(res.appearance || DEFAULT_CHAT_APPEARANCE);
+      setAppearanceByRoom((prev) => ({ ...prev, [rk]: normalized }));
+      saveChatAppearance(currentUser.id, normalized, rk);
       loadConversations();
     } finally {
       setLoadingThread(false);
@@ -222,6 +400,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
     activeThreadKeyRef.current = `group:${group.id}`;
     setActiveDmPeer(null);
     setActiveGroup(group);
+    setAppearanceTargetOverride(null);
     setThreadBlocked(false);
     setReplyTarget(null);
     setSelectedMsgId(null);
@@ -232,6 +411,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
       const res = await api.getGroupMessages(group.id);
       setActiveGroup(res.group);
       setMessages(res.messages);
+      const rk = res.roomKey || getChatAppearanceRoomKey(currentUser.id, 'group', res.group.id);
+      const normalized = normalizeChatAppearance(res.appearance || DEFAULT_CHAT_APPEARANCE);
+      setAppearanceByRoom((prev) => ({ ...prev, [rk]: normalized }));
+      saveChatAppearance(currentUser.id, normalized, rk);
     } finally {
       setLoadingThread(false);
     }
@@ -353,6 +536,20 @@ export const ChatView: React.FC<ChatViewProps> = ({
         );
       }
       loadConversations();
+    } else if (event === 'chat:appearance' && payload?.roomKey) {
+      const rk = String(payload.roomKey);
+      const isValidDm =
+        rk.startsWith('dm:') && rk.slice(3).split(':').includes(currentUser.id);
+      const groupIdPart = rk.startsWith('group:') ? rk.slice(6) : '';
+      const isValidGroup =
+        Boolean(groupIdPart) &&
+        (activeGroupRef.current?.id === groupIdPart ||
+          conversationsRef.current.some((c) => c.type === 'group' && c.id === groupIdPart));
+      if (isValidDm || isValidGroup) {
+        const normalized = normalizeChatAppearance(payload.appearance || DEFAULT_CHAT_APPEARANCE);
+        setAppearanceByRoom((prev) => ({ ...prev, [rk]: normalized }));
+        saveChatAppearance(currentUser.id, normalized, rk);
+      }
     }
   }, [wsEvents?.seq]);
 
@@ -1061,6 +1258,20 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   <button
                     type="button"
                     onClick={() => {
+                      setThreadMenuOpen(false);
+                      void openAppearanceSheet();
+                    }}
+                    className="min-w-[38px] min-h-[38px] flex items-center justify-center rounded-[11px] hover:opacity-80 nz-press"
+                    style={{ color: activeChatTheme ? activeChatTheme.accentText : 'var(--nz-text-muted)' }}
+                    aria-label="Tema dan wallpaper chat"
+                    title="Tema & Wallpaper Chat"
+                  >
+                    <Palette className="w-[17px] h-[17px]" strokeWidth={1.75} />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
                       setConfirmDeleteChatKey(null);
                       setThreadMenuOpen((v) => !v);
                     }}
@@ -1081,9 +1292,22 @@ export const ChatView: React.FC<ChatViewProps> = ({
                         }}
                       />
                       <div
-                        className="absolute right-1 top-10 z-30 w-48 border rounded-[12px] overflow-hidden py-1 shadow-lg"
+                        className="absolute right-1 top-10 z-30 w-52 border rounded-[12px] overflow-hidden py-1 shadow-lg"
                         style={{ background: 'var(--nz-modal-bg)', borderColor: 'var(--nz-border)' }}
                       >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setThreadMenuOpen(false);
+                            void openAppearanceSheet();
+                          }}
+                          className="w-full px-3.5 py-2.5 text-left text-[13px] flex items-center gap-2.5 hover:opacity-80"
+                          style={{ color: activeChatTheme ? activeChatTheme.accentText : 'var(--nz-text)' }}
+                        >
+                          <Palette className="w-4 h-4 shrink-0" strokeWidth={1.6} />
+                          <span>Tema & Wallpaper Chat</span>
+                        </button>
+
                         <button
                           type="button"
                           disabled={togglingPinKey === activePinKey}
@@ -1156,10 +1380,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
           {/* Messages Feed */}
           <div
             className="flex-1 overflow-y-auto overflow-x-hidden px-3 py-3.5 flex flex-col gap-2.5"
-            style={{
-              background:
-                'radial-gradient(120% 45% at 50% 0%, color-mix(in srgb, var(--nz-accent) 7%, transparent) 0%, transparent 70%)',
-            }}
+            style={feedWallpaperStyle}
           >
             {loadingThread ? (
               <div className="py-12 text-center text-[13px]" style={{ color: 'var(--nz-text-muted)' }}>
@@ -1189,8 +1410,15 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 )}
               </div>
             ) : messages.length === 0 ? (
-              <div className="py-16 text-center text-[13px]" style={{ color: 'var(--nz-text-muted)' }}>
-                Belum ada pesan. Mulai obrolan sekarang.
+              <div className="py-16 flex justify-center">
+                <span
+                  className={`text-[13px] px-4 py-2 rounded-full ${
+                    hasCustomFeedWallpaper ? 'bg-black/50 text-white backdrop-blur-xs' : ''
+                  }`}
+                  style={hasCustomFeedWallpaper ? undefined : { color: 'var(--nz-text-muted)' }}
+                >
+                  Belum ada pesan. Mulai obrolan sekarang.
+                </span>
               </div>
             ) : (
               messages.map((msg) => {
@@ -1231,7 +1459,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   >
                     <SwipeToReplyRow
                       onReply={() => triggerReply(msg)}
-                      accentColor="var(--nz-accent-text)"
+                      direction={isMine ? 'left' : 'right'}
+                      accentColor={activeChatTheme?.accentText || 'var(--nz-accent-text)'}
                       className="w-full"
                     >
                       <div className={`flex flex-col ${isMine ? 'items-end' : 'items-start'}`}>
@@ -1239,7 +1468,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                       <div className="flex items-center gap-1.5 ml-2 mb-0.5">
                         <span
                           className="text-[11px] font-semibold"
-                          style={{ color: 'var(--nz-accent-text)' }}
+                          style={{ color: activeChatTheme?.accentText || 'var(--nz-accent-text)' }}
                         >
                           <AppleEmojiText text={msg.sender?.name || 'Anggota'} size={12} />
                         </span>
@@ -1265,15 +1494,18 @@ export const ChatView: React.FC<ChatViewProps> = ({
                         style={
                           isMine
                             ? {
-                                background:
-                                  'linear-gradient(135deg, var(--nz-bubble-mine-bg) 0%, color-mix(in srgb, var(--nz-bubble-mine-bg) 88%, #000) 100%)',
-                                color: 'var(--nz-bubble-mine-text)',
-                                borderColor: 'transparent',
+                                background: activeChatTheme
+                                  ? activeChatTheme.mineBg
+                                  : 'linear-gradient(135deg, var(--nz-bubble-mine-bg) 0%, color-mix(in srgb, var(--nz-bubble-mine-bg) 88%, #000) 100%)',
+                                color: activeChatTheme ? activeChatTheme.mineText : 'var(--nz-bubble-mine-text)',
+                                borderColor: activeChatTheme ? activeChatTheme.mineBorder : 'transparent',
                               }
                             : {
-                                background: 'var(--nz-bubble-other-bg)',
-                                color: 'var(--nz-bubble-other-text)',
-                                borderColor: 'color-mix(in srgb, var(--nz-border) 85%, transparent)',
+                                background: activeChatTheme ? activeChatTheme.otherBg : 'var(--nz-bubble-other-bg)',
+                                color: activeChatTheme ? activeChatTheme.otherText : 'var(--nz-bubble-other-text)',
+                                borderColor: activeChatTheme
+                                  ? activeChatTheme.otherBorder
+                                  : 'color-mix(in srgb, var(--nz-border) 85%, transparent)',
                               }
                         }
                       >
@@ -1282,7 +1514,9 @@ export const ChatView: React.FC<ChatViewProps> = ({
                           <div
                             className="mb-1.5 px-2.5 py-1.5 rounded-[12px] text-[11.5px]"
                             style={{
-                              background: isMine ? 'rgba(0, 0, 0, 0.14)' : 'rgba(255, 255, 255, 0.06)',
+                              background: isMine
+                                ? activeChatTheme?.quoteMineBg || 'rgba(0, 0, 0, 0.14)'
+                                : activeChatTheme?.quoteOtherBg || 'rgba(255, 255, 255, 0.06)',
                             }}
                           >
                             <div className="font-semibold text-[11px] opacity-90">
@@ -1328,7 +1562,11 @@ export const ChatView: React.FC<ChatViewProps> = ({
                             text={msg.text}
                             parseMentions={false}
                             textStyle={{ color: 'inherit' }}
-                            linkStyle={{ color: isMine ? '#FFFFFF' : 'var(--nz-accent-text)' }}
+                            linkStyle={{
+                              color: isMine
+                                ? activeChatTheme?.mineText || '#FFFFFF'
+                                : activeChatTheme?.accentText || 'var(--nz-accent-text)',
+                            }}
                             className="text-[13.5px] leading-[1.45]"
                           />
                         )}
@@ -1455,9 +1693,9 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 <div
                   className="px-3.5 py-2 rounded-[16px] border text-[12px] flex items-center gap-2"
                   style={{
-                    background: 'var(--nz-bubble-other-bg)',
-                    borderColor: 'var(--nz-border)',
-                    color: 'var(--nz-text-muted)',
+                    background: activeChatTheme ? activeChatTheme.otherBg : 'var(--nz-bubble-other-bg)',
+                    borderColor: activeChatTheme ? activeChatTheme.otherBorder : 'var(--nz-border)',
+                    color: activeChatTheme ? activeChatTheme.otherText : 'var(--nz-text-muted)',
                   }}
                 >
                   <span className="inline-flex items-center gap-1">
@@ -1494,11 +1732,16 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   className="px-3 py-2 rounded-[14px] border flex items-center justify-between gap-2 text-[12px]"
                   style={{
                     background: 'color-mix(in srgb, var(--nz-elevated) 75%, transparent)',
-                    borderColor: 'color-mix(in srgb, var(--nz-accent) 32%, var(--nz-border))',
+                    borderColor: activeChatTheme
+                      ? activeChatTheme.accent
+                      : 'color-mix(in srgb, var(--nz-accent) 32%, var(--nz-border))',
                   }}
                 >
                   <div className="min-w-0">
-                    <span className="font-medium" style={{ color: 'var(--nz-accent-text)' }}>
+                    <span
+                      className="font-medium"
+                      style={{ color: activeChatTheme?.accentText || 'var(--nz-accent-text)' }}
+                    >
                       Membalas @{replyTarget.sender?.username}
                     </span>
                     <p className="truncate select-none" style={{ color: 'var(--nz-text-muted)' }}>
@@ -1740,7 +1983,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                       style={{
                         background: 'var(--nz-card)',
                         borderColor: 'var(--nz-border)',
-                        color: 'var(--nz-accent-text)',
+                        color: activeChatTheme?.accentText || 'var(--nz-accent-text)',
                       }}
                       aria-label="Rekam pesan suara"
                       title="Rekam pesan suara"
@@ -1751,7 +1994,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
                       type="submit"
                       disabled={(!text.trim() && !pendingMedia && !pendingAudio) || uploading}
                       className="w-9 h-9 rounded-[12px] flex items-center justify-center shrink-0 nz-press disabled:opacity-40 shadow-sm"
-                      style={{ background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }}
+                      style={{
+                        background: activeChatTheme?.btnBg || 'var(--nz-btn-bg)',
+                        color: activeChatTheme?.btnText || 'var(--nz-btn-text)',
+                      }}
                       aria-label="Kirim pesan"
                     >
                       <Send className="w-4 h-4" strokeWidth={1.9} />
@@ -1814,6 +2060,18 @@ export const ChatView: React.FC<ChatViewProps> = ({
               </div>
             </div>
           )}
+          {appearanceSheetOpen && (
+            <ChatAppearanceSheet
+              value={sheetAppearance}
+              target={effectiveAppearanceTarget}
+              saving={savingAppearance}
+              onChange={handleChangeChatAppearance}
+              onClose={() => {
+                setAppearanceSheetOpen(false);
+                setAppearanceTargetOverride(null);
+              }}
+            />
+          )}
         </div>
       </div>
     );
@@ -1858,6 +2116,22 @@ export const ChatView: React.FC<ChatViewProps> = ({
           </div>
 
           <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                void openAppearanceSheet();
+              }}
+              className="w-9 h-9 rounded-[12px] border flex items-center justify-center nz-press"
+              style={{
+                background: 'color-mix(in srgb, var(--nz-card) 85%, transparent)',
+                borderColor: 'var(--nz-border)',
+                color: 'var(--nz-accent-text)',
+              }}
+              aria-label="Tema dan wallpaper chat"
+              title="Tema & Wallpaper Chat"
+            >
+              <Palette className="w-[17px] h-[17px]" strokeWidth={1.75} />
+            </button>
             <button
               type="button"
               onClick={() => setNewDmOpen(true)}
@@ -2112,9 +2386,26 @@ export const ChatView: React.FC<ChatViewProps> = ({
                       />
                       <div
                         onClick={(e) => e.stopPropagation()}
-                        className="absolute right-3 top-12 z-30 w-48 border rounded-[12px] overflow-hidden py-1 shadow-lg"
+                        className="absolute right-3 top-12 z-30 w-52 border rounded-[12px] overflow-hidden py-1 shadow-lg"
                         style={{ background: 'var(--nz-modal-bg)', borderColor: 'var(--nz-border)' }}
                       >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setOpenInboxMenuKey(null);
+                            void openAppearanceSheet({
+                              type: item.type,
+                              id: item.id,
+                              label: title || 'Obrolan',
+                            });
+                          }}
+                          className="w-full px-3.5 py-2.5 text-left text-[13px] flex items-center gap-2.5 hover:opacity-80"
+                          style={{ color: 'var(--nz-accent-text)' }}
+                        >
+                          <Palette className="w-4 h-4 shrink-0" strokeWidth={1.6} />
+                          <span>Tema & Wallpaper</span>
+                        </button>
+
                         <button
                           type="button"
                           disabled={togglingPinKey === pinKey}
@@ -2340,6 +2631,22 @@ export const ChatView: React.FC<ChatViewProps> = ({
               </div>
             </form>
           </div>
+        )}
+        {appearanceSheetOpen && (
+          <ChatAppearanceSheet
+            value={sheetAppearance}
+            target={effectiveAppearanceTarget}
+            availableTargets={availableAppearanceTargets}
+            onSwitchTarget={(opt) => {
+              void openAppearanceSheet(opt);
+            }}
+            saving={savingAppearance}
+            onChange={handleChangeChatAppearance}
+            onClose={() => {
+              setAppearanceSheetOpen(false);
+              setAppearanceTargetOverride(null);
+            }}
+          />
         )}
       </div>
     </div>

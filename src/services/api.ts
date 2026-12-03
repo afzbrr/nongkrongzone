@@ -370,6 +370,9 @@ export const api = {
   getPlayers: (q = '') =>
     apiFetch<{ players: Player[] }>(`/api/players${q ? `?q=${encodeURIComponent(q)}` : ''}`),
 
+  getPlayerUsernames: () =>
+    apiFetch<{ usernames: string[] }>('/api/players/usernames'),
+
   getPlayerProfile: (identifier: string) =>
     apiFetch<{ player: Player }>(`/api/players/${encodeURIComponent(identifier)}`),
 
@@ -551,13 +554,49 @@ export const api = {
     }),
 
   getDmMessages: (peerId: string) =>
-    apiFetch<{ peer: Player; messages: Message[]; blocked: boolean }>(`/api/chat/dm/${peerId}`),
+    apiFetch<{
+      peer: Player;
+      messages: Message[];
+      blocked: boolean;
+      appearance?: import('../utils/chatAppearance').ChatAppearanceConfig | null;
+      roomKey?: string;
+    }>(`/api/chat/dm/${peerId}`),
 
   markDmRead: (peerId: string) =>
     apiFetch<{ ok: boolean }>(`/api/chat/dm/${peerId}/read`, { method: 'POST' }),
 
   getGroupMessages: (groupId: string) =>
-    apiFetch<{ group: ChatGroup; messages: Message[] }>(`/api/chat/groups/${groupId}`),
+    apiFetch<{
+      group: ChatGroup;
+      messages: Message[];
+      appearance?: import('../utils/chatAppearance').ChatAppearanceConfig | null;
+      roomKey?: string;
+    }>(`/api/chat/groups/${groupId}`),
+
+  getChatAppearance: (targetType: 'dm' | 'group', targetId: string) =>
+    apiFetch<{
+      appearance: import('../utils/chatAppearance').ChatAppearanceConfig | null;
+      roomKey: string;
+    }>(
+      `/api/chat/appearance?target_type=${encodeURIComponent(targetType)}&target_id=${encodeURIComponent(targetId)}`
+    ),
+
+  updateChatAppearance: (payload: {
+    target_type: 'dm' | 'group';
+    target_id: string;
+    chatThemeId: string | null;
+    wallpaperId: string | null;
+    customWallpaperUrl: string | null;
+    wallpaperDim: boolean;
+  }) =>
+    apiFetch<{
+      ok: boolean;
+      roomKey: string;
+      appearance: import('../utils/chatAppearance').ChatAppearanceConfig;
+    }>('/api/chat/appearance', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
 
   createGroup: (payload: { name: string; avatar_url?: string | null; member_ids: string[] }) =>
     apiFetch<{ group: ChatGroup }>('/api/chat/groups', {

@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
@@ -16,10 +16,12 @@ import {
 import type { Player, Post } from '../types';
 import { api, uploadMediaFile } from '../services/api';
 import { THEMES } from '../context/ThemeContext';
+import { useKnownUsers } from '../context/KnownUsersContext';
 import { AppleEmojiText } from './AppleEmoji';
 import { AppleEmojiPicker } from './AppleEmojiPicker';
 import { Avatar } from './Avatar';
 import { MediaVideoPlayer } from './PostMedia';
+import { RichCaption } from './RichCaption';
 
 interface CreateModalProps {
   initialMode: 'post' | 'story';
@@ -108,29 +110,102 @@ export const CreateModal: React.FC<CreateModalProps> = ({
   const storyVideoRef = useRef<HTMLInputElement | null>(null);
   const songFileRef = useRef<HTMLInputElement | null>(null);
 
+  const { registerPlayers, resolveCanonicalUsername } = useKnownUsers();
+  const [livePlayers, setLivePlayers] = useState<Player[]>([]);
+
   const selectedTheme = useMemo(
     () => THEMES.find((t) => t.id === selectedThemeId) || THEMES[0],
     [selectedThemeId]
   );
+
+  const mentionPool = useMemo(() => {
+    const map = new Map<string, Player>();
+    for (const p of allPlayers) {
+      if (p?.username) map.set(p.username.toLowerCase(), p);
+    }
+    for (const p of livePlayers) {
+      if (p?.username && !map.has(p.username.toLowerCase())) {
+        map.set(p.username.toLowerCase(), p);
+      }
+    }
+    return Array.from(map.values());
+  }, [allPlayers, livePlayers]);
 
   const mentionQuery = useMemo(() => {
     const match = caption.match(/(?:^|\s)@([a-zA-Z0-9_]*)$/);
     return match ? match[1].toLowerCase() : null;
   }, [caption]);
 
+  const storyMentionQuery = useMemo(() => {
+    const match = storyText.match(/(?:^|\s)@([a-zA-Z0-9_]*)$/);
+    return match ? match[1].toLowerCase() : null;
+  }, [storyText]);
+
+  const activeQuery = mode === 'post' ? mentionQuery : storyMentionQuery;
+
+  useEffect(() => {
+    if (!activeQuery || activeQuery.length < 2) return;
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      api
+        .getPlayers(activeQuery)
+        .then((res) => {
+          if (!cancelled && Array.isArray(res?.players)) {
+            registerPlayers(res.players);
+            setLivePlayers(res.players);
+          }
+        })
+        .catch(() => {});
+    }, 180);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [activeQuery, registerPlayers]);
+
   const mentionCandidates = useMemo(() => {
     if (mentionQuery === null) return [];
-    return allPlayers
+    return mentionPool
       .filter(
         (p) =>
           p.username.toLowerCase().includes(mentionQuery) ||
           p.name.toLowerCase().includes(mentionQuery)
       )
       .slice(0, 5);
-  }, [allPlayers, mentionQuery]);
+  }, [mentionPool, mentionQuery]);
+
+  const storyMentionCandidates = useMemo(() => {
+    if (storyMentionQuery === null) return [];
+    return mentionPool
+      .filter(
+        (p) =>
+          p.username.toLowerCase().includes(storyMentionQuery) ||
+          p.name.toLowerCase().includes(storyMentionQuery)
+      )
+      .slice(0, 5);
+  }, [mentionPool, storyMentionQuery]);
 
   const insertMention = (username: string) => {
     setCaption((prev) => prev.replace(/@([a-zA-Z0-9_]*)$/, `@${username} `));
+  };
+
+  const insertStoryMention = (username: string) => {
+    setStoryText((prev) => prev.replace(/@([a-zA-Z0-9_]*)$/, `@${username} `));
+  };
+
+  const extractTaggedUsernames = (rawText: string): string[] => {
+    const matches = rawText.match(/(?:^|\s)@([a-zA-Z0-9_]+)/g) || [];
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const m of matches) {
+      const clean = m.trim().slice(1);
+      const canonical = resolveCanonicalUsername(clean);
+      if (canonical && !seen.has(canonical.toLowerCase())) {
+        seen.add(canonical.toLowerCase());
+        out.push(canonical);
+      }
+    }
+    return out;
   };
 
   const handleSelectPostKind = (kind: MediaChoice) => {
@@ -285,6 +360,7 @@ export const CreateModal: React.FC<CreateModalProps> = ({
     try {
       if (mode === 'post') {
         let createdRes: { post: Post };
+        const tagged = extractTaggedUsernames(caption.trim());
         if (postKind === 'text') {
           if (!caption.trim()) {
             setError('Tulis isi postingan terlebih dahulu');
@@ -295,6 +371,7 @@ export const CreateModal: React.FC<CreateModalProps> = ({
             caption: caption.trim(),
             media_urls: [],
             media_type: 'text',
+            ...(tagged.length > 0 ? { tagged_usernames: tagged } : {}),
           });
         } else {
           if (!postMediaUrl.trim()) {
@@ -307,6 +384,7 @@ export const CreateModal: React.FC<CreateModalProps> = ({
             media_urls: [postMediaUrl.trim()],
             media_type: postKind,
             text_position: textPosition,
+            ...(tagged.length > 0 ? { tagged_usernames: tagged } : {}),
           });
         }
         onCreatedPost(createdRes.post);
@@ -495,6 +573,25 @@ export const CreateModal: React.FC<CreateModalProps> = ({
                   />
                 )}
 
+                {caption.includes('@') && (
+                  <div
+                    className="px-3.5 py-2 rounded-[14px] border flex flex-col gap-1"
+                    style={{
+                      background: 'color-mix(in srgb, var(--nz-elevated) 60%, var(--nz-card))',
+                      borderColor: 'var(--nz-border)',
+                    }}
+                  >
+                    <span className="text-[10.5px] font-semibold" style={{ color: 'var(--nz-text-muted)' }}>
+                      Pratinjau Tag Akun (biru = ada di mini app)
+                    </span>
+                    <RichCaption
+                      text={caption}
+                      allowMentionPreview
+                      className="text-[13px] leading-[1.45]"
+                    />
+                  </div>
+                )}
+
                 {mentionCandidates.length > 0 && (
                   <div className="rounded-[16px] nz-surface-card overflow-hidden">
                     {mentionCandidates.map((p) => (
@@ -509,7 +606,7 @@ export const CreateModal: React.FC<CreateModalProps> = ({
                         <span className="text-[13px] font-semibold" style={{ color: 'var(--nz-text)' }}>
                           {p.name}
                         </span>
-                        <span className="text-[12px]" style={{ color: 'var(--nz-accent-text)' }}>
+                        <span className="text-[12px] font-semibold text-[#38BDF8]">
                           @{p.username}
                         </span>
                       </button>
@@ -837,16 +934,23 @@ export const CreateModal: React.FC<CreateModalProps> = ({
                         borderColor: 'var(--nz-border)',
                       }}
                     >
-                      <p
-                        className="font-display text-[19px] font-bold leading-[1.35] break-words max-w-full"
-                        style={{ color: selectedTheme.isLight ? '#111111' : '#FFFFFF' }}
-                      >
-                        {storyText.trim() ? (
-                          <AppleEmojiText text={storyText.trim()} />
-                        ) : (
-                          'Tulis sesuatu untuk Story kamu...'
-                        )}
-                      </p>
+                      {storyText.trim() ? (
+                        <RichCaption
+                          text={storyText.trim()}
+                          allowMentionPreview
+                          isLightSurface={selectedTheme.isLight}
+                          className="font-display text-[19px] font-bold leading-[1.35] break-words max-w-full"
+                          textStyle={{ color: selectedTheme.isLight ? '#111111' : '#FFFFFF' }}
+                          linkStyle={{ color: selectedTheme.isLight ? '#0284C7' : '#7DD3FC' }}
+                        />
+                      ) : (
+                        <p
+                          className="font-display text-[19px] font-bold leading-[1.35] break-words max-w-full"
+                          style={{ color: selectedTheme.isLight ? '#111111' : '#FFFFFF' }}
+                        >
+                          Tulis sesuatu untuk Story kamu...
+                        </p>
+                      )}
                     </div>
 
                     {/* Theme Color Picker */}
@@ -895,11 +999,14 @@ export const CreateModal: React.FC<CreateModalProps> = ({
                         rows={3}
                         value={storyText}
                         onChange={(e) => setStoryText(e.target.value)}
-                        placeholder="Tulis teks story..."
+                        placeholder="Tulis teks story... (ketik @username untuk tag akun)"
                         className="w-full bg-transparent text-[13.5px] leading-[1.5] focus:outline-none resize-none"
                         style={{ color: 'var(--nz-text)' }}
                       />
-                      <div className="flex items-center justify-end">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px]" style={{ color: 'var(--nz-text-muted)' }}>
+                          Ketik @ untuk tag teman
+                        </span>
                         <button
                           type="button"
                           onClick={() => setStoryEmojiOpen((v) => !v)}
@@ -915,6 +1022,27 @@ export const CreateModal: React.FC<CreateModalProps> = ({
                         </button>
                       </div>
                     </div>
+                    {storyMentionCandidates.length > 0 && (
+                      <div className="rounded-[16px] nz-surface-card overflow-hidden">
+                        {storyMentionCandidates.map((p) => (
+                          <button
+                            key={p.id}
+                            type="button"
+                            onClick={() => insertStoryMention(p.username)}
+                            className="w-full px-3.5 py-2.5 flex items-center gap-2.5 text-left border-b last:border-b-0 hover:opacity-90"
+                            style={{ borderColor: 'var(--nz-border)' }}
+                          >
+                            <Avatar player={p} size={28} />
+                            <span className="text-[13px] font-semibold" style={{ color: 'var(--nz-text)' }}>
+                              {p.name}
+                            </span>
+                            <span className="text-[12px] font-semibold text-[#38BDF8]">
+                              @{p.username}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
                     {storyEmojiOpen && (
                       <AppleEmojiPicker
                         onSelect={(emoji) => setStoryText((prev) => `${prev}${emoji}`)}
@@ -938,7 +1066,14 @@ export const CreateModal: React.FC<CreateModalProps> = ({
                         {storyText.trim() && (
                           <div className="absolute bottom-3 inset-x-3 flex justify-center pointer-events-none">
                             <span className="px-3 py-1.5 rounded-[12px] bg-black/65 backdrop-blur-xs text-white text-[13px] text-center max-w-full break-words">
-                              {storyText.trim()}
+                              <RichCaption
+                                text={storyText.trim()}
+                                inline
+                                allowMentionPreview
+                                isLightSurface={false}
+                                textStyle={{ color: '#FFFFFF' }}
+                                linkStyle={{ color: '#7DD3FC' }}
+                              />
                             </span>
                           </div>
                         )}
@@ -982,7 +1117,7 @@ export const CreateModal: React.FC<CreateModalProps> = ({
                       type="text"
                       value={storyText}
                       onChange={(e) => setStoryText(e.target.value)}
-                      placeholder="Tambahkan teks di bawah foto (opsional)..."
+                      placeholder="Tambahkan teks di bawah foto, ketik @username untuk tag..."
                       className="w-full border rounded-[14px] px-3.5 py-2.5 text-[13px] focus:outline-none"
                       style={{
                         background: 'var(--nz-elevated)',
@@ -990,6 +1125,27 @@ export const CreateModal: React.FC<CreateModalProps> = ({
                         color: 'var(--nz-text)',
                       }}
                     />
+                    {storyMentionCandidates.length > 0 && (
+                      <div className="rounded-[16px] nz-surface-card overflow-hidden">
+                        {storyMentionCandidates.map((p) => (
+                          <button
+                            key={p.id}
+                            type="button"
+                            onClick={() => insertStoryMention(p.username)}
+                            className="w-full px-3.5 py-2.5 flex items-center gap-2.5 text-left border-b last:border-b-0 hover:opacity-90"
+                            style={{ borderColor: 'var(--nz-border)' }}
+                          >
+                            <Avatar player={p} size={28} />
+                            <span className="text-[13px] font-semibold" style={{ color: 'var(--nz-text)' }}>
+                              {p.name}
+                            </span>
+                            <span className="text-[12px] font-semibold text-[#38BDF8]">
+                              @{p.username}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
                   </>
                 ) : (
                   <>
@@ -1001,7 +1157,14 @@ export const CreateModal: React.FC<CreateModalProps> = ({
                         <MediaVideoPlayer src={storyMediaUrl} maxHeightClass="max-h-[320px] sm:max-h-[360px]" />
                         {storyText.trim() && (
                           <div className="px-3 py-2 bg-black/75 border-t border-white/10 text-center text-white text-[12.5px]">
-                            {storyText.trim()}
+                            <RichCaption
+                              text={storyText.trim()}
+                              inline
+                              allowMentionPreview
+                              isLightSurface={false}
+                              textStyle={{ color: '#FFFFFF' }}
+                              linkStyle={{ color: '#7DD3FC' }}
+                            />
                           </div>
                         )}
                         <button
@@ -1044,7 +1207,7 @@ export const CreateModal: React.FC<CreateModalProps> = ({
                       type="text"
                       value={storyText}
                       onChange={(e) => setStoryText(e.target.value)}
-                      placeholder="Tambahkan teks di bawah video (opsional)..."
+                      placeholder="Tambahkan teks di bawah video, ketik @username untuk tag..."
                       className="w-full border rounded-[14px] px-3.5 py-2.5 text-[13px] focus:outline-none"
                       style={{
                         background: 'var(--nz-elevated)',
@@ -1052,6 +1215,27 @@ export const CreateModal: React.FC<CreateModalProps> = ({
                         color: 'var(--nz-text)',
                       }}
                     />
+                    {storyMentionCandidates.length > 0 && (
+                      <div className="rounded-[16px] nz-surface-card overflow-hidden">
+                        {storyMentionCandidates.map((p) => (
+                          <button
+                            key={p.id}
+                            type="button"
+                            onClick={() => insertStoryMention(p.username)}
+                            className="w-full px-3.5 py-2.5 flex items-center gap-2.5 text-left border-b last:border-b-0 hover:opacity-90"
+                            style={{ borderColor: 'var(--nz-border)' }}
+                          >
+                            <Avatar player={p} size={28} />
+                            <span className="text-[13px] font-semibold" style={{ color: 'var(--nz-text)' }}>
+                              {p.name}
+                            </span>
+                            <span className="text-[12px] font-semibold text-[#38BDF8]">
+                              @{p.username}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
                   </>
                 )}
 

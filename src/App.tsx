@@ -41,6 +41,7 @@ import {
   syncTelegramUserWithLocalProfile,
 } from './services/telegramProfile';
 import { BordersProvider } from './context/BordersContext';
+import { useKnownUsers } from './context/KnownUsersContext';
 import { StoryBar } from './components/StoryBar';
 import { PostCard } from './components/PostCard';
 import { BrandLogo } from './components/BrandLogo';
@@ -223,6 +224,25 @@ export default function App() {
   const [loadingFeed, setLoadingFeed] = useState<boolean>(initialSnap.initialPosts.length === 0);
   const [storyGroups, setStoryGroups] = useState<StoryGroup[]>(initialSnap.initialStories);
   const [storyViewerIndex, setStoryViewerIndex] = useState<number | null>(null);
+  const { registerPlayers, refreshUsernames } = useKnownUsers();
+
+  useEffect(() => {
+    const batch: Array<Partial<Player> | null | undefined> = [
+      currentUser,
+      ownerPlayer,
+      ...allPlayers,
+      ...posts.map((p) => p.player),
+      ...posts.map((p) => p.original_post?.player),
+      ...storyGroups.map((g) => g.player),
+    ];
+    registerPlayers(batch);
+  }, [currentUser, ownerPlayer, allPlayers, posts, storyGroups, registerPlayers]);
+
+  useEffect(() => {
+    if (currentUser?.id && !currentUser.is_guest) {
+      refreshUsernames();
+    }
+  }, [currentUser?.id, currentUser?.is_guest, refreshUsernames]);
   const homePosts = useMemo(() => {
     const base = posts.filter((p) => !p.original_post_id);
     return [...base].sort((a, b) => {
@@ -458,6 +478,7 @@ export default function App() {
         'post_pin',
         'chat_pin',
         'chat_hidden',
+        'chat_appearance',
         'border_drop_meta',
         'gift_drop_meta',
         'gift_bag',
@@ -1186,6 +1207,7 @@ export default function App() {
                 'post_pin',
                 'chat_pin',
                 'chat_hidden',
+                'chat_appearance',
                 'border_drop_meta',
                 'gift_drop_meta',
                 'gift_bag',
@@ -1505,6 +1527,7 @@ export default function App() {
                     'post_pin',
                     'chat_pin',
                     'chat_hidden',
+                    'chat_appearance',
                     'border_drop_meta',
                     'gift_drop_meta',
                     'gift_bag',
@@ -1519,6 +1542,48 @@ export default function App() {
                   !seenWsNotifIdsRef.current.has(row.id)
                 ) {
                   loadNotificationsAndChats();
+                }
+              }
+            )
+            .on(
+              'postgres_changes',
+              {
+                event: 'INSERT',
+                schema: 'public',
+                table: 'notifications',
+                filter: 'type=eq.chat_appearance',
+              },
+              (payload: any) => {
+                const row = payload?.new;
+                if (!row || row.type !== 'chat_appearance' || typeof row.title !== 'string') return;
+                const roomKey = String(row.title);
+                if (roomKey.startsWith('dm:')) {
+                  const parts = roomKey.slice(3).split(':');
+                  if (!parts.includes(currentUser.id)) return;
+                } else if (!roomKey.startsWith('group:')) {
+                  return;
+                }
+                try {
+                  const parsed = typeof row.message === 'string' ? JSON.parse(row.message) : null;
+                  if (!parsed) return;
+                  wsSeqRef.current += 1;
+                  const wsDetail = {
+                    event: 'chat:appearance',
+                    payload: {
+                      roomKey,
+                      appearance: {
+                        chatThemeId: parsed.chatThemeId ?? null,
+                        wallpaperId: parsed.wallpaperId ?? null,
+                        customWallpaperUrl: parsed.customWallpaperUrl ?? null,
+                        wallpaperDim: typeof parsed.wallpaperDim === 'boolean' ? parsed.wallpaperDim : true,
+                      },
+                    },
+                    seq: wsSeqRef.current,
+                  };
+                  setWsEvent(wsDetail);
+                  window.dispatchEvent(new CustomEvent('nz-ws-event', { detail: wsDetail }));
+                } catch {
+                  // ignore malformed appearance payload
                 }
               }
             )

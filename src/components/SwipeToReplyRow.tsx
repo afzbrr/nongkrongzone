@@ -3,6 +3,7 @@ import { Reply } from 'lucide-react';
 
 interface SwipeToReplyRowProps {
   onReply: () => void;
+  direction?: 'left' | 'right';
   disabled?: boolean;
   accentColor?: string;
   className?: string;
@@ -14,6 +15,7 @@ const MAX_PULL_PX = 68;
 
 export const SwipeToReplyRow: React.FC<SwipeToReplyRowProps> = ({
   onReply,
+  direction = 'left',
   disabled = false,
   accentColor = '#38BDF8',
   className = '',
@@ -54,7 +56,8 @@ export const SwipeToReplyRow: React.FC<SwipeToReplyRowProps> = ({
 
     if (lockRef.current === null) {
       if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return false;
-      if (Math.abs(dy) >= Math.abs(dx) * 0.9 || dx > 6) {
+      const wrongDirection = direction === 'left' ? dx > 6 : dx < -6;
+      if (Math.abs(dy) >= Math.abs(dx) * 0.9 || wrongDirection) {
         lockRef.current = 'vertical';
         return false;
       }
@@ -64,7 +67,10 @@ export const SwipeToReplyRow: React.FC<SwipeToReplyRowProps> = ({
 
     if (lockRef.current !== 'horizontal') return false;
 
-    const clamped = Math.max(-MAX_PULL_PX, Math.min(0, dx * 0.85));
+    const clamped =
+      direction === 'left'
+        ? Math.max(-MAX_PULL_PX, Math.min(0, dx * 0.85))
+        : Math.min(MAX_PULL_PX, Math.max(0, dx * 0.85));
     offsetRef.current = clamped;
     setOffsetX(clamped);
 
@@ -97,6 +103,7 @@ export const SwipeToReplyRow: React.FC<SwipeToReplyRowProps> = ({
 
   const progress = Math.min(1, Math.abs(offsetX) / SWIPE_TRIGGER_PX);
   const ready = Math.abs(offsetX) >= SWIPE_TRIGGER_PX;
+  const showIndicator = direction === 'left' ? offsetX < -4 : offsetX > 4;
 
   return (
     <div
@@ -136,11 +143,13 @@ export const SwipeToReplyRow: React.FC<SwipeToReplyRowProps> = ({
         }
       }}
     >
-      {/* Reply Indicator Emerging on Right Edge */}
-      {offsetX < -4 && (
+      {/* Reply Indicator Emerging Opposite the Swipe Direction */}
+      {showIndicator && (
         <div
           aria-hidden="true"
-          className="absolute right-1.5 top-1/2 -translate-y-1/2 pointer-events-none z-10 w-8 h-8 rounded-full flex items-center justify-center border shadow-md"
+          className={`absolute ${
+            direction === 'left' ? 'right-1.5' : 'left-1.5'
+          } top-1/2 -translate-y-1/2 pointer-events-none z-10 w-8 h-8 rounded-full flex items-center justify-center border shadow-md`}
           style={{
             opacity: progress,
             transform: `scale(${0.65 + progress * 0.35})`,

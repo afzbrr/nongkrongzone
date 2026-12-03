@@ -32,6 +32,7 @@ import { api, uploadMediaFile } from '../services/api';
 import { GIFT_BY_ID, GIFT_CATALOG } from '../data/storeCatalog';
 import { compressImageFileToDataUrl, persistProfileEditsLocally } from '../services/telegramProfile';
 import { useBorders } from '../context/BordersContext';
+import { useKnownUsers } from '../context/KnownUsersContext';
 import { THEMES, useTheme } from '../context/ThemeContext';
 import { formatLastSeenWib, formatNumber, formatRelativeTime, getInitials, sanitizeMediaUrl } from '../utils/format';
 import { AppleEmojiText } from './AppleEmoji';
@@ -187,14 +188,13 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const [deletingGiftId, setDeletingGiftId] = useState<string | null>(null);
   const [confirmDeleteGiftId, setConfirmDeleteGiftId] = useState<string | null>(null);
   const [giftOrder, setGiftOrder] = useState<string[]>([]);
-  const [reorderingGifts, setReorderingGifts] = useState(false);
-  const [selectedMoveGiftKey, setSelectedMoveGiftKey] = useState<string | null>(null);
   const [savingGiftOrder, setSavingGiftOrder] = useState(false);
   const [draggedGiftKey, setDraggedGiftKey] = useState<string | null>(null);
-  const [hoverTargetGiftKey, setHoverTargetGiftKey] = useState<string | null>(null);
   const [togglingPresence, setTogglingPresence] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [bioEmojiOpen, setBioEmojiOpen] = useState(false);
+  const [bioLivePlayers, setBioLivePlayers] = useState<Player[]>([]);
+  const { registerPlayers } = useKnownUsers();
   const [sheetDragY, setSheetDragY] = useState(0);
   const dragStartYRef = useRef<number | null>(null);
   const activeUsernameRef = useRef<string>(cacheKey);
@@ -204,11 +204,12 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const giftHoldTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const giftPointerStartRef = useRef<{ key: string; x: number; y: number; pointerId: number } | null>(null);
   const giftGrabActiveRef = useRef<string | null>(null);
-  const giftHoverRef = useRef<string | null>(null);
   const giftSuppressClickUntilRef = useRef<number>(0);
-  const moveTileOrderRef = useRef<(fromKey: string, toKey: string) => void>(() => {});
-  const reorderingGiftsRef = useRef<boolean>(false);
-  reorderingGiftsRef.current = reorderingGifts;
+  const orderedTileKeysRef = useRef<string[]>([]);
+  const didMoveGiftDuringDragRef = useRef<boolean>(false);
+  const lastGiftSwapAtRef = useRef<number>(0);
+  const liveReorderGiftRef = useRef<(fromKey: string, toKey: string) => void>(() => {});
+  const persistGiftOrderRef = useRef<(keys: string[]) => Promise<void>>(async () => {});
 
   useEffect(() => {
     const clearHoldTimer = () => {
@@ -218,37 +219,58 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       }
     };
 
+    const activateGiftGrab = (key: string) => {
+      clearHoldTimer();
+      giftGrabActiveRef.current = key;
+      didMoveGiftDuringDragRef.current = false;
+      giftSuppressClickUntilRef.current = Date.now() + 500;
+      setDraggedGiftKey(key);
+      try {
+        (window as any).Telegram?.WebApp?.HapticFeedback?.impactOccurred?.('light');
+      } catch {
+        // ignore outside Telegram
+      }
+    };
+
+    const handleWindowTouchMove = (e: TouchEvent) => {
+      if (giftGrabActiveRef.current && e.cancelable) {
+        e.preventDefault();
+      }
+    };
+
     const handleWindowPointerMove = (e: PointerEvent) => {
       const start = giftPointerStartRef.current;
       if (!start || start.pointerId !== e.pointerId) return;
 
-      const dist = Math.hypot(e.clientX - start.x, e.clientY - start.y);
+      const dx = e.clientX - start.x;
+      const dy = e.clientY - start.y;
+      const dist = Math.hypot(dx, dy);
 
       if (!giftGrabActiveRef.current) {
-        if (reorderingGiftsRef.current && dist > 9) {
-          clearHoldTimer();
-          giftGrabActiveRef.current = start.key;
-          giftHoverRef.current = start.key;
-          giftSuppressClickUntilRef.current = Date.now() + 300;
-          setDraggedGiftKey(start.key);
-          setSelectedMoveGiftKey(start.key);
-          setHoverTargetGiftKey(start.key);
-        } else if (dist > 10) {
+        // Instant sideways drag grabs immediately; vertical flick scrolls page normally
+        if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.35) {
+          activateGiftGrab(start.key);
+        } else if (dist > 11) {
           clearHoldTimer();
           giftPointerStartRef.current = null;
           return;
         }
       }
 
-      if (giftGrabActiveRef.current) {
+      const activeKey = giftGrabActiveRef.current;
+      if (activeKey) {
+        const now = Date.now();
+        if (now - lastGiftSwapAtRef.current < 65) return;
         const el = document.elementFromPoint(e.clientX, e.clientY)?.closest?.('[data-gift-key]') as HTMLElement | null;
         const targetKey = el?.getAttribute('data-gift-key') || null;
-        if (targetKey && targetKey !== giftHoverRef.current) {
-          giftHoverRef.current = targetKey;
-          setHoverTargetGiftKey(targetKey);
-        } else if (!targetKey && giftHoverRef.current !== null) {
-          giftHoverRef.current = null;
-          setHoverTargetGiftKey(null);
+        if (targetKey && targetKey !== activeKey) {
+          lastGiftSwapAtRef.current = now;
+          liveReorderGiftRef.current(activeKey, targetKey);
+          try {
+            (window as any).Telegram?.WebApp?.HapticFeedback?.selectionChanged?.();
+          } catch {
+            // ignore outside Telegram
+          }
         }
       }
     };
@@ -257,25 +279,28 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       const start = giftPointerStartRef.current;
       if (start && start.pointerId !== e.pointerId) return;
       clearHoldTimer();
-      const grabbed = giftGrabActiveRef.current;
-      const hovered = giftHoverRef.current;
+      const wasGrabbed = Boolean(giftGrabActiveRef.current);
+      const shouldPersist = didMoveGiftDuringDragRef.current;
       giftPointerStartRef.current = null;
       giftGrabActiveRef.current = null;
-      giftHoverRef.current = null;
+      didMoveGiftDuringDragRef.current = false;
       setDraggedGiftKey(null);
-      setHoverTargetGiftKey(null);
 
-      if (grabbed && hovered && hovered !== grabbed) {
-        giftSuppressClickUntilRef.current = Date.now() + 300;
-        moveTileOrderRef.current(grabbed, hovered);
+      if (wasGrabbed) {
+        giftSuppressClickUntilRef.current = Date.now() + 260;
+        if (shouldPersist && orderedTileKeysRef.current.length > 0) {
+          void persistGiftOrderRef.current(orderedTileKeysRef.current);
+        }
       }
     };
 
+    window.addEventListener('touchmove', handleWindowTouchMove, { passive: false });
     window.addEventListener('pointermove', handleWindowPointerMove);
     window.addEventListener('pointerup', handleWindowPointerUp);
     window.addEventListener('pointercancel', handleWindowPointerUp);
     return () => {
       clearHoldTimer();
+      window.removeEventListener('touchmove', handleWindowTouchMove);
       window.removeEventListener('pointermove', handleWindowPointerMove);
       window.removeEventListener('pointerup', handleWindowPointerUp);
       window.removeEventListener('pointercancel', handleWindowPointerUp);
@@ -378,12 +403,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     activeUsernameRef.current = key;
     authoritativeLoadedKeyRef.current = null;
     setProfileContentTab('posts');
-    setReorderingGifts(false);
-    setSelectedMoveGiftKey(null);
     setDraggedGiftKey(null);
-    setHoverTargetGiftKey(null);
     giftGrabActiveRef.current = null;
-    giftHoverRef.current = null;
+    didMoveGiftDuringDragRef.current = false;
     giftPointerStartRef.current = null;
     setGiftOrder([]);
     const known =
@@ -1544,6 +1566,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             );
           });
 
+          orderedTileKeysRef.current = telegramGiftTiles.map((t) => t.key);
+
           const persistGiftOrder = async (nextOrderedKeys: string[]) => {
             setGiftOrder(nextOrderedKeys);
             setSavingGiftOrder(true);
@@ -1558,32 +1582,19 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               setSavingGiftOrder(false);
             }
           };
+          persistGiftOrderRef.current = persistGiftOrder;
 
-          const moveTileOrder = (fromKey: string, toKey: string) => {
+          liveReorderGiftRef.current = (fromKey: string, toKey: string) => {
             if (!fromKey || !toKey || fromKey === toKey) return;
-            const keys = telegramGiftTiles.map((t) => t.key);
+            const keys = [...orderedTileKeysRef.current];
             const fromIdx = keys.indexOf(fromKey);
             const toIdx = keys.indexOf(toKey);
-            if (fromIdx === -1 || toIdx === -1) return;
-            const next = [...keys];
-            const [moved] = next.splice(fromIdx, 1);
-            next.splice(toIdx, 0, moved);
-            setSelectedMoveGiftKey(null);
-            setDraggedGiftKey(null);
-            setHoverTargetGiftKey(null);
-            void persistGiftOrder(next);
-          };
-          moveTileOrderRef.current = moveTileOrder;
-
-          const shiftTileOrder = (key: string, delta: -1 | 1) => {
-            const keys = telegramGiftTiles.map((t) => t.key);
-            const idx = keys.indexOf(key);
-            const targetIdx = idx + delta;
-            if (idx === -1 || targetIdx < 0 || targetIdx >= keys.length) return;
-            const next = [...keys];
-            const [moved] = next.splice(idx, 1);
-            next.splice(targetIdx, 0, moved);
-            void persistGiftOrder(next);
+            if (fromIdx === -1 || toIdx === -1 || fromIdx === toIdx) return;
+            const [moved] = keys.splice(fromIdx, 1);
+            keys.splice(toIdx, 0, moved);
+            orderedTileKeysRef.current = keys;
+            didMoveGiftDuringDragRef.current = true;
+            setGiftOrder(keys);
           };
 
           const totalBagCount =
@@ -1643,51 +1654,6 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 )}
               </div>
 
-              {isMe && telegramGiftTiles.length > 1 && (
-                reorderingGifts ? (
-                  <div
-                    className="px-3 py-2 rounded-xl border flex items-center justify-between gap-2"
-                    style={{
-                      background: 'rgba(56, 189, 248, 0.08)',
-                      borderColor: 'rgba(56, 189, 248, 0.45)',
-                    }}
-                  >
-                    <span className="text-[11.5px] leading-snug" style={{ color: 'var(--nz-text)' }}>
-                      {savingGiftOrder
-                        ? 'Menyimpan urutan gift...'
-                        : draggedGiftKey
-                          ? 'Lepas di atas gift tujuan untuk memindahkan'
-                          : selectedMoveGiftKey
-                            ? 'Geser atau ketuk gift tujuan untuk pindah posisi'
-                            : 'Geser gift langsung, ketuk 2 gift, atau tekan ◄ ►'}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setReorderingGifts(false);
-                        setSelectedMoveGiftKey(null);
-                        setDraggedGiftKey(null);
-                        setHoverTargetGiftKey(null);
-                      }}
-                      className="h-7 px-3 rounded-lg text-[11.5px] font-bold inline-flex items-center gap-1 shrink-0 transition-colors"
-                      style={{
-                        background: 'var(--nz-btn-bg)',
-                        color: 'var(--nz-btn-text)',
-                      }}
-                    >
-                      <Check className="w-3.5 h-3.5" strokeWidth={2.3} />
-                      <span>Selesai</span>
-                    </button>
-                  </div>
-                ) : (
-                  <p className="text-[11px] px-0.5" style={{ color: 'var(--nz-text-muted)' }}>
-                    {savingGiftOrder
-                      ? 'Menyimpan urutan gift...'
-                      : 'Tekan & tahan gift untuk memindahkan posisinya'}
-                  </p>
-                )
-              )}
-
               {/* Telegram-Style 3-Column Square Gift Boxes */}
               {loadingGifts && telegramGiftTiles.length === 0 ? (
                 <div className="py-12 text-center text-[13px]" style={{ color: 'var(--nz-text-muted)' }}>
@@ -1743,16 +1709,10 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   className="grid grid-cols-3 gap-2"
                   style={draggedGiftKey ? { touchAction: 'none' } : undefined}
                 >
-                  {telegramGiftTiles.map((tile, tileIdx) => {
+                  {telegramGiftTiles.map((tile) => {
                     const tileAvatar = sanitizeMediaUrl(tile.avatarPlayer?.avatar_url);
                     const isTilePinned = Boolean(tile.record?.is_pinned);
-                    const isSelectedToMove = reorderingGifts && selectedMoveGiftKey === tile.key;
-                    const isDraggingThis = reorderingGifts && draggedGiftKey === tile.key;
-                    const isDropHovered =
-                      reorderingGifts &&
-                      draggedGiftKey &&
-                      hoverTargetGiftKey === tile.key &&
-                      draggedGiftKey !== tile.key;
+                    const isDraggingThis = draggedGiftKey === tile.key;
                     return (
                       <div
                         key={tile.key}
@@ -1761,7 +1721,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                           if (isMe && telegramGiftTiles.length > 1) e.preventDefault();
                         }}
                         onPointerDown={(e) => {
-                          if (!isMe || telegramGiftTiles.length <= 1 || e.button !== 0) return;
+                          if (!isMe || telegramGiftTiles.length <= 1 || e.button !== 0 || savingGiftOrder) return;
                           if (giftHoldTimerRef.current) clearTimeout(giftHoldTimerRef.current);
                           giftPointerStartRef.current = {
                             key: tile.key,
@@ -1769,30 +1729,24 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                             y: e.clientY,
                             pointerId: e.pointerId,
                           };
-                          const holdMs = reorderingGifts ? 140 : 280;
                           giftHoldTimerRef.current = setTimeout(() => {
                             giftGrabActiveRef.current = tile.key;
-                            giftHoverRef.current = tile.key;
+                            didMoveGiftDuringDragRef.current = false;
                             giftSuppressClickUntilRef.current = Date.now() + 500;
-                            setReorderingGifts(true);
-                            setSelectedMoveGiftKey(tile.key);
                             setDraggedGiftKey(tile.key);
-                            setHoverTargetGiftKey(tile.key);
                             try {
-                              (window as any).Telegram?.WebApp?.HapticFeedback?.impactOccurred?.('medium');
+                              (window as any).Telegram?.WebApp?.HapticFeedback?.impactOccurred?.('light');
                             } catch {
                               // ignore outside Telegram
                             }
-                          }, holdMs);
+                          }, 145);
                         }}
-                        className={`relative aspect-square rounded-[14px] overflow-hidden transition-all select-none ${
-                          isDropHovered
-                            ? 'scale-[1.05] ring-2 ring-[#FACC15]'
-                            : isDraggingThis
-                              ? 'scale-95 opacity-60 ring-2 ring-[#38BDF8]'
-                              : isSelectedToMove
-                                ? 'scale-[1.03] ring-2 ring-[#38BDF8]'
-                                : ''
+                        className={`relative aspect-square rounded-[14px] overflow-hidden transition-transform duration-150 select-none ${
+                          isDraggingThis
+                            ? 'scale-[1.07] z-30 ring-2 ring-[#38BDF8] shadow-[0_12px_28px_rgba(56,189,248,0.35)] opacity-95'
+                            : draggedGiftKey
+                              ? 'scale-[0.98]'
+                              : ''
                         }`}
                         style={{
                           touchAction: draggedGiftKey ? 'none' : 'pan-y',
@@ -1803,16 +1757,6 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                           type="button"
                           onClick={() => {
                             if (Date.now() < giftSuppressClickUntilRef.current) {
-                              return;
-                            }
-                            if (reorderingGifts) {
-                              if (!selectedMoveGiftKey) {
-                                setSelectedMoveGiftKey(tile.key);
-                              } else if (selectedMoveGiftKey === tile.key) {
-                                setSelectedMoveGiftKey(null);
-                              } else {
-                                moveTileOrder(selectedMoveGiftKey, tile.key);
-                              }
                               return;
                             }
                             setConfirmDeleteGiftId(null);
@@ -1879,12 +1823,11 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                           className="w-full h-full p-2 border rounded-[14px] flex items-center justify-center hover:opacity-95 active:scale-95 transition-all"
                           style={{
                             background: `radial-gradient(circle at 50% 50%, ${tile.gift.glow_color} 0%, var(--nz-card) 82%)`,
-                            borderColor: isSelectedToMove
+                            borderColor: isDraggingThis
                               ? '#38BDF8'
                               : isTilePinned
                                 ? '#FACC15'
                                 : 'var(--nz-border)',
-                            borderStyle: reorderingGifts && !isSelectedToMove ? 'dashed' : 'solid',
                           }}
                           aria-label={tile.gift.name}
                         >
@@ -1913,37 +1856,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                               <Pin className="w-2.5 h-2.5 fill-current" strokeWidth={2.4} />
                             </span>
                           )}
-                          <GiftVisual giftId={tile.gift.id} size={68} animate={!reorderingGifts} />
+                          <GiftVisual giftId={tile.gift.id} size={68} animate={!draggedGiftKey} />
                         </button>
-
-                        {reorderingGifts && (
-                          <div className="absolute inset-x-1 bottom-1 z-30 flex items-center justify-between pointer-events-none">
-                            <button
-                              type="button"
-                              disabled={tileIdx === 0 || savingGiftOrder}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                shiftTileOrder(tile.key, -1);
-                              }}
-                              className="pointer-events-auto w-6 h-5 rounded-md bg-black/75 text-white border border-white/20 flex items-center justify-center disabled:opacity-30 active:scale-90"
-                              aria-label="Geser ke kiri"
-                            >
-                              <ChevronLeft className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              disabled={tileIdx === telegramGiftTiles.length - 1 || savingGiftOrder}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                shiftTileOrder(tile.key, 1);
-                              }}
-                              className="pointer-events-auto w-6 h-5 rounded-md bg-black/75 text-white border border-white/20 flex items-center justify-center disabled:opacity-30 active:scale-90"
-                              aria-label="Geser ke kanan"
-                            >
-                              <ChevronRight className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        )}
                       </div>
                     );
                   })}
@@ -2309,7 +2223,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             {/* Bio */}
             <div className="flex flex-col gap-1.5 text-[12px]" style={{ color: 'var(--nz-text-muted)' }}>
               <div className="flex items-center justify-between">
-                <span>Bio</span>
+                <span>Bio (ketik @username untuk tag akun)</span>
                 <button
                   type="button"
                   onClick={() => setBioEmojiOpen((v) => !v)}
@@ -2328,8 +2242,23 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 rows={3}
                 value={editBio}
                 maxLength={300}
-                onChange={(e) => setEditBio(e.target.value)}
-                placeholder="Tulis bio singkat..."
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setEditBio(val);
+                  const m = val.match(/(?:^|\s)@([a-zA-Z0-9_]{2,})$/);
+                  if (m?.[1]) {
+                    api
+                      .getPlayers(m[1])
+                      .then((res) => {
+                        if (Array.isArray(res?.players)) {
+                          registerPlayers(res.players);
+                          setBioLivePlayers(res.players);
+                        }
+                      })
+                      .catch(() => {});
+                  }
+                }}
+                placeholder="Tulis bio singkat... Ketik @username untuk tag teman"
                 className="border rounded-[10px] px-3 py-2 text-[13px] focus:outline-none resize-none"
                 style={{
                   background: 'var(--nz-elevated)',
@@ -2337,6 +2266,59 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   color: 'var(--nz-text)',
                 }}
               />
+              {(() => {
+                const match = editBio.match(/(?:^|\s)@([a-zA-Z0-9_]*)$/);
+                if (!match) return null;
+                const q = match[1].toLowerCase();
+                const poolMap = new Map<string, Player>();
+                for (const p of [...knownPlayers, ...bioLivePlayers]) {
+                  if (p?.username) poolMap.set(p.username.toLowerCase(), p);
+                }
+                const matches = Array.from(poolMap.values())
+                  .filter(
+                    (p) =>
+                      !p.is_guest &&
+                      (p.username.toLowerCase().includes(q) || p.name.toLowerCase().includes(q))
+                  )
+                  .slice(0, 5);
+                if (matches.length === 0) return null;
+                return (
+                  <div className="rounded-[12px] border overflow-hidden" style={{ background: 'var(--nz-card)', borderColor: 'var(--nz-border)' }}>
+                    {matches.map((p) => (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() =>
+                          setEditBio((prev) =>
+                            prev.replace(/@([a-zA-Z0-9_]*)$/, `@${p.username} `).slice(0, 300)
+                          )
+                        }
+                        className="w-full px-3 py-2 flex items-center gap-2 text-left border-b last:border-b-0 hover:opacity-90"
+                        style={{ borderColor: 'var(--nz-border)' }}
+                      >
+                        <Avatar player={p} size={28} />
+                        <span className="text-[12.5px] font-semibold truncate" style={{ color: 'var(--nz-text)' }}>
+                          {p.name}
+                        </span>
+                        <span className="text-[11.5px] font-semibold text-[#38BDF8] shrink-0">
+                          @{p.username}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                );
+              })()}
+              {editBio.includes('@') && (
+                <div
+                  className="px-3 py-2 rounded-[10px] border flex flex-col gap-1"
+                  style={{ background: 'var(--nz-card)', borderColor: 'var(--nz-border)' }}
+                >
+                  <span className="text-[10.5px] font-semibold" style={{ color: 'var(--nz-text-muted)' }}>
+                    Pratinjau Bio (biru = akun ada di mini app)
+                  </span>
+                  <RichCaption text={editBio} allowMentionPreview className="text-[12.5px] leading-[1.45]" />
+                </div>
+              )}
               {bioEmojiOpen && (
                 <AppleEmojiPicker
                   onSelect={(emoji) => setEditBio((prev) => `${prev}${emoji}`.slice(0, 300))}

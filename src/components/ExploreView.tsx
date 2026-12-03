@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Search, X } from 'lucide-react';
+import { Award, Search, Trophy, Users, X } from 'lucide-react';
 import type { Player, Post } from '../types';
+import { useKnownUsers } from '../context/KnownUsersContext';
 import { api } from '../services/api';
 import { AppleEmojiText } from './AppleEmoji';
 import { Avatar } from './Avatar';
@@ -34,6 +35,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
   const [posts, setPosts] = useState<Post[]>([]);
   const [loading, setLoading] = useState(true);
   const [unfollowTarget, setUnfollowTarget] = useState<Player | null>(null);
+  const { registerPlayers } = useKnownUsers();
 
   const displayedPlayers = useMemo(() => {
     if (peopleTab === 'members') return players;
@@ -48,6 +50,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
         api.getPosts(q ? { q } : undefined),
       ]);
       setPlayers(pRes.players);
+      registerPlayers(pRes.players);
       setPosts((postRes.posts || []).filter((p) => !p.original_post_id));
     } finally {
       setLoading(false);
@@ -121,27 +124,29 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
   };
 
   return (
-    <div className="w-full pb-20">
-      {/* Search Bar */}
+    <div className="w-full pb-24">
+      {/* Sleek Glass Search Header */}
       <div
-        className="px-4 py-3 border-b sticky top-12 z-20 backdrop-blur-md"
-        style={{ background: 'var(--nz-header-bg)', borderColor: 'var(--nz-border)' }}
+        className="px-3 py-2.5 border-b sticky top-12 z-20 nz-glass-bar"
+        style={{ borderColor: 'var(--nz-border)' }}
       >
         <div className="relative flex items-center">
           <Search
             className="w-4 h-4 absolute left-3.5 pointer-events-none"
-            style={{ color: 'var(--nz-text-muted)' }}
-            strokeWidth={1.5}
+            style={{ color: query ? 'var(--nz-accent-text)' : 'var(--nz-text-muted)' }}
+            strokeWidth={1.9}
           />
           <input
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Cari orang atau postingan..."
-            className="w-full h-10 border rounded-[12px] pl-10 pr-9 text-[13px] focus:outline-none"
+            placeholder="Cari orang, @username, atau postingan..."
+            className="w-full h-10 border rounded-[15px] pl-10 pr-10 text-[13.5px] focus:outline-none transition-colors"
             style={{
               background: 'var(--nz-card)',
-              borderColor: 'var(--nz-border)',
+              borderColor: query
+                ? 'color-mix(in srgb, var(--nz-accent) 45%, var(--nz-border))'
+                : 'var(--nz-border)',
               color: 'var(--nz-text)',
             }}
           />
@@ -149,199 +154,275 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
             <button
               type="button"
               onClick={() => setQuery('')}
-              className="absolute right-3 hover:opacity-80"
-              style={{ color: 'var(--nz-text-muted)' }}
+              className="absolute right-2.5 w-6 h-6 rounded-full flex items-center justify-center nz-press"
+              style={{ background: 'var(--nz-elevated)', color: 'var(--nz-text-muted)' }}
+              aria-label="Hapus pencarian"
             >
-              <X className="w-4 h-4" />
+              <X className="w-3.5 h-3.5" />
             </button>
           )}
         </div>
       </div>
 
-      {/* People / Leaderboard Section */}
-      <div className="border-b" style={{ borderColor: 'var(--nz-border)' }}>
-        <div className="px-4 pt-3 pb-2 flex items-center justify-between">
-          <span
-            className="text-[11px] font-semibold uppercase tracking-wider"
-            style={{ color: 'var(--nz-text-muted)' }}
-          >
-            {peopleTab === 'members' ? 'Anggota' : 'Leaderboard'}
-          </span>
+      {/* People / Leaderboard Floating Card */}
+      <div className="px-3 pt-3">
+        <div className="rounded-[22px] nz-surface-card overflow-hidden">
           <div
-            className="flex items-center gap-1 p-0.5 rounded-[8px] border"
-            style={{ background: 'var(--nz-card)', borderColor: 'var(--nz-border)' }}
+            className="px-3.5 py-2.5 border-b flex items-center justify-between gap-2"
+            style={{ borderColor: 'var(--nz-border)' }}
           >
-            <button
-              type="button"
-              onClick={() => setPeopleTab('members')}
-              className="px-2.5 py-1 rounded-[6px] text-[11px] font-semibold transition-colors"
-              style={
-                peopleTab === 'members'
-                  ? { background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }
-                  : { color: 'var(--nz-text-muted)' }
-              }
+            <div className="flex items-center gap-2 min-w-0">
+              <span
+                className="w-7 h-7 rounded-[10px] flex items-center justify-center shrink-0"
+                style={{
+                  background: 'color-mix(in srgb, var(--nz-accent) 14%, var(--nz-elevated))',
+                  color: 'var(--nz-accent-text)',
+                }}
+              >
+                {peopleTab === 'members' ? (
+                  <Users className="w-3.5 h-3.5" strokeWidth={2} />
+                ) : (
+                  <Trophy className="w-3.5 h-3.5 text-[#FACC15]" strokeWidth={2} />
+                )}
+              </span>
+              <span
+                className="font-display text-[13.5px] font-bold truncate"
+                style={{ color: 'var(--nz-text)' }}
+              >
+                {peopleTab === 'members' ? 'Anggota' : 'Leaderboard Coin'}
+              </span>
+              <span
+                className="text-[11px] font-semibold px-1.5 py-0.5 rounded-[7px] tabular-nums"
+                style={{ background: 'var(--nz-elevated)', color: 'var(--nz-text-muted)' }}
+              >
+                {displayedPlayers.length}
+              </span>
+            </div>
+
+            <div
+              className="grid grid-cols-2 gap-0.5 p-0.5 rounded-[11px] border shrink-0"
+              style={{ background: 'var(--nz-elevated)', borderColor: 'var(--nz-border)' }}
             >
-              Anggota
-            </button>
-            <button
-              type="button"
-              onClick={() => setPeopleTab('leaderboard')}
-              className="px-2.5 py-1 rounded-[6px] text-[11px] font-semibold transition-colors"
-              style={
-                peopleTab === 'leaderboard'
-                  ? { background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }
-                  : { color: 'var(--nz-text-muted)' }
-              }
-            >
-              Leaderboard
-            </button>
+              <button
+                type="button"
+                onClick={() => setPeopleTab('members')}
+                className="px-2.5 h-7 rounded-[8px] text-[11px] font-bold transition-all nz-press"
+                style={
+                  peopleTab === 'members'
+                    ? { background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }
+                    : { color: 'var(--nz-text-muted)' }
+                }
+              >
+                Anggota
+              </button>
+              <button
+                type="button"
+                onClick={() => setPeopleTab('leaderboard')}
+                className="px-2.5 h-7 rounded-[8px] text-[11px] font-bold transition-all nz-press"
+                style={
+                  peopleTab === 'leaderboard'
+                    ? { background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }
+                    : { color: 'var(--nz-text-muted)' }
+                }
+              >
+                Top Coin
+              </button>
+            </div>
           </div>
-        </div>
-        {loading && displayedPlayers.length === 0 ? (
-          <div className="py-6 text-center text-[13px]" style={{ color: 'var(--nz-text-muted)' }}>
-            Mencari...
-          </div>
-        ) : displayedPlayers.length === 0 ? (
-          <div className="py-6 text-center text-[13px]" style={{ color: 'var(--nz-text-muted)' }}>
-            Belum ada pengguna
-          </div>
-        ) : (
-          <div>
-            {displayedPlayers.map((p, idx) => {
-              const isMe = p.id === currentUser.id;
-              return (
-                <div
-                  key={p.id}
-                  className="px-4 py-2.5 flex items-center justify-between gap-3 border-t"
-                  style={{ borderColor: 'var(--nz-border)' }}
-                >
-                  <button
-                    type="button"
-                    onClick={() => onOpenProfile(p.username)}
-                    className="flex items-center gap-2.5 min-w-0 text-left flex-1"
+
+          {loading && displayedPlayers.length === 0 ? (
+            <div className="py-8 text-center text-[12.5px]" style={{ color: 'var(--nz-text-muted)' }}>
+              Mencari anggota...
+            </div>
+          ) : displayedPlayers.length === 0 ? (
+            <div className="py-8 text-center text-[12.5px]" style={{ color: 'var(--nz-text-muted)' }}>
+              Belum ada pengguna yang cocok
+            </div>
+          ) : (
+            <div className="divide-y" style={{ borderColor: 'var(--nz-border)' }}>
+              {displayedPlayers.map((p, idx) => {
+                const isMe = p.id === currentUser.id;
+                const rankBadgeColor =
+                  idx === 0
+                    ? { bg: 'rgba(250,204,21,0.18)', text: '#FACC15', border: 'rgba(250,204,21,0.45)' }
+                    : idx === 1
+                      ? { bg: 'rgba(203,213,225,0.16)', text: '#E2E8F0', border: 'rgba(203,213,225,0.4)' }
+                      : idx === 2
+                        ? { bg: 'rgba(251,146,60,0.16)', text: '#FB923C', border: 'rgba(251,146,60,0.4)' }
+                        : null;
+
+                return (
+                  <div
+                    key={p.id}
+                    className="px-3.5 py-2.5 flex items-center justify-between gap-2.5"
+                    style={{ borderColor: 'var(--nz-border)' }}
                   >
-                    {peopleTab === 'leaderboard' && (
-                      <span
-                        className="w-5 text-[12px] font-semibold tabular-nums shrink-0"
-                        style={{ color: 'var(--nz-text-muted)' }}
-                      >
-                        #{idx + 1}
-                      </span>
-                    )}
-                    <Avatar player={p} size={36} />
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => onOpenProfile(p.username)}
+                      className="flex items-center gap-2.5 min-w-0 text-left flex-1 nz-press"
+                    >
+                      {peopleTab === 'leaderboard' && (
                         <span
-                          className="font-display text-[14px] font-bold truncate"
-                          style={{ color: 'var(--nz-text)' }}
+                          className="w-7 h-7 rounded-[9px] border text-[11px] font-extrabold tabular-nums shrink-0 flex items-center justify-center"
+                          style={
+                            rankBadgeColor
+                              ? {
+                                  background: rankBadgeColor.bg,
+                                  color: rankBadgeColor.text,
+                                  borderColor: rankBadgeColor.border,
+                                }
+                              : {
+                                  background: 'var(--nz-elevated)',
+                                  color: 'var(--nz-text-muted)',
+                                  borderColor: 'var(--nz-border)',
+                                }
+                          }
                         >
-                          <AppleEmojiText text={p.name} />
+                          {idx < 3 ? <Award className="w-3.5 h-3.5" /> : `#${idx + 1}`}
                         </span>
-                        {p.is_owner && <OwnerBadge compact />}
-                      </div>
-                      <div
-                        className="flex items-center gap-2 text-[12px] truncate"
-                        style={{ color: 'var(--nz-text-muted)' }}
-                      >
-                        <span>@{p.username}</span>
-                        {peopleTab === 'leaderboard' && (
-                          <CoinDisplay coins={p.coins} isOwner={p.is_owner} iconSize="sm" />
+                      )}
+
+                      <div className="relative shrink-0">
+                        <Avatar player={p} size={36} />
+                        {p.is_online && (!p.online_status_hidden || currentUser.is_owner) && (
+                          <span
+                            className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-[#30D158] ring-2"
+                            style={{ ['--tw-ring-color' as string]: 'var(--nz-card)' }}
+                          />
                         )}
                       </div>
-                    </div>
-                  </button>
 
-                  {!isMe && !p.is_blocked_by_me && !p.has_blocked_me && (
-                    p.is_following ? (
-                      <button
-                        type="button"
-                        onClick={() => setUnfollowTarget(p)}
-                        className="h-[28px] px-[14px] rounded-full border text-[12px] font-semibold shrink-0"
-                        style={{
-                          background: 'var(--nz-card)',
-                          borderColor: 'var(--nz-border)',
-                          color: 'var(--nz-text-muted)',
-                        }}
-                      >
-                        Mengikuti
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => handleFollow(p)}
-                        className="h-[28px] px-[14px] rounded-full text-[12px] font-semibold shrink-0"
-                        style={{ background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }}
-                      >
-                        {p.follows_me ? 'Ikuti Balik' : 'Ikuti'}
-                      </button>
-                    )
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        )}
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <span
+                            className="font-display text-[13.5px] font-bold truncate"
+                            style={{ color: 'var(--nz-text)' }}
+                          >
+                            <AppleEmojiText text={p.name} />
+                          </span>
+                          {p.is_owner && <OwnerBadge compact />}
+                        </div>
+                        <div
+                          className="flex items-center gap-2 text-[11.5px] truncate"
+                          style={{ color: 'var(--nz-text-muted)' }}
+                        >
+                          <span className="truncate">@{p.username}</span>
+                          {peopleTab === 'leaderboard' && (
+                            <CoinDisplay coins={p.coins} isOwner={p.is_owner} iconSize="sm" />
+                          )}
+                        </div>
+                      </div>
+                    </button>
+
+                    {!isMe && !p.is_blocked_by_me && !p.has_blocked_me && (
+                      p.is_following ? (
+                        <button
+                          type="button"
+                          onClick={() => setUnfollowTarget(p)}
+                          className="h-8 px-3 rounded-[11px] border text-[11.5px] font-semibold shrink-0 nz-press"
+                          style={{
+                            background: 'var(--nz-elevated)',
+                            borderColor: 'var(--nz-border)',
+                            color: 'var(--nz-text-muted)',
+                          }}
+                        >
+                          Mengikuti
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => handleFollow(p)}
+                          className="h-8 px-3.5 rounded-[11px] text-[11.5px] font-bold shrink-0 nz-press"
+                          style={{ background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }}
+                        >
+                          {p.follows_me ? 'Ikuti Balik' : 'Ikuti'}
+                        </button>
+                      )
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Matching Posts */}
-      <div>
-        <div
-          className="px-4 pt-3 pb-1.5 text-[11px] font-semibold uppercase tracking-wider"
-          style={{ color: 'var(--nz-text-muted)' }}
-        >
-          Postingan
+      <div className="mt-4">
+        <div className="px-4 pb-2 flex items-center justify-between">
+          <span
+            className="font-display text-[13px] font-bold"
+            style={{ color: 'var(--nz-text)' }}
+          >
+            Postingan
+          </span>
+          <span
+            className="text-[11px] font-semibold px-2 py-0.5 rounded-[8px] tabular-nums"
+            style={{ background: 'var(--nz-card)', color: 'var(--nz-text-muted)' }}
+          >
+            {posts.length}
+          </span>
         </div>
+
         {posts.length === 0 ? (
-          <div className="py-12 text-center text-[13px]" style={{ color: 'var(--nz-text-muted)' }}>
-            Belum ada postingan
+          <div className="px-3">
+            <div
+              className="py-12 px-5 rounded-[22px] nz-surface-card text-center text-[13px]"
+              style={{ color: 'var(--nz-text-muted)' }}
+            >
+              {query.trim() ? 'Tidak ada postingan yang cocok dengan pencarian' : 'Belum ada postingan'}
+            </div>
           </div>
         ) : (
-          posts.map((post) => (
-            <PostCard
-              key={post.id}
-              post={post}
-              currentUser={currentUser}
-              onOpenProfile={onOpenProfile}
-              onToggleLike={handleToggleLike}
-              onOpenComments={onOpenComments}
-              onTogglePin={handleTogglePin}
-              onRepost={async (orig, cap) => {
-                if (currentUser.is_guest) {
-                  onRequireTelegram?.();
-                  return;
-                }
-                const res = await api.createPost({
-                  original_post_id: orig.id,
-                  repost_caption: cap || undefined,
-                  media_type: 'text',
-                });
-                onReposted?.(res.post);
-              }}
-              onDeletePost={async (id) => {
-                if (currentUser.is_guest) {
-                  onRequireTelegram?.();
-                  return;
-                }
-                await api.deletePost(id);
-                setPosts((prev) => prev.filter((p) => p.id !== id));
-              }}
-              onBlockUser={async (target) => {
-                if (currentUser.is_guest) {
-                  onRequireTelegram?.();
-                  return;
-                }
-                await api.block(target.id);
-                loadExplore(query.trim());
-              }}
-            />
-          ))
+          <div className="flex flex-col gap-3 px-3">
+            {posts.map((post) => (
+              <PostCard
+                key={post.id}
+                post={post}
+                currentUser={currentUser}
+                onOpenProfile={onOpenProfile}
+                onToggleLike={handleToggleLike}
+                onOpenComments={onOpenComments}
+                onTogglePin={handleTogglePin}
+                onRepost={async (orig, cap) => {
+                  if (currentUser.is_guest) {
+                    onRequireTelegram?.();
+                    return;
+                  }
+                  const res = await api.createPost({
+                    original_post_id: orig.id,
+                    repost_caption: cap || undefined,
+                    media_type: 'text',
+                  });
+                  onReposted?.(res.post);
+                }}
+                onDeletePost={async (id) => {
+                  if (currentUser.is_guest) {
+                    onRequireTelegram?.();
+                    return;
+                  }
+                  await api.deletePost(id);
+                  setPosts((prev) => prev.filter((p) => p.id !== id));
+                }}
+                onBlockUser={async (target) => {
+                  if (currentUser.is_guest) {
+                    onRequireTelegram?.();
+                    return;
+                  }
+                  await api.block(target.id);
+                  loadExplore(query.trim());
+                }}
+              />
+            ))}
+          </div>
         )}
       </div>
 
       {unfollowTarget && (
-        <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4">
           <div
-            className="w-full max-w-[340px] border rounded-[14px] p-4 flex flex-col gap-3"
+            className="w-full max-w-[340px] border rounded-[22px] p-4 flex flex-col gap-3 shadow-2xl"
             style={{ background: 'var(--nz-modal-bg)', borderColor: 'var(--nz-border)' }}
           >
             <h3 className="font-display text-[15px] font-bold" style={{ color: 'var(--nz-text)' }}>
@@ -351,7 +432,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
               <button
                 type="button"
                 onClick={() => setUnfollowTarget(null)}
-                className="h-9 px-4 text-[12.5px]"
+                className="h-9 px-4 rounded-[12px] text-[12.5px] font-medium nz-press"
                 style={{ color: 'var(--nz-text-muted)' }}
               >
                 Batal
@@ -359,7 +440,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
               <button
                 type="button"
                 onClick={handleConfirmUnfollow}
-                className="h-9 px-4 text-[12.5px] font-semibold text-[#FF453A]"
+                className="h-9 px-4 rounded-[12px] text-[12.5px] font-bold text-white bg-[#FF453A] nz-press"
               >
                 Ya, Unfollow
               </button>
