@@ -1,5 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Heart, Reply, Send, Smile, Trash2, X } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Heart, MessageSquare, Reply, Send, Smile, Trash2, X } from 'lucide-react';
 import type { Player, Post, PostComment } from '../types';
 import { api } from '../services/api';
 import { formatNumber, formatRelativeTime } from '../utils/format';
@@ -43,13 +43,32 @@ const CommentNode: React.FC<CommentNodeProps> = ({
 
   return (
     <div
-      className={depth > 0 ? 'pl-6 border-l ml-3 mt-2.5' : 'py-3 border-b'}
-      style={{ borderColor: 'var(--nz-border)' }}
+      className={
+        depth > 0
+          ? 'relative ml-3.5 pl-3.5 mt-2.5'
+          : 'my-2.5 p-3.5 rounded-[18px] border'
+      }
+      style={
+        depth > 0
+          ? undefined
+          : {
+              background: 'color-mix(in srgb, var(--nz-elevated) 54%, var(--nz-card))',
+              borderColor: 'var(--nz-border)',
+            }
+      }
     >
+      {depth > 0 && (
+        <span
+          aria-hidden="true"
+          className="absolute left-0 top-1 bottom-1 w-px rounded-full"
+          style={{ background: 'color-mix(in srgb, var(--nz-border) 75%, var(--nz-accent) 25%)' }}
+        />
+      )}
+
       <div className="flex items-start gap-2.5">
         <Avatar
           player={author}
-          size={depth > 0 ? 28 : 32}
+          size={depth > 0 ? 28 : 36}
           onClick={() => author && onOpenProfile(author.username)}
         />
         <div className="flex-1 min-w-0">
@@ -71,32 +90,39 @@ const CommentNode: React.FC<CommentNodeProps> = ({
             >
               @{author?.username || 'user'}
             </button>
-            <span className="text-[11px] uppercase" style={{ color: 'var(--nz-text-muted)' }}>
+            <span className="text-[10.5px] uppercase opacity-80" style={{ color: 'var(--nz-text-muted)' }}>
               · {formatRelativeTime(node.created_at)}
             </span>
           </div>
 
           {node.is_deleted ? (
-            <p className="text-[13px] italic mt-0.5" style={{ color: 'var(--nz-text-muted)' }}>
+            <p className="text-[13px] italic mt-1" style={{ color: 'var(--nz-text-muted)' }}>
               Komentar ini dihapus
             </p>
           ) : (
-            <RichCaption text={node.text} onSelectUsername={onOpenProfile} className="mt-0.5" />
+            <RichCaption text={node.text} onSelectUsername={onOpenProfile} className="mt-1" />
           )}
 
           {!node.is_deleted && (
-            <div className="flex items-center gap-4 mt-1.5">
+            <div className="flex items-center gap-2 mt-2">
               <button
                 type="button"
                 onClick={() => onToggleLike(node.id)}
-                className="flex items-center gap-1 text-[11px] py-1"
-                style={{ color: 'var(--nz-text-muted)' }}
+                className="h-7 px-2 rounded-[9px] flex items-center gap-1 text-[11px] font-semibold nz-press"
+                style={
+                  node.liked_by_me
+                    ? {
+                        background: 'rgba(255, 69, 58, 0.14)',
+                        color: '#FF453A',
+                      }
+                    : { color: 'var(--nz-text-muted)' }
+                }
               >
                 <Heart
                   className={`w-3.5 h-3.5 ${
                     node.liked_by_me ? 'fill-[#FF453A] text-[#FF453A]' : ''
                   }`}
-                  strokeWidth={1.5}
+                  strokeWidth={node.liked_by_me ? 2 : 1.65}
                 />
                 <span className="tabular-nums">{formatNumber(node.likes_count)}</span>
               </button>
@@ -104,10 +130,10 @@ const CommentNode: React.FC<CommentNodeProps> = ({
               <button
                 type="button"
                 onClick={() => onReply(node)}
-                className="flex items-center gap-1 text-[11px] py-1"
+                className="h-7 px-2 rounded-[9px] flex items-center gap-1 text-[11px] font-semibold nz-press"
                 style={{ color: 'var(--nz-text-muted)' }}
               >
-                <Reply className="w-3.5 h-3.5" strokeWidth={1.5} />
+                <Reply className="w-3.5 h-3.5" strokeWidth={1.65} />
                 <span>Balas</span>
               </button>
 
@@ -115,9 +141,9 @@ const CommentNode: React.FC<CommentNodeProps> = ({
                 <button
                   type="button"
                   onClick={() => onDelete(node.id)}
-                  className="flex items-center gap-1 text-[11px] text-[#FF453A] hover:opacity-80 py-1"
+                  className="h-7 px-2 rounded-[9px] flex items-center gap-1 text-[11px] font-semibold text-[#FF453A] hover:bg-[#FF453A]/10 nz-press ml-auto"
                 >
-                  <Trash2 className="w-3.5 h-3.5" strokeWidth={1.5} />
+                  <Trash2 className="w-3.5 h-3.5" strokeWidth={1.65} />
                   <span>Hapus</span>
                 </button>
               )}
@@ -127,7 +153,7 @@ const CommentNode: React.FC<CommentNodeProps> = ({
       </div>
 
       {node.replies && node.replies.length > 0 && (
-        <div className="mt-1">
+        <div className="mt-1.5">
           {node.replies.map((child) => (
             <CommentNode
               key={child.id}
@@ -164,6 +190,7 @@ export const CommentsSheet: React.FC<CommentsSheetProps> = ({
   const [replyTarget, setReplyTarget] = useState<PostComment | null>(null);
   const [commentError, setCommentError] = useState<string | null>(null);
   const [emojiOpen, setEmojiOpen] = useState(false);
+  const inputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (!post) return;
@@ -334,35 +361,74 @@ export const CommentsSheet: React.FC<CommentsSheetProps> = ({
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 backdrop-blur-xs">
       <div
-        className="w-full max-w-[480px] h-[82dvh] border-t border-x rounded-t-[16px] flex flex-col overflow-hidden"
+        className="w-full max-w-[480px] h-[84dvh] border-t border-x rounded-t-[28px] flex flex-col overflow-hidden nz-sheet-enter shadow-2xl"
         style={{ background: 'var(--nz-modal-bg)', borderColor: 'var(--nz-border)' }}
       >
+        <div className="pt-2.5 pb-1 flex justify-center shrink-0">
+          <span
+            className="w-10 h-1 rounded-full opacity-40"
+            style={{ background: 'var(--nz-text-muted)' }}
+          />
+        </div>
+
         <div
-          className="px-4 h-12 border-b flex items-center justify-between shrink-0"
+          className="px-4 h-12 border-b flex items-center justify-between shrink-0 nz-glass-bar"
           style={{ borderColor: 'var(--nz-border)' }}
         >
-          <h3 className="font-display text-[15px] font-bold" style={{ color: 'var(--nz-text)' }}>
-            Komentar
-          </h3>
+          <div className="flex items-center gap-2">
+            <h3 className="font-display text-[15.5px] font-bold" style={{ color: 'var(--nz-text)' }}>
+              Komentar
+            </h3>
+            {comments.length > 0 && (
+              <span
+                className="px-2 py-0.5 rounded-[8px] text-[11px] font-bold tabular-nums"
+                style={{
+                  background: 'color-mix(in srgb, var(--nz-accent) 16%, var(--nz-elevated))',
+                  color: 'var(--nz-accent-text)',
+                }}
+              >
+                {formatNumber(comments.length)}
+              </span>
+            )}
+          </div>
           <button
             type="button"
             onClick={onClose}
-            className="min-w-[40px] min-h-[40px] flex items-center justify-center"
-            style={{ color: 'var(--nz-text-muted)' }}
+            className="w-9 h-9 rounded-[12px] border flex items-center justify-center nz-press"
+            style={{
+              background: 'var(--nz-elevated)',
+              borderColor: 'var(--nz-border)',
+              color: 'var(--nz-text-muted)',
+            }}
             aria-label="Tutup komentar"
           >
-            <X className="w-5 h-5" strokeWidth={1.5} />
+            <X className="w-4 h-4" strokeWidth={2} />
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto px-4">
+        <div className="flex-1 overflow-y-auto px-3.5 py-2">
           {loading ? (
             <div className="py-12 text-center text-[13px]" style={{ color: 'var(--nz-text-muted)' }}>
               Memuat komentar...
             </div>
           ) : commentTree.length === 0 ? (
-            <div className="py-16 text-center text-[13px]" style={{ color: 'var(--nz-text-muted)' }}>
-              Belum ada komentar
+            <div className="py-16 flex flex-col items-center justify-center gap-2.5 text-center">
+              <span
+                className="w-12 h-12 rounded-[16px] flex items-center justify-center border"
+                style={{
+                  background: 'var(--nz-elevated)',
+                  borderColor: 'var(--nz-border)',
+                  color: 'var(--nz-text-muted)',
+                }}
+              >
+                <MessageSquare className="w-5 h-5" strokeWidth={1.75} />
+              </span>
+              <span className="text-[13.5px] font-semibold" style={{ color: 'var(--nz-text)' }}>
+                Belum ada komentar
+              </span>
+              <span className="text-[12px]" style={{ color: 'var(--nz-text-muted)' }}>
+                Jadilah yang pertama meramaikan obrolan ini
+              </span>
             </div>
           ) : (
             commentTree.map((node) => (
@@ -371,7 +437,10 @@ export const CommentsSheet: React.FC<CommentsSheetProps> = ({
                 node={node}
                 depth={0}
                 currentUser={currentUser}
-                onReply={(c) => setReplyTarget(c)}
+                onReply={(c) => {
+                  setReplyTarget(c);
+                  setTimeout(() => inputRef.current?.focus(), 20);
+                }}
                 onToggleLike={handleToggleLike}
                 onDelete={handleDelete}
                 onOpenProfile={(username) => {
@@ -385,26 +454,31 @@ export const CommentsSheet: React.FC<CommentsSheetProps> = ({
 
         <form
           onSubmit={handleSubmit}
-          className="border-t p-3 pb-safe"
-          style={{ background: 'var(--nz-modal-bg)', borderColor: 'var(--nz-border)' }}
+          className="border-t px-3.5 py-3 pb-safe nz-glass-bar"
+          style={{ borderColor: 'var(--nz-border)' }}
         >
           {commentError && (
             <p className="text-[11.5px] text-[#FF453A] pb-2 px-1">{commentError}</p>
           )}
           {replyTarget && (
             <div
-              className="flex items-center justify-between text-[12px] pb-2 px-1"
-              style={{ color: 'var(--nz-text-muted)' }}
+              className="flex items-center justify-between text-[12px] px-3 py-1.5 mb-2 rounded-[12px] border"
+              style={{
+                background: 'color-mix(in srgb, var(--nz-accent) 12%, var(--nz-elevated))',
+                borderColor: 'color-mix(in srgb, var(--nz-accent) 28%, var(--nz-border))',
+                color: 'var(--nz-text-muted)',
+              }}
             >
               <span>
                 Membalas{' '}
-                <span style={{ color: 'var(--nz-accent-text)' }}>
+                <span className="font-bold" style={{ color: 'var(--nz-accent-text)' }}>
                   @{replyTarget.player?.username}
                 </span>
               </span>
               <button
                 type="button"
                 onClick={() => setReplyTarget(null)}
+                className="w-6 h-6 rounded-[8px] flex items-center justify-center nz-press"
                 style={{ color: 'var(--nz-text-muted)' }}
               >
                 <X className="w-3.5 h-3.5" />
@@ -420,11 +494,11 @@ export const CommentsSheet: React.FC<CommentsSheetProps> = ({
             </div>
           )}
           <div className="flex items-center gap-2">
-            <Avatar player={currentUser} size={32} />
+            <Avatar player={currentUser} size={36} />
             <button
               type="button"
               onClick={() => setEmojiOpen((v) => !v)}
-              className="w-9 h-9 rounded-full border flex items-center justify-center shrink-0 hover:opacity-80"
+              className="w-9 h-9 rounded-[12px] border flex items-center justify-center shrink-0 nz-press"
               style={{
                 background: emojiOpen ? 'var(--nz-btn-bg)' : 'var(--nz-elevated)',
                 borderColor: 'var(--nz-border)',
@@ -435,11 +509,12 @@ export const CommentsSheet: React.FC<CommentsSheetProps> = ({
               <Smile className="w-4 h-4" />
             </button>
             <input
+              ref={inputRef}
               type="text"
               value={text}
               onChange={(e) => setText(e.target.value)}
               placeholder={replyTarget ? 'Tulis balasan...' : 'Tulis komentar...'}
-              className="flex-1 border rounded-full px-3.5 py-2 text-[13px] focus:outline-none"
+              className="flex-1 h-10 border rounded-[16px] px-3.5 text-[13px] focus:outline-none"
               style={{
                 background: 'var(--nz-elevated)',
                 borderColor: 'var(--nz-border)',
@@ -449,11 +524,11 @@ export const CommentsSheet: React.FC<CommentsSheetProps> = ({
             <button
               type="submit"
               disabled={!text.trim()}
-              className="min-w-[40px] min-h-[40px] rounded-full flex items-center justify-center disabled:opacity-40 transition-opacity active:scale-95"
+              className="w-10 h-10 rounded-[13px] flex items-center justify-center disabled:opacity-40 nz-press shrink-0"
               style={{ background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }}
               aria-label="Kirim komentar"
             >
-              <Send className="w-4 h-4" strokeWidth={1.75} />
+              <Send className="w-4 h-4" strokeWidth={1.85} />
             </button>
           </div>
         </form>

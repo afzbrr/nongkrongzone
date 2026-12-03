@@ -72,13 +72,10 @@ export const StoryBar: React.FC<StoryBarProps> = ({
   };
 
   return (
-    <div
-      className="w-full border-b px-4 py-3 flex items-start gap-3 overflow-x-auto no-scrollbar"
-      style={{ borderColor: 'var(--nz-border)' }}
-    >
+    <div className="mx-3 mt-2.5 mb-1 px-3 py-3 rounded-[20px] nz-surface-card flex items-start gap-3 overflow-x-auto no-scrollbar">
       {/* Leftmost: Story Kamu + */}
       <div className="flex flex-col items-center gap-1 shrink-0 w-[68px]">
-        <div className="relative">
+        <div className="relative nz-press">
           {myGroup ? (
             renderRingWrapper(
               Boolean(currentUser.is_owner),
@@ -94,15 +91,15 @@ export const StoryBar: React.FC<StoryBarProps> = ({
             <button
               type="button"
               onClick={onCreateStory}
-              className="w-[58px] h-[58px] rounded-full border flex items-center justify-center hover:opacity-90 transition-opacity"
+              className="w-[58px] h-[58px] rounded-full border-2 border-dashed flex items-center justify-center hover:opacity-90 transition-opacity"
               style={{
-                background: 'var(--nz-card)',
-                borderColor: 'var(--nz-border)',
-                color: 'var(--nz-text-muted)',
+                background: 'var(--nz-elevated)',
+                borderColor: 'color-mix(in srgb, var(--nz-accent) 45%, var(--nz-border))',
+                color: 'var(--nz-accent-text)',
               }}
               aria-label="Buat Story Kamu"
             >
-              <Plus className="w-5 h-5" strokeWidth={1.5} />
+              <Plus className="w-5 h-5" strokeWidth={2} />
             </button>
           )}
 
@@ -121,11 +118,11 @@ export const StoryBar: React.FC<StoryBarProps> = ({
             type="button"
             onClick={onCreateStory}
             aria-label="Tambah Story Baru"
-            className="absolute -bottom-0.5 -right-0.5 w-5 h-5 rounded-full border-2 flex items-center justify-center hover:scale-105 transition-transform"
+            className="absolute -bottom-0.5 -right-0.5 w-5 h-5 rounded-full border-2 flex items-center justify-center hover:scale-105 transition-transform shadow-sm"
             style={{
               background: 'var(--nz-btn-bg)',
               color: 'var(--nz-btn-text)',
-              borderColor: 'var(--nz-bg-solid)',
+              borderColor: 'var(--nz-card)',
             }}
           >
             <Plus className="w-3 h-3" strokeWidth={2.5} />

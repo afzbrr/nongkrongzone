@@ -1984,11 +1984,11 @@ export default function App() {
         } sm:border-x flex flex-col relative`}
         style={{ borderColor: 'var(--nz-border)' }}
       >
-        {/* Clean 48px Header: NONGKRONG ZONE. left, Notif + Chat right */}
+        {/* Frosted 52px Header: NONGKRONG ZONE. left, Explore + Notif + Chat right */}
         {!(activeTab === 'nobar' && !viewingUsername && nobarInRoom) && (
         <header
-          className="sticky top-0 z-30 h-[48px] px-4 border-b flex items-center justify-between"
-          style={{ background: 'var(--nz-header-bg)', borderColor: 'var(--nz-border)' }}
+          className="sticky top-0 z-30 h-[52px] px-4 border-b flex items-center justify-between nz-glass-bar"
+          style={{ borderColor: 'var(--nz-border)' }}
         >
           <button
             type="button"
@@ -1997,26 +1997,32 @@ export default function App() {
               setActiveTab('feed');
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
-            className="flex items-center"
+            className="flex items-center nz-press"
             aria-label="NONGKRONG ZONE Beranda"
           >
             <BrandLogo size="sm" />
           </button>
 
-          <div className="flex items-center gap-0.5">
+          <div className="flex items-center gap-1.5">
             <button
               type="button"
               onClick={() => {
                 setViewingUsername(null);
                 setActiveTab('explore');
               }}
-              className="relative min-w-[40px] min-h-[40px] flex items-center justify-center transition-colors"
+              className="relative w-9 h-9 rounded-[12px] border flex items-center justify-center nz-press"
               style={{
+                background:
+                  !viewingUsername && activeTab === 'explore'
+                    ? 'var(--nz-elevated)'
+                    : 'color-mix(in srgb, var(--nz-card) 85%, transparent)',
+                borderColor:
+                  !viewingUsername && activeTab === 'explore' ? 'var(--nz-accent)' : 'var(--nz-border)',
                 color: !viewingUsername && activeTab === 'explore' ? 'var(--nz-text)' : 'var(--nz-text-muted)',
               }}
               aria-label="Jelajah & Cari"
             >
-              <Search className="w-[20px] h-[20px]" strokeWidth={1.5} />
+              <Search className="w-[17px] h-[17px]" strokeWidth={1.75} />
             </button>
 
             <button
@@ -2029,14 +2035,18 @@ export default function App() {
                 loadNotificationsAndChats();
                 setNotifOpen(true);
               }}
-              className="relative min-w-[42px] min-h-[42px] flex items-center justify-center transition-colors"
-              style={{ color: 'var(--nz-text-muted)' }}
+              className="relative w-9 h-9 rounded-[12px] border flex items-center justify-center nz-press"
+              style={{
+                background: 'color-mix(in srgb, var(--nz-card) 85%, transparent)',
+                borderColor: 'var(--nz-border)',
+                color: unreadNotifs > 0 ? 'var(--nz-text)' : 'var(--nz-text-muted)',
+              }}
               aria-label="Notifikasi"
             >
-              <Bell className="w-[20px] h-[20px]" strokeWidth={1.5} />
+              <Bell className="w-[17px] h-[17px]" strokeWidth={1.75} />
               {unreadNotifs > 0 && (
                 <span
-                  className="absolute top-1.5 right-1.5 min-w-[16px] h-[16px] px-1 rounded-full text-[10px] font-semibold flex items-center justify-center tabular-nums"
+                  className="absolute -top-1 -right-1 min-w-[17px] h-[17px] px-1 rounded-full text-[9.5px] font-bold flex items-center justify-center tabular-nums shadow-sm"
                   style={{ background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }}
                 >
                   {unreadNotifs > 99 ? '99+' : unreadNotifs}
@@ -2054,14 +2064,18 @@ export default function App() {
                 setChatInitialPeer(null);
                 setChatOpen(true);
               }}
-              className="relative min-w-[42px] min-h-[42px] flex items-center justify-center transition-colors"
-              style={{ color: 'var(--nz-text-muted)' }}
+              className="relative w-9 h-9 rounded-[12px] border flex items-center justify-center nz-press"
+              style={{
+                background: 'color-mix(in srgb, var(--nz-card) 85%, transparent)',
+                borderColor: 'var(--nz-border)',
+                color: unreadChats > 0 ? 'var(--nz-text)' : 'var(--nz-text-muted)',
+              }}
               aria-label="Obrolan"
             >
-              <MessageCircle className="w-[20px] h-[20px]" strokeWidth={1.5} />
+              <MessageCircle className="w-[17px] h-[17px]" strokeWidth={1.75} />
               {unreadChats > 0 && (
                 <span
-                  className="absolute top-1.5 right-1.5 min-w-[16px] h-[16px] px-1 rounded-full text-[10px] font-semibold flex items-center justify-center tabular-nums"
+                  className="absolute -top-1 -right-1 min-w-[17px] h-[17px] px-1 rounded-full text-[9.5px] font-bold flex items-center justify-center tabular-nums shadow-sm"
                   style={{ background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }}
                 >
                   {unreadChats > 99 ? '99+' : unreadChats}
@@ -2137,21 +2151,20 @@ export default function App() {
             </Suspense>
           ) : activeTab === 'feed' ? (
             <div className="pb-20">
-              {/* Saldo & Transfer Coin Bar */}
-              <div
-                className="mx-3 mt-2.5 mb-1 px-3.5 py-2 rounded-xl border flex items-center justify-between gap-2"
-                style={{ background: 'var(--nz-card)', borderColor: 'var(--nz-border)' }}
-              >
-                <div className="flex items-center gap-2 min-w-0">
-                  <span className="text-[11.5px] font-semibold" style={{ color: 'var(--nz-text-muted)' }}>
-                    Saldo
+              {/* Saldo & Transfer Coin Wallet Strip */}
+              <div className="mx-3 mt-3 px-4 py-3 rounded-[20px] nz-wallet-strip flex items-center justify-between gap-2.5">
+                <div className="flex flex-col gap-0.5 min-w-0">
+                  <span className="text-[10.5px] font-semibold tracking-wide" style={{ color: 'var(--nz-text-muted)' }}>
+                    Saldo Kamu
                   </span>
-                  <CoinDisplay
-                    coins={currentUser.balance ?? currentUser.coins}
-                    isOwner={isCurrentUserOwner}
-                  />
+                  <div className="flex items-center gap-1.5">
+                    <CoinDisplay
+                      coins={currentUser.balance ?? currentUser.coins}
+                      isOwner={isCurrentUserOwner}
+                    />
+                  </div>
                 </div>
-                <div className="flex items-center gap-1.5 shrink-0">
+                <div className="flex items-center gap-2 shrink-0">
                   {isCurrentUserOwner && (
                     <button
                       type="button"
@@ -2159,7 +2172,7 @@ export default function App() {
                         loadOwnerPanelState();
                         setOwnerPanelOpen(true);
                       }}
-                      className="h-8 px-2.5 rounded-full border border-[#D4AF37]/60 bg-[#D4AF37]/15 text-[#FFD60A] text-[11.5px] font-bold inline-flex items-center gap-1 hover:opacity-90 active:scale-[0.98] transition-all"
+                      className="h-9 px-3 rounded-[12px] border border-[#D4AF37]/55 bg-[#D4AF37]/15 text-[#FFD60A] text-[12px] font-bold inline-flex items-center gap-1.5 nz-press"
                     >
                       <Crown className="w-3.5 h-3.5 text-[#FFD60A]" strokeWidth={2} />
                       <span>Owner</span>
@@ -2168,10 +2181,10 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => openTransferModal(null)}
-                    className="h-8 px-3 rounded-full text-[12px] font-bold inline-flex items-center gap-1.5 hover:opacity-90 active:scale-[0.98] transition-all shrink-0"
+                    className="h-9 px-3.5 rounded-[12px] text-[12px] font-bold inline-flex items-center gap-1.5 shadow-sm nz-press shrink-0"
                     style={{ background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }}
                   >
-                    <Send className="w-3.5 h-3.5" strokeWidth={2} />
+                    <Send className="w-3.5 h-3.5" strokeWidth={2.1} />
                     <span>Transfer Coin</span>
                   </button>
                 </div>
@@ -2289,37 +2302,41 @@ export default function App() {
               />
 
               {(!initialFeedReady || loadingFeed) && homePosts.length === 0 ? (
-                <div>
+                <div className="px-3 py-2 flex flex-col gap-3">
                   {[0, 1, 2].map((idx) => (
                     <div
                       key={idx}
-                      className="px-4 py-3.5 border-b animate-pulse"
-                      style={{ borderColor: 'var(--nz-border)' }}
+                      className="p-4 rounded-[22px] nz-surface-card animate-pulse"
                     >
                       <div className="flex items-center gap-2.5 mb-3">
-                        <div className="w-9 h-9 rounded-full" style={{ background: 'var(--nz-elevated)' }} />
+                        <div className="w-10 h-10 rounded-full" style={{ background: 'var(--nz-elevated)' }} />
                         <div className="flex-1 flex flex-col gap-1.5">
-                          <div className="h-3 w-28 rounded" style={{ background: 'var(--nz-elevated)' }} />
-                          <div className="h-2.5 w-20 rounded" style={{ background: 'var(--nz-elevated)', opacity: 0.7 }} />
+                          <div className="h-3 w-32 rounded-full" style={{ background: 'var(--nz-elevated)' }} />
+                          <div className="h-2.5 w-20 rounded-full" style={{ background: 'var(--nz-elevated)', opacity: 0.7 }} />
                         </div>
                       </div>
                       <div className="space-y-2">
-                        <div className="h-3 w-11/12 rounded" style={{ background: 'var(--nz-elevated)' }} />
-                        <div className="h-3 w-3/4 rounded" style={{ background: 'var(--nz-elevated)', opacity: 0.85 }} />
+                        <div className="h-3 w-11/12 rounded-full" style={{ background: 'var(--nz-elevated)' }} />
+                        <div className="h-3 w-3/4 rounded-full" style={{ background: 'var(--nz-elevated)', opacity: 0.85 }} />
                       </div>
                       {idx === 0 && (
-                        <div className="mt-3 h-44 w-full rounded-xl" style={{ background: 'var(--nz-elevated)', opacity: 0.65 }} />
+                        <div className="mt-3 h-48 w-full rounded-[16px]" style={{ background: 'var(--nz-elevated)', opacity: 0.65 }} />
                       )}
                     </div>
                   ))}
                 </div>
               ) : homePosts.length === 0 ? (
                 <div
-                  className="py-24 flex flex-col items-center justify-center gap-2"
+                  className="mx-3 mt-3 py-16 px-6 rounded-[22px] nz-surface-card flex flex-col items-center justify-center gap-2.5 text-center"
                   style={{ color: 'var(--nz-text-muted)' }}
                 >
-                  <Home className="w-6 h-6 opacity-70" strokeWidth={1.5} />
-                  <p className="text-[13px]">Belum ada postingan</p>
+                  <div
+                    className="w-12 h-12 rounded-2xl border flex items-center justify-center"
+                    style={{ background: 'var(--nz-elevated)', borderColor: 'var(--nz-border)' }}
+                  >
+                    <Home className="w-5 h-5 opacity-80" strokeWidth={1.6} />
+                  </div>
+                  <p className="text-[13.5px] font-medium">Belum ada postingan. Jadilah yang pertama berbagi!</p>
                 </div>
               ) : (
                 homePosts.map((post) => (
@@ -2512,41 +2529,44 @@ export default function App() {
         {/* Bottom Navigation Bar: Home | Nobar | Post (+) | Game | Store | Profil */}
         {!(activeTab === 'nobar' && !viewingUsername && nobarInRoom) && (
         <nav
-          className="sticky bottom-0 z-30 border-t pb-safe"
-          style={{ background: 'var(--nz-header-bg)', borderColor: 'var(--nz-border)' }}
+          className="sticky bottom-0 z-30 border-t pb-safe nz-glass-bar"
+          style={{ borderColor: 'var(--nz-border)' }}
         >
-          <div className="grid grid-cols-6 h-[56px] items-center">
-            <button
-              type="button"
-              onClick={() => {
-                setViewingUsername(null);
-                setActiveTab('feed');
-              }}
-              className="h-full flex flex-col items-center justify-center gap-0.5 transition-colors whitespace-nowrap"
-              style={{
-                color: !viewingUsername && activeTab === 'feed' ? 'var(--nz-text)' : 'var(--nz-text-muted)',
-              }}
-              aria-label="Home"
-            >
-              <Home className="w-[21px] h-[21px]" strokeWidth={1.6} />
-              <span className="text-[10px] font-semibold leading-none">Home</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setViewingUsername(null);
-                setActiveTab('nobar');
-              }}
-              className="h-full flex flex-col items-center justify-center gap-0.5 transition-colors whitespace-nowrap"
-              style={{
-                color: !viewingUsername && activeTab === 'nobar' ? 'var(--nz-text)' : 'var(--nz-text-muted)',
-              }}
-              aria-label="Nobar"
-            >
-              <Tv className="w-[21px] h-[21px]" strokeWidth={1.6} />
-              <span className="text-[10px] font-semibold leading-none">Nobar</span>
-            </button>
+          <div className="grid grid-cols-6 h-[58px] items-center px-1">
+            {(
+              [
+                { id: 'feed', label: 'Home', icon: Home },
+                { id: 'nobar', label: 'Nobar', icon: Tv },
+              ] as const
+            ).map((tab) => {
+              const Icon = tab.icon;
+              const active = !viewingUsername && activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => {
+                    setViewingUsername(null);
+                    setActiveTab(tab.id);
+                  }}
+                  className="relative h-full flex flex-col items-center justify-center gap-0.5 nz-press whitespace-nowrap"
+                  style={{ color: active ? 'var(--nz-accent-text)' : 'var(--nz-text-muted)' }}
+                  aria-label={tab.label}
+                >
+                  <span
+                    className="px-2.5 py-1 rounded-[10px] flex items-center justify-center transition-colors"
+                    style={
+                      active
+                        ? { background: 'color-mix(in srgb, var(--nz-accent) 16%, transparent)' }
+                        : undefined
+                    }
+                  >
+                    <Icon className="w-[19px] h-[19px]" strokeWidth={active ? 2.15 : 1.65} />
+                  </span>
+                  <span className="text-[10px] font-semibold leading-none">{tab.label}</span>
+                </button>
+              );
+            })}
 
             <button
               type="button"
@@ -2557,61 +2577,54 @@ export default function App() {
                 }
                 setCreateMode('post');
               }}
-              className="h-full flex flex-col items-center justify-center gap-0.5 transition-colors whitespace-nowrap"
-              style={{ color: 'var(--nz-text-muted)' }}
+              className="h-full flex flex-col items-center justify-center gap-0.5 nz-press whitespace-nowrap"
+              style={{ color: 'var(--nz-text)' }}
               aria-label="Post"
             >
-              <PlusSquare className="w-[22px] h-[22px]" strokeWidth={1.7} />
-              <span className="text-[10px] font-semibold leading-none">Post</span>
+              <span
+                className="w-9 h-7 rounded-[10px] flex items-center justify-center shadow-sm"
+                style={{ background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }}
+              >
+                <PlusSquare className="w-[18px] h-[18px]" strokeWidth={2.2} />
+              </span>
+              <span className="text-[10px] font-bold leading-none">Post</span>
             </button>
 
-            <button
-              type="button"
-              onClick={() => {
-                setViewingUsername(null);
-                setActiveTab('game');
-              }}
-              className="h-full flex flex-col items-center justify-center gap-0.5 transition-colors whitespace-nowrap"
-              style={{
-                color: !viewingUsername && activeTab === 'game' ? 'var(--nz-text)' : 'var(--nz-text-muted)',
-              }}
-              aria-label="Game"
-            >
-              <Gamepad2 className="w-[22px] h-[22px]" strokeWidth={1.6} />
-              <span className="text-[10px] font-semibold leading-none">Game</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setViewingUsername(null);
-                setActiveTab('store');
-              }}
-              className="h-full flex flex-col items-center justify-center gap-0.5 transition-colors whitespace-nowrap"
-              style={{
-                color: !viewingUsername && activeTab === 'store' ? 'var(--nz-text)' : 'var(--nz-text-muted)',
-              }}
-              aria-label="Store"
-            >
-              <ShoppingBag className="w-[21px] h-[21px]" strokeWidth={1.6} />
-              <span className="text-[10px] font-semibold leading-none">Store</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setViewingUsername(null);
-                setActiveTab('profile');
-              }}
-              className="h-full flex flex-col items-center justify-center gap-0.5 transition-colors whitespace-nowrap"
-              style={{
-                color: !viewingUsername && activeTab === 'profile' ? 'var(--nz-text)' : 'var(--nz-text-muted)',
-              }}
-              aria-label="Profil"
-            >
-              <User className="w-[21px] h-[21px]" strokeWidth={1.6} />
-              <span className="text-[10px] font-semibold leading-none">Profil</span>
-            </button>
+            {(
+              [
+                { id: 'game', label: 'Game', icon: Gamepad2 },
+                { id: 'store', label: 'Store', icon: ShoppingBag },
+                { id: 'profile', label: 'Profil', icon: User },
+              ] as const
+            ).map((tab) => {
+              const Icon = tab.icon;
+              const active = !viewingUsername && activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => {
+                    setViewingUsername(null);
+                    setActiveTab(tab.id);
+                  }}
+                  className="relative h-full flex flex-col items-center justify-center gap-0.5 nz-press whitespace-nowrap"
+                  style={{ color: active ? 'var(--nz-accent-text)' : 'var(--nz-text-muted)' }}
+                  aria-label={tab.label}
+                >
+                  <span
+                    className="px-2.5 py-1 rounded-[10px] flex items-center justify-center transition-colors"
+                    style={
+                      active
+                        ? { background: 'color-mix(in srgb, var(--nz-accent) 16%, transparent)' }
+                        : undefined
+                    }
+                  >
+                    <Icon className="w-[19px] h-[19px]" strokeWidth={active ? 2.15 : 1.65} />
+                  </span>
+                  <span className="text-[10px] font-semibold leading-none">{tab.label}</span>
+                </button>
+              );
+            })}
           </div>
         </nav>
         )}
@@ -2747,24 +2760,30 @@ export default function App() {
 
         {/* Focused Post Modal (from notification click) */}
         {focusedPost && (
-          <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center">
+          <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4">
             <div
-              className="w-full max-w-[480px] max-h-[90dvh] border rounded-[14px] flex flex-col overflow-hidden"
+              className="w-full max-w-[480px] max-h-[90dvh] border rounded-[24px] flex flex-col overflow-hidden nz-modal-enter shadow-2xl"
               style={{ background: 'var(--nz-modal-bg)', borderColor: 'var(--nz-border)' }}
             >
               <div
-                className="h-11 px-4 border-b flex items-center justify-between shrink-0"
+                className="h-12 px-4 border-b flex items-center justify-between shrink-0"
                 style={{ borderColor: 'var(--nz-border)' }}
               >
-                <span className="font-display text-[14px] font-bold" style={{ color: 'var(--nz-text)' }}>
+                <span className="font-display text-[14.5px] font-bold" style={{ color: 'var(--nz-text)' }}>
                   Postingan
                 </span>
-                <button type="button" onClick={() => setFocusedPost(null)}>
-                  <X className="w-5 h-5" style={{ color: 'var(--nz-text-muted)' }} />
+                <button
+                  type="button"
+                  onClick={() => setFocusedPost(null)}
+                  className="w-8 h-8 rounded-full flex items-center justify-center hover:opacity-80"
+                  style={{ background: 'var(--nz-elevated)', color: 'var(--nz-text-muted)' }}
+                >
+                  <X className="w-4 h-4" />
                 </button>
               </div>
-              <div className="flex-1 overflow-y-auto">
+              <div className="flex-1 overflow-y-auto py-1">
                 <PostCard
+                  variant="embedded"
                   post={focusedPost}
                   currentUser={currentUser}
                   onOpenProfile={(u) => {
