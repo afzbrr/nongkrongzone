@@ -63,6 +63,7 @@ interface NobarViewProps {
   onRequireTelegram: () => void;
   onGiftCelebration: (celebration: ActiveGiftCelebration) => void;
   onCurrentUserCoinsChange: (coins: number) => void;
+  onActiveRoomChange?: (inRoom: boolean) => void;
   onBack: () => void;
 }
 
@@ -199,6 +200,7 @@ export const NobarView: React.FC<NobarViewProps> = ({
   onRequireTelegram,
   onGiftCelebration,
   onCurrentUserCoinsChange,
+  onActiveRoomChange,
   onBack,
 }) => {
   // Lobby state
@@ -244,8 +246,11 @@ export const NobarView: React.FC<NobarViewProps> = ({
   const [typingUsers, setTypingUsers] = useState<Map<string, string>>(new Map());
   const typingTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
   const lastTypingEmitRef = useRef<number>(0);
-  const chatBottomRef = useRef<HTMLDivElement | null>(null);
+  const chatScrollRef = useRef<HTMLDivElement | null>(null);
   const messageRefs = useRef<Map<string, HTMLDivElement>>(new Map());
+  const [viewportHeight, setViewportHeight] = useState<number>(() =>
+    typeof window !== 'undefined' ? window.visualViewport?.height || window.innerHeight : 760
+  );
 
   // YouTube Player & Sync state
   const theaterContainerRef = useRef<HTMLDivElement | null>(null);
@@ -278,6 +283,30 @@ export const NobarView: React.FC<NobarViewProps> = ({
   const isHost = Boolean(activeRoom && activeRoom.host_player_id === currentUser.id);
   const isHostRef = useRef(isHost);
   isHostRef.current = isHost;
+
+  useEffect(() => {
+    onActiveRoomChange?.(Boolean(activeRoomId));
+    return () => {
+      onActiveRoomChange?.(false);
+    };
+  }, [activeRoomId, onActiveRoomChange]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const syncVp = () => {
+      const nextH = window.visualViewport?.height || window.innerHeight;
+      if (Number.isFinite(nextH) && nextH > 200) {
+        setViewportHeight(Math.round(nextH));
+      }
+    };
+    syncVp();
+    window.addEventListener('resize', syncVp);
+    window.visualViewport?.addEventListener('resize', syncVp);
+    return () => {
+      window.removeEventListener('resize', syncVp);
+      window.visualViewport?.removeEventListener('resize', syncVp);
+    };
+  }, []);
 
   const hostPlayer = useMemo<Player | null>(() => {
     if (!activeRoom) return null;
@@ -1376,11 +1405,14 @@ export const NobarView: React.FC<NobarViewProps> = ({
     return () => clearInterval(timer);
   }, [activeRoomId, getServerTargetPosition, isScrubbing, sendWsEvent]);
 
-  // Auto scroll chat when new messages arrive
+  // Auto scroll ONLY inside the chat container (never shifts the cinema video above)
   useEffect(() => {
     if (!activeRoomId) return;
-    chatBottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
-  }, [activeRoomId, messages.length]);
+    const el = chatScrollRef.current;
+    if (el) {
+      el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+    }
+  }, [activeRoomId, messages.length, viewportHeight]);
 
   // Handlers: Create & Join Rooms
   const handleCreateRoom = async (e: React.FormEvent) => {
@@ -2086,7 +2118,7 @@ export const NobarView: React.FC<NobarViewProps> = ({
                         setCreateYtUrl(e.target.value);
                         setCreateError(null);
                       }}
-                      placeholder="https://www.youtube.com/watch?v=... atau youtu.be/..."
+                      placeholder="tempelkan link youtube disini"
                       className="flex-1 bg-transparent text-[13px] focus:outline-none min-w-0 text-[#F7F5EE]"
                     />
                   </div>
@@ -2190,26 +2222,28 @@ export const NobarView: React.FC<NobarViewProps> = ({
   }
 
   // =========================================================================
-  // RENDER: LUXURY CINEMA THEATER VIEW (VIDEO SYNC + HOST STAGE + LIVE CHAT)
+  // RENDER: UNIFIED LUXURY CINEMA THEATER VIEW (VIDEO PINNED TOP + LIVE CHAT)
   // =========================================================================
   const progressMax = durationSec > 0 ? durationSec : Math.max(localTimeSec + 60, 120);
   const displayedTime = isScrubbing ? scrubValue : localTimeSec;
+  const theaterHeightPx = Math.max(280, viewportHeight);
 
   return (
     <div
       ref={theaterContainerRef}
-      className="w-full min-h-[calc(100dvh-102px)] flex flex-col pb-20"
+      className="w-full flex flex-col overflow-hidden"
       style={{
+        height: `${theaterHeightPx}px`,
         background:
           'radial-gradient(ellipse at top, rgba(190, 35, 55, 0.12) 0%, #060609 42%, #050507 100%)',
         color: '#F7F5EE',
       }}
     >
-      {/* Theater Header Bar */}
+      {/* Slim Theater Header Bar */}
       <div
-        className="px-3 py-2.5 border-b flex items-center justify-between gap-2 sticky top-0 z-30 backdrop-blur-md"
+        className="px-2.5 py-1.5 border-b flex items-center justify-between gap-2 shrink-0 backdrop-blur-md"
         style={{
-          background: 'rgba(8, 8, 12, 0.92)',
+          background: 'rgba(8, 8, 12, 0.94)',
           borderColor: 'rgba(229, 193, 88, 0.22)',
         }}
       >
@@ -2217,7 +2251,7 @@ export const NobarView: React.FC<NobarViewProps> = ({
           <button
             type="button"
             onClick={handleLeaveRoom}
-            className="min-w-[38px] min-h-[38px] rounded-full flex items-center justify-center border shrink-0 hover:opacity-80"
+            className="w-8 h-8 rounded-full flex items-center justify-center border shrink-0 hover:opacity-80"
             style={{
               background: 'rgba(255,255,255,0.04)',
               borderColor: 'rgba(229,193,88,0.22)',
@@ -2227,18 +2261,18 @@ export const NobarView: React.FC<NobarViewProps> = ({
             <ArrowLeft className="w-4 h-4" />
           </button>
 
-          <div className="min-w-0">
+          <div className="min-w-0 leading-tight">
             <div className="flex items-center gap-1.5 min-w-0">
-              <span className="font-display text-[14px] font-bold text-[#F7F5EE] truncate">
+              <span className="font-display text-[13px] font-bold text-[#F7F5EE] truncate">
                 <AppleEmojiText text={activeRoom.title} />
               </span>
             </div>
-            <div className="flex items-center gap-2 text-[11px] text-[#A1A1AA]">
+            <div className="flex items-center gap-1.5 text-[10.5px] text-[#A1A1AA]">
               <span className="inline-flex items-center gap-1 text-[#E5C158] font-semibold">
                 {activeRoom.visibility === 'private' ? (
-                  <Lock className="w-3 h-3" />
+                  <Lock className="w-2.5 h-2.5" />
                 ) : (
-                  <Globe className="w-3 h-3" />
+                  <Globe className="w-2.5 h-2.5" />
                 )}
                 {activeRoom.visibility === 'private' ? 'Private' : 'Public'}
               </span>
@@ -2250,9 +2284,9 @@ export const NobarView: React.FC<NobarViewProps> = ({
                 >
                   <span>{activeRoom.code}</span>
                   {copiedCode ? (
-                    <Check className="w-3 h-3 text-[#30D158]" />
+                    <Check className="w-2.5 h-2.5 text-[#30D158]" />
                   ) : (
-                    <Copy className="w-3 h-3" />
+                    <Copy className="w-2.5 h-2.5" />
                   )}
                 </button>
               )}
@@ -2264,7 +2298,7 @@ export const NobarView: React.FC<NobarViewProps> = ({
           <button
             type="button"
             onClick={() => setViewersOpen(true)}
-            className="min-h-[36px] px-2.5 rounded-xl border text-[12px] font-bold inline-flex items-center gap-1.5 tabular-nums whitespace-nowrap"
+            className="h-8 px-2.5 rounded-lg border text-[11.5px] font-bold inline-flex items-center gap-1 tabular-nums whitespace-nowrap"
             style={{
               background: 'rgba(229, 193, 88, 0.1)',
               borderColor: 'rgba(229, 193, 88, 0.28)',
@@ -2279,7 +2313,7 @@ export const NobarView: React.FC<NobarViewProps> = ({
             <button
               type="button"
               onClick={handleCloseRoom}
-              className="min-h-[36px] px-2.5 rounded-xl border border-[#FF453A]/45 bg-[#FF453A]/15 text-[11.5px] font-bold text-[#FF6961] whitespace-nowrap"
+              className="h-8 px-2.5 rounded-lg border border-[#FF453A]/45 bg-[#FF453A]/15 text-[11px] font-bold text-[#FF6961] whitespace-nowrap"
             >
               Tutup
             </button>
@@ -2288,484 +2322,419 @@ export const NobarView: React.FC<NobarViewProps> = ({
       </div>
 
       {roomClosedNotice && (
-        <div className="mx-3 mt-3 px-4 py-3 rounded-xl border border-[#FF453A]/50 bg-[#FF453A]/15 text-center text-[13px] font-bold text-[#FF6961]">
+        <div className="mx-2.5 mt-1.5 px-3 py-2 rounded-xl border border-[#FF453A]/50 bg-[#FF453A]/15 text-center text-[12px] font-bold text-[#FF6961] shrink-0">
           {roomClosedNotice}
         </div>
       )}
 
-      {/* Cinema Screen + Deck + Chat Split on Desktop */}
-      <div className="flex-1 flex flex-col lg:flex-row max-w-[1180px] w-full mx-auto">
-        {/* LEFT COLUMN: Cinema Screen & Controls */}
-        <div className="w-full lg:flex-1 flex flex-col shrink-0">
-          {/* Gilded Luxury Cinema Screen Frame */}
-          <div className="p-2.5 sm:p-4">
-            <div
-              className="relative aspect-video w-full rounded-2xl overflow-hidden border bg-black"
-              style={{
-                borderColor: 'rgba(229, 193, 88, 0.36)',
-                boxShadow:
-                  '0 0 42px rgba(229, 193, 88, 0.14), 0 18px 45px rgba(0, 0, 0, 0.85)',
-              }}
-            >
-              <div ref={ytMountRef} className="w-full h-full" />
+      {/* UNIFIED STAGE: Full-Size Cinema Video Pinned Above Live Chat */}
+      <div className="flex-1 min-h-0 flex flex-col w-full">
+        {/* Top Cinema Video + Sleek Control Deck (NEVER scrolls out of view) */}
+        <div className="w-full shrink-0 px-2 pt-1.5 pb-1.5 flex flex-col gap-1.5">
+          {/* Full-Width 16:9 Cinema Screen (not shrunk) */}
+          <div
+            className="relative aspect-video w-full rounded-xl overflow-hidden border bg-black"
+            style={{
+              borderColor: 'rgba(229, 193, 88, 0.36)',
+              boxShadow:
+                '0 0 28px rgba(229, 193, 88, 0.12), 0 10px 28px rgba(0, 0, 0, 0.8)',
+            }}
+          >
+            <div ref={ytMountRef} className="w-full h-full" />
 
-              {/* Viewer protective overlay so accidental taps don't desync iframe */}
-              {!isHost && <div className="absolute inset-0 z-10" aria-hidden="true" />}
+            {/* Viewer protective overlay so accidental taps don't desync iframe */}
+            {!isHost && <div className="absolute inset-0 z-10" aria-hidden="true" />}
 
-              {!playerReady && !playerError && (
-                <div className="absolute inset-0 z-20 bg-black/85 flex flex-col items-center justify-center gap-2 text-center px-4">
-                  <Film className="w-8 h-8 text-[#E5C158] animate-pulse" />
-                  <p className="text-[12.5px] font-semibold text-[#D4D4D8]">
-                    Menyambungkan layar bioskop YouTube...
-                  </p>
-                </div>
-              )}
+            {!playerReady && !playerError && (
+              <div className="absolute inset-0 z-20 bg-black/85 flex flex-col items-center justify-center gap-2 text-center px-4">
+                <Film className="w-7 h-7 text-[#E5C158] animate-pulse" />
+                <p className="text-[12px] font-semibold text-[#D4D4D8]">
+                  Menyambungkan layar bioskop YouTube...
+                </p>
+              </div>
+            )}
 
-              {playerError && (
-                <div className="absolute inset-0 z-20 bg-black/90 flex flex-col items-center justify-center gap-2 text-center px-5">
-                  <p className="text-[13px] font-semibold text-[#FF6961]">{playerError}</p>
-                  {isHost && (
-                    <button
-                      type="button"
-                      onClick={() => setChangeVideoOpen(true)}
-                      className="mt-1 px-4 py-2 rounded-xl text-[12px] font-bold"
-                      style={{
-                        background: 'linear-gradient(135deg, #F5D77F 0%, #D4A338 100%)',
-                        color: '#0D0B07',
-                      }}
-                    >
-                      Ganti Link YouTube
-                    </button>
-                  )}
-                </div>
-              )}
-
-              {/* Viewer Tap-to-Start Sync Overlay if Mobile Browser Blocked Autoplay */}
-              {!isHost && needsViewerTapToPlay && activeRoom.playback_state === 'playing' && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    const p = ytPlayerRef.current;
-                    if (!p) return;
-                    try {
-                      isApplyingRemoteSyncRef.current = Date.now() + 1000;
-                      p.unMute();
-                      p.setVolume?.(100);
-                      setIsMuted(false);
-                      setNeedsUnmuteTap(false);
-                      setNeedsViewerTapToPlay(false);
-                      const target = lastSyncRoomRef.current
-                        ? getServerTargetPosition(lastSyncRoomRef.current)
-                        : localTimeSec;
-                      p.seekTo(target, true);
-                      p.playVideo();
-                    } catch {
-                      // ignore
-                    }
-                  }}
-                  className="absolute inset-0 z-30 bg-black/60 backdrop-blur-[2px] flex flex-col items-center justify-center gap-2 text-center px-4"
-                >
-                  <div
-                    className="w-14 h-14 rounded-full flex items-center justify-center shadow-2xl border-2"
+            {playerError && (
+              <div className="absolute inset-0 z-20 bg-black/90 flex flex-col items-center justify-center gap-2 text-center px-5">
+                <p className="text-[12.5px] font-semibold text-[#FF6961]">{playerError}</p>
+                {isHost && (
+                  <button
+                    type="button"
+                    onClick={() => setChangeVideoOpen(true)}
+                    className="mt-1 px-4 py-1.5 rounded-xl text-[12px] font-bold"
                     style={{
                       background: 'linear-gradient(135deg, #F5D77F 0%, #D4A338 100%)',
-                      borderColor: '#FFF3C4',
                       color: '#0D0B07',
                     }}
                   >
-                    <Play className="w-6 h-6 fill-current ml-0.5" />
-                  </div>
-                  <span className="px-3.5 py-1.5 rounded-full bg-black/80 border border-[#E5C158]/50 text-[12px] font-bold text-[#F5D77F]">
-                    Ketuk untuk Mulai Sinkron Video
-                  </span>
-                </button>
-              )}
+                    Ganti Link YouTube
+                  </button>
+                )}
+              </div>
+            )}
 
-              {/* Mobile Autoplay Unmute CTA */}
-              {needsUnmuteTap && !needsViewerTapToPlay && (
-                <button
-                  type="button"
-                  onClick={handleUnmuteTap}
-                  className="absolute bottom-3 left-1/2 -translate-x-1/2 z-30 px-4 py-2 rounded-full border shadow-xl flex items-center gap-2 text-[12.5px] font-bold whitespace-nowrap"
-                  style={{
-                    background: 'rgba(12, 12, 18, 0.94)',
-                    borderColor: '#E5C158',
-                    color: '#F5D77F',
-                  }}
-                >
-                  <Volume2 className="w-4 h-4" />
-                  <span>Ketuk untuk Nyalakan Suara</span>
-                </button>
-              )}
-
-              {/* Floating Live Coin / Support Toast Overlay */}
-              {supportBanner && (
+            {/* Viewer Tap-to-Start Sync Overlay if Mobile Browser Blocked Autoplay */}
+            {!isHost && needsViewerTapToPlay && activeRoom.playback_state === 'playing' && (
+              <button
+                type="button"
+                onClick={() => {
+                  const p = ytPlayerRef.current;
+                  if (!p) return;
+                  try {
+                    isApplyingRemoteSyncRef.current = Date.now() + 1000;
+                    p.unMute();
+                    p.setVolume?.(100);
+                    setIsMuted(false);
+                    setNeedsUnmuteTap(false);
+                    setNeedsViewerTapToPlay(false);
+                    const target = lastSyncRoomRef.current
+                      ? getServerTargetPosition(lastSyncRoomRef.current)
+                      : localTimeSec;
+                    p.seekTo(target, true);
+                    p.playVideo();
+                  } catch {
+                    // ignore
+                  }
+                }}
+                className="absolute inset-0 z-30 bg-black/60 backdrop-blur-[2px] flex flex-col items-center justify-center gap-2 text-center px-4"
+              >
                 <div
-                  className="absolute top-3 left-3 right-3 z-30 pointer-events-none flex justify-center"
+                  className="w-12 h-12 rounded-full flex items-center justify-center shadow-2xl border-2"
+                  style={{
+                    background: 'linear-gradient(135deg, #F5D77F 0%, #D4A338 100%)',
+                    borderColor: '#FFF3C4',
+                    color: '#0D0B07',
+                  }}
                 >
-                  <div
-                    className="px-3.5 py-2 rounded-2xl border backdrop-blur-md flex items-center gap-2.5 shadow-2xl max-w-[360px]"
-                    style={{
-                      background:
-                        'linear-gradient(90deg, rgba(20,16,10,0.95) 0%, rgba(32,24,12,0.94) 100%)',
-                      borderColor: '#E5C158',
-                      boxShadow: '0 8px 28px rgba(229, 193, 88, 0.3)',
-                    }}
-                  >
-                    <Avatar player={supportBanner.sender} size={32} />
-                    <div className="min-w-0 flex-1 text-left">
-                      <div className="text-[11.5px] font-bold text-[#F5D77F] truncate">
-                        @{supportBanner.sender.username}
-                      </div>
-                      <div className="text-[11px] text-white truncate">
-                        {supportBanner.kind === 'gift'
-                          ? `Mengirim ${supportBanner.gift?.name || 'Gift'} ke Host!`
-                          : `Kirim ${formatNumber(supportBanner.coin_amount)} Coin ke Host!`}
-                      </div>
-                    </div>
-                    <Sparkles className="w-4 h-4 text-[#FACC15] shrink-0" />
-                  </div>
+                  <Play className="w-5 h-5 fill-current ml-0.5" />
                 </div>
-              )}
-            </div>
+                <span className="px-3 py-1 rounded-full bg-black/80 border border-[#E5C158]/50 text-[11.5px] font-bold text-[#F5D77F]">
+                  Ketuk untuk Mulai Sinkron Video
+                </span>
+              </button>
+            )}
 
-            {/* Luxury Cinema Control Deck */}
-            <div
-              className="mt-2.5 rounded-2xl border p-3 flex flex-col gap-2.5"
-              style={{
-                background: '#0D0D13',
-                borderColor: 'rgba(229, 193, 88, 0.2)',
-              }}
-            >
-              {/* Timeline & Timecode */}
-              <div className="flex items-center gap-2.5">
-                <span className="text-[11px] font-bold text-[#D4D4D8] tabular-nums shrink-0">
-                  {formatDurationSec(displayedTime)}
-                </span>
-                <input
-                  type="range"
-                  min={0}
-                  max={progressMax}
-                  step={1}
-                  disabled={!isHost}
-                  value={Math.min(displayedTime, progressMax)}
-                  onMouseDown={() => isHost && setIsScrubbing(true)}
-                  onTouchStart={() => isHost && setIsScrubbing(true)}
-                  onChange={(e) => {
-                    if (!isHost) return;
-                    setScrubValue(Number(e.target.value));
+            {/* Mobile Autoplay Unmute CTA */}
+            {needsUnmuteTap && !needsViewerTapToPlay && (
+              <button
+                type="button"
+                onClick={handleUnmuteTap}
+                className="absolute bottom-2.5 left-1/2 -translate-x-1/2 z-30 px-3.5 py-1.5 rounded-full border shadow-xl flex items-center gap-1.5 text-[11.5px] font-bold whitespace-nowrap"
+                style={{
+                  background: 'rgba(12, 12, 18, 0.94)',
+                  borderColor: '#E5C158',
+                  color: '#F5D77F',
+                }}
+              >
+                <Volume2 className="w-3.5 h-3.5" />
+                <span>Ketuk untuk Nyalakan Suara</span>
+              </button>
+            )}
+
+            {/* Floating Live Coin / Support Toast Overlay */}
+            {supportBanner && (
+              <div className="absolute top-2.5 left-2.5 right-2.5 z-30 pointer-events-none flex justify-center">
+                <div
+                  className="px-3 py-1.5 rounded-xl border backdrop-blur-md flex items-center gap-2 shadow-2xl max-w-[340px]"
+                  style={{
+                    background:
+                      'linear-gradient(90deg, rgba(20,16,10,0.95) 0%, rgba(32,24,12,0.94) 100%)',
+                    borderColor: '#E5C158',
+                    boxShadow: '0 8px 24px rgba(229, 193, 88, 0.3)',
                   }}
-                  onMouseUp={(e) => {
-                    if (!isHost) return;
-                    const v = Number((e.target as HTMLInputElement).value);
-                    setIsScrubbing(false);
-                    dispatchHostControl({ action: 'seek', position_sec: v });
-                  }}
-                  onTouchEnd={(e) => {
-                    if (!isHost) return;
-                    const v = Number((e.target as HTMLInputElement).value);
-                    setIsScrubbing(false);
-                    dispatchHostControl({ action: 'seek', position_sec: v });
-                  }}
-                  className="flex-1 h-1.5 accent-[#E5C158] cursor-pointer disabled:cursor-default"
-                />
-                <span className="text-[11px] font-semibold text-[#A1A1AA] tabular-nums shrink-0">
-                  {durationSec > 0 ? formatDurationSec(durationSec) : '--:--'}
-                </span>
+                >
+                  <Avatar player={supportBanner.sender} size={28} />
+                  <div className="min-w-0 flex-1 text-left">
+                    <div className="text-[11px] font-bold text-[#F5D77F] truncate">
+                      @{supportBanner.sender.username}
+                    </div>
+                    <div className="text-[10.5px] text-white truncate">
+                      {supportBanner.kind === 'gift'
+                        ? `Mengirim ${supportBanner.gift?.name || 'Gift'} ke Host!`
+                        : `Kirim ${formatNumber(supportBanner.coin_amount)} Coin ke Host!`}
+                    </div>
+                  </div>
+                  <Sparkles className="w-3.5 h-3.5 text-[#FACC15] shrink-0" />
+                </div>
               </div>
+            )}
+          </div>
 
-              {/* Action Controls Row */}
-              {isHost ? (
-                <div className="flex items-center justify-between gap-2 flex-wrap">
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        dispatchHostControl({
-                          action: activeRoom.playback_state === 'playing' ? 'pause' : 'play',
-                          position_sec: localTimeSec,
-                        })
-                      }
-                      className="min-h-[40px] px-3.5 rounded-xl font-bold text-[12.5px] inline-flex items-center gap-1.5 whitespace-nowrap"
-                      style={{
-                        background: 'linear-gradient(135deg, #F5D77F 0%, #D4A338 100%)',
-                        color: '#0D0B07',
-                      }}
-                    >
-                      {activeRoom.playback_state === 'playing' ? (
-                        <>
-                          <Pause className="w-4 h-4 fill-current" />
-                          <span>Jeda</span>
-                        </>
-                      ) : (
-                        <>
-                          <Play className="w-4 h-4 fill-current" />
-                          <span>Mulai</span>
-                        </>
-                      )}
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() =>
-                        dispatchHostControl({
-                          action: 'seek',
-                          position_sec: Math.max(0, localTimeSec - 10),
-                        })
-                      }
-                      className="min-h-[40px] px-2.5 rounded-xl border border-white/10 bg-white/5 text-[11.5px] font-bold inline-flex items-center gap-1 hover:opacity-85 whitespace-nowrap"
-                    >
-                      <RotateCcw className="w-3.5 h-3.5" />
-                      <span>10d</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() =>
-                        dispatchHostControl({
-                          action: 'seek',
-                          position_sec: Math.min(progressMax, localTimeSec + 10),
-                        })
-                      }
-                      className="min-h-[40px] px-2.5 rounded-xl border border-white/10 bg-white/5 text-[11.5px] font-bold inline-flex items-center gap-1 hover:opacity-85 whitespace-nowrap"
-                    >
-                      <span>+10d</span>
-                      <RotateCw className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-
-                  <div className="flex items-center gap-1.5">
-                    <select
-                      aria-label="Kecepatan putar"
-                      value={activeRoom.playback_rate || 1}
-                      onChange={(e) =>
-                        dispatchHostControl({
-                          action: 'rate',
-                          playback_rate: Number(e.target.value),
-                        })
-                      }
-                      className="h-[40px] px-2 rounded-xl border border-white/10 bg-[#15151E] text-[12px] font-bold text-[#F5D77F] focus:outline-none"
-                    >
-                      {PLAYBACK_RATES.map((r) => (
-                        <option key={r} value={r}>
-                          {r}x
-                        </option>
-                      ))}
-                    </select>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setChangeYtUrl(activeRoom.youtube_url);
-                        setChangeVideoError(null);
-                        setChangeVideoOpen(true);
-                      }}
-                      className="min-h-[40px] px-2.5 rounded-xl border border-[#E5C158]/30 bg-[#E5C158]/10 text-[11.5px] font-bold text-[#F5D77F] inline-flex items-center gap-1 whitespace-nowrap"
-                    >
-                      <Film className="w-3.5 h-3.5" />
-                      <span>Ganti Film</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={handleToggleMute}
-                      className="min-w-[40px] min-h-[40px] rounded-xl border border-white/10 bg-white/5 flex items-center justify-center"
-                      aria-label={isMuted ? 'Nyalakan suara' : 'Bisukan suara'}
-                    >
-                      {isMuted ? (
-                        <VolumeX className="w-4 h-4 text-[#FF6961]" />
-                      ) : (
-                        <Volume2 className="w-4 h-4 text-[#E5C158]" />
-                      )}
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={handleToggleFullscreen}
-                      className="min-w-[40px] min-h-[40px] rounded-xl border border-white/10 bg-white/5 flex items-center justify-center"
-                      aria-label="Layar penuh"
-                    >
-                      <Maximize2 className="w-4 h-4" />
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <div className="flex items-center justify-between gap-2 flex-wrap">
-                  <div className="flex items-center gap-2 text-[12px] text-[#D4D4D8]">
-                    <span className="font-semibold text-[#F5D77F]">
-                      {activeRoom.playback_state === 'playing'
-                        ? 'Sedang Tayang · Tersinkron'
-                        : 'Dijeda oleh Host'}
-                    </span>
-                    <span className="text-[#A1A1AA] text-[11px] tabular-nums">
-                      ({activeRoom.playback_rate || 1}x)
-                    </span>
-                  </div>
-
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={handleToggleMute}
-                      className="min-h-[38px] px-3 rounded-xl border border-white/10 bg-white/5 text-[11.5px] font-bold inline-flex items-center gap-1.5 whitespace-nowrap"
-                    >
-                      {isMuted ? (
-                        <>
-                          <VolumeX className="w-3.5 h-3.5 text-[#FF6961]" />
-                          <span>Suara Mati</span>
-                        </>
-                      ) : (
-                        <>
-                          <Volume2 className="w-3.5 h-3.5 text-[#E5C158]" />
-                          <span>Suara</span>
-                        </>
-                      )}
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={handleViewerResync}
-                      className="min-h-[38px] px-3 rounded-xl border border-[#E5C158]/30 bg-[#E5C158]/10 text-[11.5px] font-bold text-[#F5D77F] inline-flex items-center gap-1.5 whitespace-nowrap"
-                    >
-                      <RefreshCw className="w-3.5 h-3.5" />
-                      <span>Sinkronkan</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={handleToggleFullscreen}
-                      className="min-w-[38px] min-h-[38px] rounded-xl border border-white/10 bg-white/5 flex items-center justify-center"
-                      aria-label="Layar penuh"
-                    >
-                      <Maximize2 className="w-4 h-4" />
-                    </button>
-                  </div>
-                </div>
-              )}
+          {/* Slim Attached Control Bar */}
+          <div
+            className="rounded-xl border px-2.5 py-1.5 flex flex-col gap-1"
+            style={{
+              background: '#0D0D13',
+              borderColor: 'rgba(229, 193, 88, 0.2)',
+            }}
+          >
+            {/* Timeline & Timecode */}
+            <div className="flex items-center gap-2">
+              <span className="text-[10.5px] font-bold text-[#D4D4D8] tabular-nums shrink-0">
+                {formatDurationSec(displayedTime)}
+              </span>
+              <input
+                type="range"
+                min={0}
+                max={progressMax}
+                step={1}
+                disabled={!isHost}
+                value={Math.min(displayedTime, progressMax)}
+                onMouseDown={() => isHost && setIsScrubbing(true)}
+                onTouchStart={() => isHost && setIsScrubbing(true)}
+                onChange={(e) => {
+                  if (!isHost) return;
+                  setScrubValue(Number(e.target.value));
+                }}
+                onMouseUp={(e) => {
+                  if (!isHost) return;
+                  const v = Number((e.target as HTMLInputElement).value);
+                  setIsScrubbing(false);
+                  dispatchHostControl({ action: 'seek', position_sec: v });
+                }}
+                onTouchEnd={(e) => {
+                  if (!isHost) return;
+                  const v = Number((e.target as HTMLInputElement).value);
+                  setIsScrubbing(false);
+                  dispatchHostControl({ action: 'seek', position_sec: v });
+                }}
+                className="flex-1 h-1 accent-[#E5C158] cursor-pointer disabled:cursor-default"
+              />
+              <span className="text-[10.5px] font-semibold text-[#A1A1AA] tabular-nums shrink-0">
+                {durationSec > 0 ? formatDurationSec(durationSec) : '--:--'}
+              </span>
             </div>
 
-            {/* Host Stage & Kirim Gift / Kirim Coin Bar */}
-            <div
-              className="mt-2.5 rounded-2xl border p-3 flex flex-col gap-2.5"
-              style={{
-                background:
-                  'linear-gradient(135deg, rgba(20, 18, 28, 0.95) 0%, rgba(12, 12, 18, 0.98) 100%)',
-                borderColor: 'rgba(229, 193, 88, 0.25)',
-              }}
-            >
-              <div className="flex items-center justify-between gap-2.5 flex-wrap">
-                <button
-                  type="button"
-                  onClick={() => hostPlayer?.username && onOpenProfile(hostPlayer.username)}
-                  className="flex items-center gap-2.5 min-w-0 text-left hover:opacity-90"
-                >
-                  {hostPlayer && <Avatar player={hostPlayer} size={44} />}
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5 min-w-0">
-                      <span className="font-display text-[13.5px] font-bold text-[#F7F5EE] truncate">
-                        <AppleEmojiText text={hostPlayer?.name || 'Host'} />
-                      </span>
-                      {hostPlayer?.is_owner && <OwnerBadge compact />}
-                      <span className="px-1.5 py-0.5 rounded bg-[#E5C158]/20 text-[10px] font-extrabold text-[#F5D77F]">
-                        HOST
-                      </span>
-                    </div>
-                    <span className="text-[11.5px] text-[#A1A1AA] block truncate">
-                      @{hostPlayer?.username || 'host'}
-                    </span>
-                  </div>
-                </button>
-
-                <div className="flex items-center gap-2 flex-wrap shrink-0">
+            {/* Single-Row Playback Controls */}
+            {isHost ? (
+              <div className="flex items-center justify-between gap-1 overflow-x-auto no-scrollbar">
+                <div className="flex items-center gap-1 shrink-0">
                   <button
                     type="button"
-                    onClick={openNobarGiftModal}
-                    className="min-h-[38px] px-3.5 rounded-xl font-bold text-[12px] inline-flex items-center gap-1.5 whitespace-nowrap shadow-md active:scale-[0.98]"
-                    style={{
-                      background: 'linear-gradient(135deg, #EC4899 0%, #F43F5E 100%)',
-                      color: '#FFFFFF',
-                    }}
-                  >
-                    <Gift className="w-4 h-4" />
-                    <span>{isHost ? 'Kirim Gift' : 'Kirim Gift Host'}</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={openNobarCoinModal}
-                    className="min-h-[38px] px-3.5 rounded-xl font-bold text-[12px] inline-flex items-center gap-1.5 whitespace-nowrap shadow-md active:scale-[0.98]"
+                    onClick={() =>
+                      dispatchHostControl({
+                        action: activeRoom.playback_state === 'playing' ? 'pause' : 'play',
+                        position_sec: localTimeSec,
+                      })
+                    }
+                    className="h-7 px-2.5 rounded-lg font-bold text-[11px] inline-flex items-center gap-1 whitespace-nowrap"
                     style={{
                       background: 'linear-gradient(135deg, #F5D77F 0%, #D4A338 100%)',
                       color: '#0D0B07',
                     }}
                   >
-                    <Coins className="w-4 h-4" />
-                    <span>{isHost ? 'Kirim Coin' : 'Kirim Coin Host'}</span>
+                    {activeRoom.playback_state === 'playing' ? (
+                      <>
+                        <Pause className="w-3 h-3 fill-current" />
+                        <span>Jeda</span>
+                      </>
+                    ) : (
+                      <>
+                        <Play className="w-3 h-3 fill-current" />
+                        <span>Mulai</span>
+                      </>
+                    )}
                   </button>
 
-                  {isHost && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        dispatchHostControl({
-                          action: 'visibility',
-                          visibility: activeRoom.visibility === 'public' ? 'private' : 'public',
-                        })
-                      }
-                      className="min-h-[38px] px-3 rounded-xl border border-[#E5C158]/30 bg-[#E5C158]/10 text-[11.5px] font-bold text-[#F5D77F] inline-flex items-center gap-1.5 whitespace-nowrap"
-                    >
-                      {activeRoom.visibility === 'public' ? (
-                        <>
-                          <Globe className="w-3.5 h-3.5" />
-                          <span>Ubah ke Private</span>
-                        </>
-                      ) : (
-                        <>
-                          <Lock className="w-3.5 h-3.5" />
-                          <span>Ubah ke Public</span>
-                        </>
-                      )}
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      dispatchHostControl({
+                        action: 'seek',
+                        position_sec: Math.max(0, localTimeSec - 10),
+                      })
+                    }
+                    className="h-7 px-2 rounded-lg border border-white/10 bg-white/5 text-[10.5px] font-bold inline-flex items-center gap-0.5 hover:opacity-85 whitespace-nowrap"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                    <span>10d</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      dispatchHostControl({
+                        action: 'seek',
+                        position_sec: Math.min(progressMax, localTimeSec + 10),
+                      })
+                    }
+                    className="h-7 px-2 rounded-lg border border-white/10 bg-white/5 text-[10.5px] font-bold inline-flex items-center gap-0.5 hover:opacity-85 whitespace-nowrap"
+                  >
+                    <span>+10d</span>
+                    <RotateCw className="w-3 h-3" />
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-1 shrink-0">
+                  <select
+                    aria-label="Kecepatan putar"
+                    value={activeRoom.playback_rate || 1}
+                    onChange={(e) =>
+                      dispatchHostControl({
+                        action: 'rate',
+                        playback_rate: Number(e.target.value),
+                      })
+                    }
+                    className="h-7 px-1.5 rounded-lg border border-white/10 bg-[#15151E] text-[10.5px] font-bold text-[#F5D77F] focus:outline-none"
+                  >
+                    {PLAYBACK_RATES.map((r) => (
+                      <option key={r} value={r}>
+                        {r}x
+                      </option>
+                    ))}
+                  </select>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setChangeYtUrl(activeRoom.youtube_url);
+                      setChangeVideoError(null);
+                      setChangeVideoOpen(true);
+                    }}
+                    className="h-7 px-2 rounded-lg border border-[#E5C158]/30 bg-[#E5C158]/10 text-[10.5px] font-bold text-[#F5D77F] inline-flex items-center gap-1 whitespace-nowrap"
+                    title="Ganti Film YouTube"
+                  >
+                    <Film className="w-3 h-3" />
+                    <span>Ganti</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      dispatchHostControl({
+                        action: 'visibility',
+                        visibility: activeRoom.visibility === 'public' ? 'private' : 'public',
+                      })
+                    }
+                    className="h-7 px-2 rounded-lg border border-white/10 bg-white/5 text-[10.5px] font-bold text-[#E5C158] inline-flex items-center gap-1 whitespace-nowrap"
+                    title="Ubah Privasi Room"
+                  >
+                    {activeRoom.visibility === 'public' ? (
+                      <Globe className="w-3 h-3" />
+                    ) : (
+                      <Lock className="w-3 h-3" />
+                    )}
+                    <span>{activeRoom.visibility === 'public' ? 'Public' : 'Private'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleToggleMute}
+                    className="w-7 h-7 rounded-lg border border-white/10 bg-white/5 flex items-center justify-center shrink-0"
+                    aria-label={isMuted ? 'Nyalakan suara' : 'Bisukan suara'}
+                  >
+                    {isMuted ? (
+                      <VolumeX className="w-3.5 h-3.5 text-[#FF6961]" />
+                    ) : (
+                      <Volume2 className="w-3.5 h-3.5 text-[#E5C158]" />
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleToggleFullscreen}
+                    className="w-7 h-7 rounded-lg border border-white/10 bg-white/5 flex items-center justify-center shrink-0"
+                    aria-label="Layar penuh"
+                  >
+                    <Maximize2 className="w-3.5 h-3.5" />
+                  </button>
                 </div>
               </div>
-
-              {isHost && (
-                <div className="text-[11px] text-[#A1A1AA]">
-                  Penonton di room {activeRoom.visibility === 'private' ? 'Private' : 'Public'} ini bisa langsung mengirim Gift &amp; Coin ke kamu sebagai Host, atau kamu juga bisa mengirim ke penonton.
+            ) : (
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 text-[11px] text-[#D4D4D8] min-w-0">
+                  <span className="font-semibold text-[#F5D77F] truncate">
+                    {activeRoom.playback_state === 'playing'
+                      ? 'Sedang Tayang · Tersinkron'
+                      : 'Dijeda oleh Host'}
+                  </span>
+                  <span className="text-[#A1A1AA] text-[10.5px] tabular-nums shrink-0">
+                    ({activeRoom.playback_rate || 1}x)
+                  </span>
                 </div>
-              )}
-            </div>
+
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={handleToggleMute}
+                    className="h-7 px-2 rounded-lg border border-white/10 bg-white/5 text-[10.5px] font-bold inline-flex items-center gap-1 whitespace-nowrap"
+                  >
+                    {isMuted ? (
+                      <>
+                        <VolumeX className="w-3 h-3 text-[#FF6961]" />
+                        <span>Mati</span>
+                      </>
+                    ) : (
+                      <>
+                        <Volume2 className="w-3 h-3 text-[#E5C158]" />
+                        <span>Suara</span>
+                      </>
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleViewerResync}
+                    className="h-7 px-2 rounded-lg border border-[#E5C158]/30 bg-[#E5C158]/10 text-[10.5px] font-bold text-[#F5D77F] inline-flex items-center gap-1 whitespace-nowrap"
+                  >
+                    <RefreshCw className="w-3 h-3" />
+                    <span>Sinkron</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleToggleFullscreen}
+                    className="w-7 h-7 rounded-lg border border-white/10 bg-white/5 flex items-center justify-center shrink-0"
+                    aria-label="Layar penuh"
+                  >
+                    <Maximize2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         </div>
 
-        {/* RIGHT / BOTTOM COLUMN: Live Cinema Chat Lounge */}
+        {/* BOTTOM SECTION: Live Cinema Chat Lounge + Host Gift/Coin Bar */}
         <div
-          className="w-full lg:w-[390px] xl:w-[420px] flex flex-col border-t lg:border-t-0 lg:border-l lg:h-[calc(100dvh-160px)] min-h-[380px]"
+          className="relative flex-1 min-h-0 flex flex-col border-t"
           style={{
             background: '#0A0A0F',
-            borderColor: 'rgba(229, 193, 88, 0.2)',
+            borderColor: 'rgba(229, 193, 88, 0.22)',
           }}
         >
-          {/* Chat Header */}
+          {/* Combined Host Stage + Chat Header Bar */}
           <div
-            className="px-3.5 py-2.5 border-b flex items-center justify-between gap-2 shrink-0"
-            style={{ borderColor: 'rgba(229, 193, 88, 0.14)' }}
+            className="px-2.5 py-1.5 border-b flex items-center justify-between gap-2 shrink-0"
+            style={{ borderColor: 'rgba(229, 193, 88, 0.14)', background: '#0E0E15' }}
           >
-            <div className="flex items-center gap-2 min-w-0">
-              <MessageCircle className="w-4 h-4 text-[#E5C158] shrink-0" />
-              <h2 className="font-display text-[13.5px] font-bold text-[#F7F5EE] truncate">
-                Obrolan Bioskop
-              </h2>
-              <span className="text-[10.5px] text-[#A1A1AA] tabular-nums shrink-0">
-                ({formatNumber(messages.length)})
-              </span>
-            </div>
+            <button
+              type="button"
+              onClick={() => hostPlayer?.username && onOpenProfile(hostPlayer.username)}
+              className="flex items-center gap-2 min-w-0 text-left hover:opacity-90"
+            >
+              {hostPlayer && <Avatar player={hostPlayer} size={28} />}
+              <div className="min-w-0 leading-tight">
+                <div className="flex items-center gap-1 min-w-0">
+                  <span className="font-display text-[12px] font-bold text-[#F7F5EE] truncate">
+                    <AppleEmojiText text={hostPlayer?.name || 'Host'} />
+                  </span>
+                  {hostPlayer?.is_owner && <OwnerBadge compact />}
+                  <span className="px-1 py-0.5 rounded bg-[#E5C158]/20 text-[8.5px] font-extrabold text-[#F5D77F] shrink-0">
+                    HOST
+                  </span>
+                </div>
+                <span className="text-[10px] text-[#A1A1AA] block truncate">
+                  Obrolan Bioskop · {formatNumber(messages.length)} pesan
+                </span>
+              </div>
+            </button>
 
             <div className="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
                 onClick={openNobarGiftModal}
-                className="h-7 px-2.5 rounded-lg font-bold text-[11px] inline-flex items-center gap-1 active:scale-95"
+                className="h-7 px-2.5 rounded-lg font-bold text-[11px] inline-flex items-center gap-1 active:scale-95 whitespace-nowrap"
                 style={{
                   background: 'linear-gradient(135deg, #EC4899 0%, #F43F5E 100%)',
                   color: '#FFFFFF',
@@ -2773,12 +2742,12 @@ export const NobarView: React.FC<NobarViewProps> = ({
                 title={isHost ? 'Kirim Gift ke Penonton' : 'Kirim Gift ke Host'}
               >
                 <Gift className="w-3.5 h-3.5" />
-                <span>Gift</span>
+                <span>{isHost ? 'Gift' : 'Gift Host'}</span>
               </button>
               <button
                 type="button"
                 onClick={openNobarCoinModal}
-                className="h-7 px-2.5 rounded-lg font-bold text-[11px] inline-flex items-center gap-1 active:scale-95"
+                className="h-7 px-2.5 rounded-lg font-bold text-[11px] inline-flex items-center gap-1 active:scale-95 whitespace-nowrap"
                 style={{
                   background: 'linear-gradient(135deg, #F5D77F 0%, #D4A338 100%)',
                   color: '#0D0B07',
@@ -2786,24 +2755,26 @@ export const NobarView: React.FC<NobarViewProps> = ({
                 title={isHost ? 'Kirim Coin ke Penonton' : 'Kirim Coin ke Host'}
               >
                 <Coins className="w-3.5 h-3.5" />
-                <span>Coin</span>
+                <span>{isHost ? 'Coin' : 'Coin Host'}</span>
               </button>
             </div>
           </div>
 
-          {/* Messages Scroll Area */}
-          <div className="flex-1 overflow-y-auto px-3 py-3 flex flex-col gap-3 min-h-[240px] max-h-[420px] lg:max-h-none">
+          {/* Messages Scroll Area (scrolls independently while video stays pinned above) */}
+          <div
+            ref={chatScrollRef}
+            className="flex-1 min-h-0 overflow-y-auto px-3 py-2.5 flex flex-col gap-2.5"
+          >
             {messages.length === 0 ? (
-              <div className="my-auto py-8 text-center px-4">
-                <p className="text-[12.5px] text-[#A1A1AA]">
+              <div className="my-auto py-6 text-center px-4">
+                <p className="text-[12px] text-[#A1A1AA]">
                   Belum ada obrolan. Mulai sapa penonton lainnya sambil nobar!
                 </p>
               </div>
             ) : (
               messages.map((msg) => {
                 const isMine = msg.player_id === currentUser.id;
-                const canDelete =
-                  isMine || isHost || currentUser.is_owner;
+                const canDelete = isMine || isHost || currentUser.is_owner;
                 const isSupportMsg = msg.kind === 'gift' || msg.kind === 'coin';
                 const isMsgHost = msg.player_id === activeRoom.host_player_id;
 
@@ -2832,7 +2803,7 @@ export const NobarView: React.FC<NobarViewProps> = ({
                         if (el) messageRefs.current.set(msg.id, el);
                         else messageRefs.current.delete(msg.id);
                       }}
-                      className="self-center max-w-[92%] rounded-2xl px-3.5 py-2 border bg-[#1D160B] flex items-center gap-2.5 shadow-md"
+                      className="self-center max-w-[92%] rounded-2xl px-3 py-1.5 border bg-[#1D160B] flex items-center gap-2 shadow-md"
                       style={{ borderColor: 'rgba(229, 193, 88, 0.5)' }}
                     >
                       <button
@@ -2845,15 +2816,15 @@ export const NobarView: React.FC<NobarViewProps> = ({
                         {msg.sender && <Avatar player={msg.sender} size={28} />}
                       </button>
                       <div className="min-w-0 flex-1">
-                        <div className="text-[11px] font-bold text-[#F5D77F] truncate">
+                        <div className="text-[10.5px] font-bold text-[#F5D77F] truncate">
                           <AppleEmojiText text={msg.sender?.name || 'Pengguna'} /> (@
                           {msg.sender?.username || 'user'})
                         </div>
-                        <div className="text-[12px] font-bold text-[#FAF5E6] leading-snug break-words">
+                        <div className="text-[11.5px] font-bold text-[#FAF5E6] leading-snug break-words">
                           <AppleEmojiText text={msg.text} />
                         </div>
                       </div>
-                      <span className="text-[10px] text-[#E5C158]/80 shrink-0 tabular-nums">
+                      <span className="text-[9.5px] text-[#E5C158]/80 shrink-0 tabular-nums">
                         {formatWibClock(msg.created_at)}
                       </span>
                     </div>
@@ -2889,7 +2860,7 @@ export const NobarView: React.FC<NobarViewProps> = ({
                       </button>
 
                       <div
-                        className={`min-w-0 rounded-2xl px-3 py-2 border shadow-sm ${
+                        className={`min-w-0 rounded-2xl px-3 py-1.5 border shadow-sm ${
                           isMine ? 'rounded-br-sm' : 'rounded-bl-sm'
                         }`}
                         style={
@@ -2918,18 +2889,18 @@ export const NobarView: React.FC<NobarViewProps> = ({
                           }`}
                         >
                           <span
-                            className="text-[11.5px] font-bold truncate"
+                            className="text-[11px] font-bold truncate"
                             style={{ color: isMine ? '#F5D77F' : '#E5C158' }}
                           >
                             <AppleEmojiText text={msg.sender?.name || 'Pengguna'} />
                           </span>
                           {msg.sender?.is_owner && <OwnerBadge compact />}
                           {isMsgHost && (
-                            <span className="px-1.5 py-0.5 rounded bg-[#E5C158]/20 text-[9px] font-extrabold text-[#F5D77F] shrink-0">
+                            <span className="px-1.5 py-0.5 rounded bg-[#E5C158]/20 text-[8.5px] font-extrabold text-[#F5D77F] shrink-0">
                               HOST
                             </span>
                           )}
-                          <span className="text-[10.5px] text-white/60 truncate">
+                          <span className="text-[10px] text-white/60 truncate">
                             @{msg.sender?.username || 'user'}
                           </span>
                         </button>
@@ -2940,26 +2911,26 @@ export const NobarView: React.FC<NobarViewProps> = ({
                             type="button"
                             onClick={() => {
                               const target = messageRefs.current.get(msg.reply_to!.id);
-                              target?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                              target?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
                             }}
-                            className="my-1 w-full text-left px-2.5 py-1.5 rounded-lg border-l-2 bg-black/25 hover:bg-black/35 transition-colors"
+                            className="my-1 w-full text-left px-2 py-1 rounded-lg border-l-2 bg-black/25 hover:bg-black/35 transition-colors"
                             style={{ borderLeftColor: '#E5C158' }}
                           >
-                            <div className="text-[10.5px] font-bold text-[#F5D77F] truncate">
+                            <div className="text-[10px] font-bold text-[#F5D77F] truncate">
                               <AppleEmojiText text={msg.reply_to.sender_name} /> (@
                               {msg.reply_to.sender_username})
                             </div>
-                            <div className="text-[11px] text-[#D4D4D8] truncate">
+                            <div className="text-[10.5px] text-[#D4D4D8] truncate">
                               <AppleEmojiText text={msg.reply_to.text} />
                             </div>
                           </button>
                         )}
 
                         {/* Message Body + Inline Bottom-Right WIB Clock */}
-                        <div className="text-[13px] leading-[1.42] break-words">
+                        <div className="text-[12.5px] leading-[1.4] break-words">
                           <AppleEmojiText text={msg.text} />
                         </div>
-                        <div className="mt-1 flex items-center justify-end text-[9.5px] text-white/55 tabular-nums">
+                        <div className="mt-0.5 flex items-center justify-end text-[9px] text-white/55 tabular-nums">
                           {formatWibClock(msg.created_at)}
                         </div>
                       </div>
@@ -2969,7 +2940,7 @@ export const NobarView: React.FC<NobarViewProps> = ({
                     {groupedReacts.size > 0 && (
                       <div
                         className={`mt-1 flex items-center gap-1 flex-wrap ${
-                          isMine ? 'pr-10 justify-end' : 'pl-10 justify-start'
+                          isMine ? 'pr-9 justify-end' : 'pl-9 justify-start'
                         }`}
                       >
                         {Array.from(groupedReacts.values()).map((grp) => (
@@ -2977,7 +2948,7 @@ export const NobarView: React.FC<NobarViewProps> = ({
                             key={grp.emoji}
                             type="button"
                             onClick={() => handleReactMsg(msg.id, grp.emoji)}
-                            className="px-2 py-0.5 rounded-full border text-[11px] inline-flex items-center gap-1 tabular-nums transition-transform active:scale-95"
+                            className="px-1.5 py-0.5 rounded-full border text-[10.5px] inline-flex items-center gap-1 tabular-nums transition-transform active:scale-95"
                             style={{
                               background: grp.byMe
                                 ? 'rgba(229, 193, 88, 0.24)'
@@ -2988,7 +2959,7 @@ export const NobarView: React.FC<NobarViewProps> = ({
                               color: grp.byMe ? '#F5D77F' : '#E4E4E7',
                             }}
                           >
-                            <AppleEmoji emoji={grp.emoji} size={14} />
+                            <AppleEmoji emoji={grp.emoji} size={13} />
                             <span className="font-bold">{grp.count}</span>
                           </button>
                         ))}
@@ -2997,8 +2968,8 @@ export const NobarView: React.FC<NobarViewProps> = ({
 
                     {/* Message Actions: Reply / Full Emoji Reaction / Delete */}
                     <div
-                      className={`mt-1 flex items-center gap-3 text-[10.5px] text-[#A1A1AA] ${
-                        isMine ? 'pr-10 justify-end' : 'pl-10 justify-start'
+                      className={`mt-0.5 flex items-center gap-3 text-[10px] text-[#A1A1AA] ${
+                        isMine ? 'pr-9 justify-end' : 'pl-9 justify-start'
                       }`}
                     >
                       <button
@@ -3013,6 +2984,7 @@ export const NobarView: React.FC<NobarViewProps> = ({
                       <button
                         type="button"
                         onClick={() => {
+                          setComposerEmojiOpen(false);
                           setReactPickerMsgId((cur) => (cur === msg.id ? null : msg.id));
                         }}
                         className="inline-flex items-center gap-1 hover:text-[#F5D77F] py-0.5"
@@ -3032,78 +3004,82 @@ export const NobarView: React.FC<NobarViewProps> = ({
                         </button>
                       )}
                     </div>
-
-                    {/* Full Apple/iPhone Emoji Reaction Picker (All Emojis Shown Directly) */}
-                    {reactPickerMsgId === msg.id && (
-                      <div className="mt-1.5 w-full max-w-[330px]">
-                        <AppleEmojiPicker
-                          compact
-                          defaultCategory="all"
-                          title="Semua Emoji Reaksi iPhone"
-                          onSelect={(emoji) => handleReactMsg(msg.id, emoji)}
-                          onClose={() => setReactPickerMsgId(null)}
-                        />
-                      </div>
-                    )}
                   </div>
                 );
               })
             )}
-            <div ref={chatBottomRef} />
           </div>
+
+          {/* Anchored Emoji Picker Inside Chat Area (never covers video player) */}
+          {(composerEmojiOpen || reactPickerMsgId) && (
+            <div className="absolute left-2 right-2 bottom-[54px] z-30">
+              {reactPickerMsgId ? (
+                <AppleEmojiPicker
+                  compact
+                  defaultCategory="all"
+                  title="Semua Emoji Reaksi iPhone"
+                  onSelect={(emoji) => handleReactMsg(reactPickerMsgId, emoji)}
+                  onClose={() => setReactPickerMsgId(null)}
+                />
+              ) : (
+                <AppleEmojiPicker
+                  compact
+                  defaultCategory="all"
+                  onSelect={(emoji) => setChatText((prev) => `${prev}${emoji}`.slice(0, 600))}
+                  onClose={() => setComposerEmojiOpen(false)}
+                />
+              )}
+            </div>
+          )}
 
           {/* Typing Indicator */}
           {typingList.length > 0 && (
-            <div className="px-3.5 py-1 text-[11px] font-medium text-[#E5C158] truncate">
+            <div className="px-3 py-0.5 text-[10.5px] font-medium text-[#E5C158] truncate shrink-0">
               {typingList.slice(0, 2).join(', ')}
               {typingList.length > 2 ? ` +${typingList.length - 2}` : ''} sedang mengetik...
             </div>
           )}
 
-          {/* Chat Composer */}
+          {/* Chat Composer (pinned at bottom of chat lounge) */}
           <div
-            className="p-2.5 border-t flex flex-col gap-2 shrink-0"
+            className="px-2.5 py-2 border-t flex flex-col gap-1.5 shrink-0"
             style={{ borderColor: 'rgba(229, 193, 88, 0.16)', background: '#0D0D13' }}
           >
             {replyTo && (
               <div
-                className="px-3 py-1.5 rounded-xl border flex items-center justify-between gap-2"
+                className="px-2.5 py-1 rounded-lg border flex items-center justify-between gap-2"
                 style={{
                   background: 'rgba(229, 193, 88, 0.08)',
                   borderColor: 'rgba(229, 193, 88, 0.3)',
                 }}
               >
                 <div className="min-w-0">
-                  <div className="text-[11px] font-bold text-[#F5D77F] truncate">
+                  <div className="text-[10.5px] font-bold text-[#F5D77F] truncate">
                     Membalas @{replyTo.sender?.username || 'user'}
                   </div>
-                  <div className="text-[11px] text-[#D4D4D8] truncate">
+                  <div className="text-[10.5px] text-[#D4D4D8] truncate">
                     <AppleEmojiText text={replyTo.text} />
                   </div>
                 </div>
                 <button
                   type="button"
                   onClick={() => setReplyTo(null)}
-                  className="p-1 text-[#A1A1AA] hover:text-white"
+                  className="p-0.5 text-[#A1A1AA] hover:text-white"
                   aria-label="Batal balas"
                 >
-                  <X className="w-4 h-4" />
+                  <X className="w-3.5 h-3.5" />
                 </button>
               </div>
-            )}
-
-            {composerEmojiOpen && (
-              <AppleEmojiPicker
-                onSelect={(emoji) => setChatText((prev) => `${prev}${emoji}`.slice(0, 600))}
-                onClose={() => setComposerEmojiOpen(false)}
-              />
             )}
 
             <form onSubmit={handleSendChat} className="flex items-center gap-1.5">
               <button
                 type="button"
-                onClick={() => setComposerEmojiOpen((v) => !v)}
-                className="min-w-[40px] min-h-[40px] rounded-xl border flex items-center justify-center shrink-0"
+                onClick={() => {
+                  setReactPickerMsgId(null);
+                  setComposerEmojiOpen((v) => !v);
+                }}
+                className="w-9 h-9 rounded-xl border flex items-center justify-center shrink-0"
                 style={{
                   background: composerEmojiOpen
                     ? 'rgba(229, 193, 88, 0.2)'
@@ -3120,6 +3096,12 @@ export const NobarView: React.FC<NobarViewProps> = ({
                 type="text"
                 maxLength={600}
                 value={chatText}
+                onFocus={() => {
+                  setTimeout(() => {
+                    const el = chatScrollRef.current;
+                    if (el) el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+                  }, 140);
+                }}
                 onChange={(e) => {
                   const val = e.target.value;
                   setChatText(val);
@@ -3139,7 +3121,7 @@ export const NobarView: React.FC<NobarViewProps> = ({
                   }
                 }}
                 placeholder="Ketik chat sambil nobar..."
-                className="flex-1 h-10 px-3 rounded-xl border text-[13px] focus:outline-none min-w-0"
+                className="flex-1 h-9 px-3 rounded-xl border text-[12.5px] focus:outline-none min-w-0"
                 style={{
                   background: '#08080C',
                   borderColor: 'rgba(229, 193, 88, 0.22)',
@@ -3150,7 +3132,7 @@ export const NobarView: React.FC<NobarViewProps> = ({
               <button
                 type="submit"
                 disabled={sendingChat || !chatText.trim()}
-                className="min-w-[42px] h-10 px-3.5 rounded-xl font-bold inline-flex items-center justify-center shrink-0 disabled:opacity-45"
+                className="w-10 h-9 rounded-xl font-bold inline-flex items-center justify-center shrink-0 disabled:opacity-45"
                 style={{
                   background: 'linear-gradient(135deg, #F5D77F 0%, #D4A338 100%)',
                   color: '#0D0B07',
@@ -3273,7 +3255,7 @@ export const NobarView: React.FC<NobarViewProps> = ({
                 setChangeYtUrl(e.target.value);
                 setChangeVideoError(null);
               }}
-              placeholder="Tempel link YouTube baru..."
+              placeholder="tempelkan link youtube disini"
               className="w-full h-11 px-3 rounded-xl border text-[13px] focus:outline-none"
               style={{
                 background: '#09090D',

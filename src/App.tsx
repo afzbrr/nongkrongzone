@@ -252,6 +252,7 @@ export default function App() {
   const [transferOpen, setTransferOpen] = useState(false);
   const [transferInitialRecipient, setTransferInitialRecipient] = useState<Player | null>(null);
   const [ownerPanelOpen, setOwnerPanelOpen] = useState(false);
+  const [nobarInRoom, setNobarInRoom] = useState(false);
   const [activeBroadcasts, setActiveBroadcasts] = useState<OwnerBroadcast[]>([]);
   const [ownerAllBroadcasts, setOwnerAllBroadcasts] = useState<OwnerBroadcast[]>([]);
   const [giveaways, setGiveaways] = useState<Giveaway[]>([]);
@@ -1963,12 +1964,22 @@ export default function App() {
         />
       </Suspense>
     ) : (
-    <div className="min-h-dvh flex justify-center" style={{ background: 'var(--nz-bg)', color: 'var(--nz-text)' }}>
+    <div
+      className={`${
+        activeTab === 'nobar' && !viewingUsername && nobarInRoom ? 'h-dvh overflow-hidden' : 'min-h-dvh'
+      } flex justify-center`}
+      style={{ background: 'var(--nz-bg)', color: 'var(--nz-text)' }}
+    >
       <div
-        className="w-full max-w-[480px] min-h-dvh sm:border-x flex flex-col relative"
+        className={`w-full max-w-[480px] ${
+          activeTab === 'nobar' && !viewingUsername && nobarInRoom
+            ? 'h-dvh overflow-hidden'
+            : 'min-h-dvh'
+        } sm:border-x flex flex-col relative`}
         style={{ borderColor: 'var(--nz-border)' }}
       >
         {/* Clean 48px Header: NONGKRONG ZONE. left, Notif + Chat right */}
+        {!(activeTab === 'nobar' && !viewingUsername && nobarInRoom) && (
         <header
           className="sticky top-0 z-30 h-[48px] px-4 border-b flex items-center justify-between"
           style={{ background: 'var(--nz-header-bg)', borderColor: 'var(--nz-border)' }}
@@ -2053,9 +2064,16 @@ export default function App() {
             </button>
           </div>
         </header>
+        )}
 
         {/* Main Scroll Content */}
-        <main className="flex-1">
+        <main
+          className={`flex-1 ${
+            activeTab === 'nobar' && !viewingUsername && nobarInRoom
+              ? 'min-h-0 flex flex-col overflow-hidden'
+              : ''
+          }`}
+        >
           {viewingUsername ? (
             <Suspense
               fallback={
@@ -2336,7 +2354,9 @@ export default function App() {
                     prev && !prev.is_owner ? { ...prev, coins, balance: coins } : prev
                   )
                 }
+                onActiveRoomChange={setNobarInRoom}
                 onBack={() => {
+                  setNobarInRoom(false);
                   setViewingUsername(null);
                   setActiveTab('feed');
                 }}
@@ -2484,6 +2504,7 @@ export default function App() {
         </main>
 
         {/* Bottom Navigation Bar: Home | Nobar | Post (+) | Game | Store | Profil */}
+        {!(activeTab === 'nobar' && !viewingUsername && nobarInRoom) && (
         <nav
           className="sticky bottom-0 z-30 border-t pb-safe"
           style={{ background: 'var(--nz-header-bg)', borderColor: 'var(--nz-border)' }}
@@ -2587,6 +2608,7 @@ export default function App() {
             </button>
           </div>
         </nav>
+        )}
 
         {/* Story Viewer Modal */}
         {storyViewerIndex !== null && storyGroups[storyViewerIndex] && (

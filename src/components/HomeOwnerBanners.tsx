@@ -69,48 +69,46 @@ export const HomeOwnerBanners: React.FC<HomeOwnerBannersProps> = ({
   }
 
   return (
-    <div className="mx-3 mt-1.5 flex flex-col gap-1.5">
-      {/* Compact Dismissible Broadcast Bars */}
+    <div className="mx-3 mt-1.5 flex flex-col gap-1">
+      {/* Slim Dismissible Broadcast Bars */}
       {activeBroadcasts.map((bc) => (
         <div
           key={bc.id}
-          className="px-3 py-1.5 rounded-xl border flex items-center justify-between gap-2"
+          className="px-2.5 py-1.5 rounded-[10px] border flex items-center justify-between gap-2"
           style={{
             background: 'var(--nz-card)',
             borderColor: 'var(--nz-accent)',
           }}
         >
-          <div className="flex items-center gap-2 min-w-0 flex-1">
+          <div className="flex items-center gap-1.5 min-w-0 flex-1">
             <Megaphone
               className="w-3.5 h-3.5 shrink-0"
               style={{ color: 'var(--nz-accent)' }}
               strokeWidth={2}
             />
-            <div className="min-w-0 flex-1">
-              <p
-                className="text-[12px] leading-[1.35] line-clamp-2 break-words"
-                style={{ color: 'var(--nz-text)' }}
+            <p
+              className="text-[11.5px] leading-snug line-clamp-2 break-words min-w-0"
+              style={{ color: 'var(--nz-text)' }}
+            >
+              <span
+                className="font-bold uppercase tracking-wider text-[9.5px] mr-1.5"
+                style={{ color: 'var(--nz-accent-text)' }}
               >
-                <span
-                  className="font-bold uppercase tracking-wider text-[10px] mr-1.5"
-                  style={{ color: 'var(--nz-accent-text)' }}
-                >
-                  {bc.title || 'Broadcast'}
-                </span>
-                <RichCaption
-                  text={bc.message}
-                  inline
-                  parseMentions={false}
-                  textStyle={{ color: 'var(--nz-text)' }}
-                />
-              </p>
-            </div>
+                {bc.title || 'Broadcast'}
+              </span>
+              <RichCaption
+                text={bc.message}
+                inline
+                parseMentions={false}
+                textStyle={{ color: 'var(--nz-text)' }}
+              />
+            </p>
           </div>
 
           <button
             type="button"
             onClick={() => setDismissedIds((prev) => ({ ...prev, [bc.id]: true }))}
-            className="p-1 shrink-0 opacity-70 hover:opacity-100"
+            className="w-5 h-5 flex items-center justify-center shrink-0 opacity-70 hover:opacity-100"
             style={{ color: 'var(--nz-text-muted)' }}
             aria-label="Tutup broadcast"
           >
@@ -119,7 +117,7 @@ export const HomeOwnerBanners: React.FC<HomeOwnerBannersProps> = ({
         </div>
       ))}
 
-      {/* Compact Bagi-Bagi Coin, Border & Gift WIB Cards */}
+      {/* Slim Bagi-Bagi Coin (BBC), Border & Gift WIB Cards */}
       {visibleGiveaways.map((gw) => {
         const startMs = new Date(gw.scheduled_at).getTime();
         const remaining = Math.max(0, gw.max_winners - gw.claimed_count);
@@ -137,17 +135,17 @@ export const HomeOwnerBanners: React.FC<HomeOwnerBannersProps> = ({
         return (
           <div
             key={gw.id}
-            className="px-3 py-2 rounded-xl border flex flex-col gap-1.5"
+            className="px-2.5 py-1.5 rounded-[10px] border flex flex-col gap-1"
             style={{
               background: 'var(--nz-card)',
               borderColor: !isWaiting && !isFull ? 'var(--nz-accent)' : 'var(--nz-border)',
             }}
           >
-            <div className="flex items-center justify-between gap-2.5">
+            <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0 flex-1">
                 {isBorder && borderVisual ? (
                   <div
-                    className="w-7 h-7 rounded-full p-[2px] flex items-center justify-center shrink-0"
+                    className="w-6 h-6 rounded-full p-[2px] flex items-center justify-center shrink-0"
                     style={{
                       background: borderVisual.conicGradient,
                       boxShadow: borderVisual.ringShadow,
@@ -157,36 +155,37 @@ export const HomeOwnerBanners: React.FC<HomeOwnerBannersProps> = ({
                       className="w-full h-full rounded-full flex items-center justify-center"
                       style={{ background: 'var(--nz-elevated)' }}
                     >
-                      <Award className="w-3.5 h-3.5" style={{ color: borderVisual.primaryColor }} strokeWidth={2} />
+                      <Award className="w-3 h-3" style={{ color: borderVisual.primaryColor }} strokeWidth={2} />
                     </div>
                   </div>
                 ) : isGift && giftObj ? (
                   <div
-                    className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 p-0.5"
+                    className="w-6 h-6 rounded-md flex items-center justify-center shrink-0 p-0.5"
                     style={{ background: 'var(--nz-elevated)' }}
                   >
-                    <GiftVisual giftId={giftObj.id} size={28} animate />
+                    <GiftVisual giftId={giftObj.id} size={20} animate />
                   </div>
                 ) : (
                   <div
-                    className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0"
+                    className="w-6 h-6 rounded-md flex items-center justify-center shrink-0"
                     style={{ background: 'var(--nz-elevated)' }}
                   >
                     <Gift className="w-3.5 h-3.5 text-[#FACC15]" strokeWidth={2} />
                   </div>
                 )}
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    <span className="font-display text-[12.5px] font-bold truncate">
+
+                <div className="min-w-0 flex-1 leading-tight">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span className="font-display text-[11.5px] font-bold truncate">
                       {isBorder
-                        ? `Bagi-Bagi Border: ${gw.border?.name || 'Border Gratis'}`
+                        ? `Bagi-Bagi Border: ${gw.border?.name || 'Border'}`
                         : isGift
-                          ? `Bagi-Bagi Gift: ${giftObj?.name || 'Gift Gratis'}`
-                          : `Bagi-Bagi Coin Jam ${formatWibTimeLabel(gw.scheduled_at)}`}
+                          ? `Bagi-Bagi Gift: ${giftObj?.name || 'Gift'}`
+                          : `Bagi-Bagi Coin ${formatWibTimeLabel(gw.scheduled_at)}`}
                     </span>
                     {isWaiting ? (
                       <span
-                        className="text-[10px] font-semibold px-1.5 py-0.2 rounded inline-flex items-center gap-0.5 tabular-nums"
+                        className="text-[9.5px] font-semibold px-1 py-0.5 rounded inline-flex items-center gap-0.5 tabular-nums shrink-0 whitespace-nowrap"
                         style={{ background: 'var(--nz-elevated)', color: '#FACC15' }}
                       >
                         <Clock className="w-2.5 h-2.5" strokeWidth={2} />
@@ -194,7 +193,7 @@ export const HomeOwnerBanners: React.FC<HomeOwnerBannersProps> = ({
                       </span>
                     ) : !isFull ? (
                       <span
-                        className="text-[10px] font-bold px-1.5 py-0.2 rounded uppercase"
+                        className="text-[9px] font-extrabold px-1 py-0.5 rounded uppercase shrink-0 whitespace-nowrap"
                         style={{ background: 'var(--nz-elevated)', color: '#30D158' }}
                       >
                         LIVE
@@ -202,25 +201,25 @@ export const HomeOwnerBanners: React.FC<HomeOwnerBannersProps> = ({
                     ) : null}
                   </div>
 
-                  <div className="flex items-center gap-1.5 text-[11px] mt-0.5" style={{ color: 'var(--nz-text-muted)' }}>
+                  <div className="flex items-center gap-1 text-[10.5px] mt-0.5 truncate" style={{ color: 'var(--nz-text-muted)' }}>
                     {isBorder ? (
-                      <span className="inline-flex items-center gap-0.5 font-semibold" style={{ color: borderVisual?.primaryColor || '#30D158' }}>
-                        <Award className="w-3 h-3" strokeWidth={1.8} />
-                        Gratis · {gw.border?.category || 'Border'}
+                      <span className="inline-flex items-center gap-0.5 font-semibold shrink-0" style={{ color: borderVisual?.primaryColor || '#30D158' }}>
+                        <Award className="w-2.5 h-2.5" strokeWidth={1.8} />
+                        Gratis
                       </span>
                     ) : isGift ? (
-                      <span className="inline-flex items-center gap-0.5 font-semibold" style={{ color: giftObj?.accent_color || '#F472B6' }}>
-                        <Gift className="w-3 h-3" strokeWidth={1.8} />
-                        Gratis · {giftObj?.tag || giftObj?.category || 'Gift'}
+                      <span className="inline-flex items-center gap-0.5 font-semibold shrink-0" style={{ color: giftObj?.accent_color || '#F472B6' }}>
+                        <Gift className="w-2.5 h-2.5" strokeWidth={1.8} />
+                        Gratis
                       </span>
                     ) : (
-                      <span className="inline-flex items-center gap-0.5 text-[#FACC15] font-semibold tabular-nums">
-                        <Coins className="w-3 h-3" strokeWidth={1.8} />
+                      <span className="inline-flex items-center gap-0.5 text-[#FACC15] font-semibold tabular-nums shrink-0">
+                        <Coins className="w-2.5 h-2.5" strokeWidth={1.8} />
                         +{formatNumber(gw.amount_per_user)}
                       </span>
                     )}
-                    <span>·</span>
-                    <span className="tabular-nums">
+                    <span aria-hidden="true">·</span>
+                    <span className="tabular-nums truncate">
                       {isFull
                         ? 'Slot Habis'
                         : `Sisa ${formatNumber(remaining)}/${formatNumber(gw.max_winners)}`}
@@ -233,7 +232,7 @@ export const HomeOwnerBanners: React.FC<HomeOwnerBannersProps> = ({
                 <button
                   type="button"
                   onClick={onOpenOwnerPanel}
-                  className="h-7 px-2.5 rounded-full border text-[11px] font-semibold shrink-0 hover:opacity-90"
+                  className="h-6 px-2.5 rounded-lg border text-[10.5px] font-semibold shrink-0 whitespace-nowrap hover:opacity-90 tabular-nums"
                   style={{
                     background: 'var(--nz-elevated)',
                     borderColor: 'var(--nz-border)',
@@ -243,30 +242,30 @@ export const HomeOwnerBanners: React.FC<HomeOwnerBannersProps> = ({
                   {gw.claimed_count}/{gw.max_winners} Klaim
                 </button>
               ) : gw.claimed_by_me ? (
-                <span className="h-7 px-2.5 rounded-full bg-[#30D158]/15 text-[#30D158] text-[11px] font-bold inline-flex items-center gap-1 shrink-0">
+                <span className="h-6 px-2 rounded-lg bg-[#30D158]/15 text-[#30D158] text-[10.5px] font-bold inline-flex items-center gap-1 shrink-0 whitespace-nowrap">
                   <Check className="w-3 h-3" strokeWidth={2.4} />
-                  <span>Sudah Diklaim</span>
+                  <span>Diklaim</span>
                 </span>
               ) : alreadyOwnedBorder ? (
                 <span
-                  className="h-7 px-2.5 rounded-full text-[11px] font-semibold inline-flex items-center shrink-0"
+                  className="h-6 px-2 rounded-lg text-[10.5px] font-semibold inline-flex items-center shrink-0 whitespace-nowrap"
                   style={{ background: 'var(--nz-elevated)', color: 'var(--nz-text-muted)' }}
                 >
-                  Sudah Dimiliki
+                  Dimiliki
                 </span>
               ) : isFull ? (
                 <span
-                  className="h-7 px-2.5 rounded-full text-[11px] font-semibold inline-flex items-center shrink-0"
+                  className="h-6 px-2 rounded-lg text-[10.5px] font-semibold inline-flex items-center shrink-0 whitespace-nowrap"
                   style={{ background: 'var(--nz-elevated)', color: 'var(--nz-text-muted)' }}
                 >
-                  Slot Habis
+                  Habis
                 </span>
               ) : isWaiting ? (
                 <span
-                  className="h-7 px-2.5 rounded-full text-[11px] font-semibold inline-flex items-center shrink-0 tabular-nums"
+                  className="h-6 px-2 rounded-lg text-[10.5px] font-semibold inline-flex items-center shrink-0 tabular-nums whitespace-nowrap"
                   style={{ background: 'var(--nz-elevated)', color: 'var(--nz-text-muted)' }}
                 >
-                  Tunggu WIB
+                  Tunggu
                 </span>
               ) : (
                 <button
@@ -299,23 +298,23 @@ export const HomeOwnerBanners: React.FC<HomeOwnerBannersProps> = ({
                       setClaimingId(null);
                     }
                   }}
-                  className="h-7 px-3 rounded-full text-[11.5px] font-bold inline-flex items-center gap-1 shrink-0 hover:opacity-90 active:scale-[0.97] disabled:opacity-50"
+                  className="h-6 px-2.5 rounded-lg text-[10.5px] font-bold inline-flex items-center gap-1 shrink-0 whitespace-nowrap hover:opacity-90 active:scale-[0.97] disabled:opacity-50"
                   style={{ background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }}
                 >
                   <span>
                     {claimingId === gw.id
                       ? '...'
                       : isBorder
-                        ? 'Klaim Border'
+                        ? 'Klaim'
                         : isGift
-                          ? 'Klaim Gift'
-                          : 'Klaim Coin'}
+                          ? 'Klaim'
+                          : 'Klaim'}
                   </span>
                 </button>
               )}
             </div>
 
-            {err && <p className="text-[11px] text-[#FF453A] font-medium">{err}</p>}
+            {err && <p className="text-[10.5px] text-[#FF453A] font-medium">{err}</p>}
           </div>
         );
       })}
