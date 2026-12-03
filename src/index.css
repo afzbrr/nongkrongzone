@@ -866,19 +866,179 @@
 
 @keyframes gift-3d-cute {
   0%, 100% {
-    transform: perspective(260px) rotateX(5deg) rotateY(-8deg) rotateZ(-2deg) translateY(0px) scale(1);
+    transform: perspective(220px) rotateX(6deg) rotateY(-10deg) rotateZ(-2.5deg) translateY(0px) scale(1);
+  }
+  25% {
+    transform: perspective(220px) rotateX(-3deg) rotateY(4deg) rotateZ(1deg) translateY(-5px) scale(1.04, 1.02);
   }
   50% {
-    transform: perspective(260px) rotateX(-4deg) rotateY(8deg) rotateZ(2deg) translateY(-5px) scale(1.04);
+    transform: perspective(220px) rotateX(-6deg) rotateY(10deg) rotateZ(2.5deg) translateY(-3px) scale(1.03);
+  }
+  75% {
+    transform: perspective(220px) rotateX(4deg) rotateY(-4deg) rotateZ(-1deg) translateY(-6px) scale(0.99, 1.04);
   }
 }
 
 @keyframes gift-3d-bell {
   0%, 100% {
-    transform: perspective(260px) rotateX(4deg) rotateY(-7deg) rotateZ(-6deg) translateY(0px) scale(1);
+    transform: perspective(220px) rotateX(5deg) rotateY(-9deg) translateY(0px) scale(1);
   }
   50% {
-    transform: perspective(260px) rotateX(-4deg) rotateY(7deg) rotateZ(6deg) translateY(-3px) scale(1.035);
+    transform: perspective(220px) rotateX(-4deg) rotateY(9deg) translateY(-4px) scale(1.04);
+  }
+}
+
+@keyframes gift-jelly-bounce {
+  0%, 100% {
+    transform: translateY(0px) scale(1, 1);
+  }
+  22% {
+    transform: translateY(2px) scale(1.07, 0.92);
+  }
+  52% {
+    transform: translateY(-5.5px) scale(0.95, 1.07);
+  }
+  78% {
+    transform: translateY(-1px) scale(1.03, 0.98);
+  }
+}
+
+@keyframes gift-lid-pop {
+  0%, 100% {
+    transform: translateY(0px) rotate(-14deg);
+  }
+  30% {
+    transform: translateY(-4.5px) rotate(-22deg);
+  }
+  65% {
+    transform: translateY(-1.5px) rotate(-10deg);
+  }
+}
+
+@keyframes gift-bell-swing-l {
+  0%, 100% {
+    transform: rotate(-10deg);
+  }
+  45% {
+    transform: rotate(-24deg);
+  }
+  75% {
+    transform: rotate(-6deg);
+  }
+}
+
+@keyframes gift-bell-swing-r {
+  0%, 100% {
+    transform: rotate(10deg);
+  }
+  45% {
+    transform: rotate(24deg);
+  }
+  75% {
+    transform: rotate(6deg);
+  }
+}
+
+@keyframes gift-soundwave {
+  0% {
+    opacity: 0;
+    transform: scale(0.75);
+  }
+  35% {
+    opacity: 0.95;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.22);
+  }
+}
+
+@keyframes gift-cloud-drift-l {
+  0%, 100% {
+    transform: translateX(0px) translateY(0px);
+  }
+  50% {
+    transform: translateX(-3.2px) translateY(-2px);
+  }
+}
+
+@keyframes gift-cloud-drift-r {
+  0%, 100% {
+    transform: translateX(0px) translateY(0px);
+  }
+  50% {
+    transform: translateX(3.2px) translateY(1.8px);
+  }
+}
+
+@keyframes gift-heel-float {
+  0%, 100% {
+    transform: translateY(0px) rotate(-2deg);
+  }
+  50% {
+    transform: translateY(-5.5px) rotate(3deg);
+  }
+}
+
+@keyframes gift-rose-float {
+  0%, 100% {
+    transform: translateY(0px) rotate(-2deg) scale(1);
+  }
+  50% {
+    transform: translateY(-4.5px) rotate(2.5deg) scale(1.045);
+  }
+}
+
+@keyframes gift-bouquet-breathe {
+  0%, 100% {
+    transform: scale(1) rotate(-1.5deg);
+  }
+  50% {
+    transform: scale(1.045) rotate(1.5deg);
+  }
+}
+
+@keyframes gift-ribbon-flutter {
+  0%, 100% {
+    transform: rotate(-4deg) skewX(-2deg);
+  }
+  50% {
+    transform: rotate(5deg) skewX(3deg);
+  }
+}
+
+@keyframes gift-rise-fade {
+  0% {
+    opacity: 0;
+    transform: translateY(6px) scale(0.55);
+  }
+  25% {
+    opacity: 1;
+    transform: translateY(-2px) scale(1.05);
+  }
+  80% {
+    opacity: 0.85;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-14px) scale(0.8);
+  }
+}
+
+@keyframes gift-petal-fall {
+  0% {
+    opacity: 0;
+    transform: translate(0px, -6px) rotate(0deg) scale(0.75);
+  }
+  20% {
+    opacity: 1;
+  }
+  80% {
+    opacity: 0.9;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(6px, 16px) rotate(130deg) scale(0.95);
   }
 }
 
@@ -899,13 +1059,90 @@
 
 .nz-gift-3d-cute {
   transform-style: preserve-3d;
-  animation: gift-3d-cute 2.8s ease-in-out infinite;
+  animation: gift-3d-cute 3s ease-in-out infinite;
 }
 
 .nz-gift-3d-bell {
-  transform-origin: 50% 18%;
   transform-style: preserve-3d;
-  animation: gift-3d-bell 2.2s ease-in-out infinite;
+  animation: gift-3d-bell 2.4s ease-in-out infinite;
+}
+
+.nz-gift-jelly {
+  transform-box: fill-box;
+  transform-origin: center bottom;
+  animation: gift-jelly-bounce 1.85s cubic-bezier(0.34, 1.56, 0.64, 1) infinite;
+}
+
+.nz-gift-lid {
+  transform-box: fill-box;
+  transform-origin: left bottom;
+  animation: gift-lid-pop 2.1s ease-in-out infinite;
+}
+
+.nz-gift-bell-l {
+  transform-box: fill-box;
+  transform-origin: 65% 8%;
+  animation: gift-bell-swing-l 1.35s ease-in-out infinite;
+}
+
+.nz-gift-bell-r {
+  transform-box: fill-box;
+  transform-origin: 35% 8%;
+  animation: gift-bell-swing-r 1.35s ease-in-out infinite;
+}
+
+.nz-gift-soundwave {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: gift-soundwave 1.5s ease-out infinite;
+}
+
+.nz-gift-cloud-l {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: gift-cloud-drift-l 2.6s ease-in-out infinite;
+}
+
+.nz-gift-cloud-r {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: gift-cloud-drift-r 2.8s ease-in-out infinite;
+}
+
+.nz-gift-heel-float {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: gift-heel-float 2.2s ease-in-out infinite;
+}
+
+.nz-gift-rose-float {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: gift-rose-float 2.4s ease-in-out infinite;
+}
+
+.nz-gift-bouquet-breathe {
+  transform-box: fill-box;
+  transform-origin: 50% 80%;
+  animation: gift-bouquet-breathe 2.3s ease-in-out infinite;
+}
+
+.nz-gift-ribbon {
+  transform-box: fill-box;
+  transform-origin: top center;
+  animation: gift-ribbon-flutter 1.9s ease-in-out infinite;
+}
+
+.nz-gift-rise {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: gift-rise-fade 2s ease-out infinite;
+}
+
+.nz-gift-petal {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: gift-petal-fall 2.4s ease-in-out infinite;
 }
 
 .nz-gift-bob {
@@ -982,6 +1219,19 @@
   .nz-gift-3d-press,
   .nz-gift-3d-cute,
   .nz-gift-3d-bell,
+  .nz-gift-jelly,
+  .nz-gift-lid,
+  .nz-gift-bell-l,
+  .nz-gift-bell-r,
+  .nz-gift-soundwave,
+  .nz-gift-cloud-l,
+  .nz-gift-cloud-r,
+  .nz-gift-heel-float,
+  .nz-gift-rose-float,
+  .nz-gift-bouquet-breathe,
+  .nz-gift-ribbon,
+  .nz-gift-rise,
+  .nz-gift-petal,
   .nz-gift-bob,
   .nz-gift-sway,
   .nz-gift-rocket,

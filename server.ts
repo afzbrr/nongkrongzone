@@ -8166,7 +8166,7 @@ export async function createApp(): Promise<express.Express> {
     {
       id: 'pink_keycap',
       name: 'Pinky Keycap',
-      price_coins: 1200,
+      price_coins: 550,
       category: 'Cewe',
       tag: 'Cute Pink',
       accent_color: '#F472B6',
@@ -8177,7 +8177,7 @@ export async function createApp(): Promise<express.Express> {
     {
       id: 'pastel_bouquet',
       name: 'Blossom Bouquet',
-      price_coins: 1500,
+      price_coins: 700,
       category: 'Cewe',
       tag: '3D Cute Pink',
       accent_color: '#EC4899',
@@ -8188,7 +8188,7 @@ export async function createApp(): Promise<express.Express> {
     {
       id: 'pink_locket',
       name: 'Sweetheart Locket',
-      price_coins: 1800,
+      price_coins: 750,
       category: 'Cewe',
       tag: 'Cute Pink',
       accent_color: '#FB7185',
@@ -8199,7 +8199,7 @@ export async function createApp(): Promise<express.Express> {
     {
       id: 'frost_wreath',
       name: 'Frosty Pink Wreath',
-      price_coins: 1800,
+      price_coins: 750,
       category: 'Cewe',
       tag: 'Cute Pink',
       accent_color: '#F472B6',
@@ -8210,7 +8210,7 @@ export async function createApp(): Promise<express.Express> {
     {
       id: 'sakura_bloom',
       name: 'Sakura Petal',
-      price_coins: 2000,
+      price_coins: 800,
       category: 'Cewe',
       tag: 'Cute Pink',
       accent_color: '#F9A8D4',
@@ -8221,7 +8221,7 @@ export async function createApp(): Promise<express.Express> {
     {
       id: 'starlight_diary',
       name: 'Starry Diary',
-      price_coins: 1300,
+      price_coins: 600,
       category: 'Cewe',
       tag: 'Cute Pink',
       accent_color: '#EC4899',
@@ -8232,18 +8232,18 @@ export async function createApp(): Promise<express.Express> {
     {
       id: 'berry_treat',
       name: 'Strawberry Box',
-      price_coins: 1000,
+      price_coins: 500,
       category: 'Cewe',
-      tag: 'Cute Pink',
+      tag: '3D Cute Pink',
       accent_color: '#F43F5E',
       secondary_color: '#FBCFE8',
-      glow_color: 'rgba(244, 63, 94, 0.44)',
-      description: 'Kotak kado pink pastel penuh stroberi manis menggemaskan',
+      glow_color: 'rgba(244, 63, 94, 0.52)',
+      description: 'Kotak kado 3D pastel pink terbuka penuh stroberi gemoy memantul & kilau hati',
     },
     {
       id: 'pink_bells',
       name: 'Melody Bells',
-      price_coins: 1200,
+      price_coins: 650,
       category: 'Cewe',
       tag: '3D Cute Pink',
       accent_color: '#F472B6',
@@ -8254,7 +8254,7 @@ export async function createApp(): Promise<express.Express> {
     {
       id: 'pink_heels',
       name: 'Cloud Heels',
-      price_coins: 2500,
+      price_coins: 900,
       category: 'Cewe',
       tag: '3D Cute Pink',
       accent_color: '#F472B6',
@@ -8265,7 +8265,7 @@ export async function createApp(): Promise<express.Express> {
     {
       id: 'pink_elixir',
       name: 'Crush Elixir',
-      price_coins: 1500,
+      price_coins: 650,
       category: 'Cewe',
       tag: 'Cute Pink',
       accent_color: '#EC4899',
@@ -8276,7 +8276,7 @@ export async function createApp(): Promise<express.Express> {
     {
       id: 'pink_solitaire',
       name: 'Rosy Diamond Ring',
-      price_coins: 3500,
+      price_coins: 1000,
       category: 'Cewe',
       tag: 'Cute Pink',
       accent_color: '#F472B6',
@@ -8287,7 +8287,7 @@ export async function createApp(): Promise<express.Express> {
     {
       id: 'crystal_rose',
       name: 'Forever Rose',
-      price_coins: 2000,
+      price_coins: 850,
       category: 'Cewe',
       tag: '3D Cute Pink',
       accent_color: '#F43F5E',
@@ -8298,7 +8298,7 @@ export async function createApp(): Promise<express.Express> {
     {
       id: 'glam_dryer',
       name: 'Glam Hairdryer',
-      price_coins: 2800,
+      price_coins: 900,
       category: 'Cewe',
       tag: 'Cute Pink',
       accent_color: '#F472B6',
@@ -8309,7 +8309,7 @@ export async function createApp(): Promise<express.Express> {
     {
       id: 'pink_parfum',
       name: 'Florette Parfum',
-      price_coins: 2500,
+      price_coins: 850,
       category: 'Cewe',
       tag: 'Cute Pink',
       accent_color: '#EC4899',
@@ -8320,7 +8320,7 @@ export async function createApp(): Promise<express.Express> {
     {
       id: 'cyber_keycap',
       name: 'Cyber Keycap',
-      price_coins: 1200,
+      price_coins: 600,
       category: 'Cowo',
       tag: '3D Cool Men',
       accent_color: '#38BDF8',
@@ -8331,7 +8331,7 @@ export async function createApp(): Promise<express.Express> {
     {
       id: 'executive_pen',
       name: 'Signature Fountain Pen',
-      price_coins: 2200,
+      price_coins: 800,
       category: 'Cowo',
       tag: '3D Cool Men',
       accent_color: '#94A3B8',
@@ -8342,7 +8342,7 @@ export async function createApp(): Promise<express.Express> {
     {
       id: 'retro_cruiser',
       name: 'Chrome Cruiser',
-      price_coins: 3500,
+      price_coins: 1000,
       category: 'Cowo',
       tag: '3D Cool Men',
       accent_color: '#3B82F6',
@@ -8353,7 +8353,7 @@ export async function createApp(): Promise<express.Express> {
     {
       id: 'chrono_watch',
       name: 'Titanium Watch',
-      price_coins: 3000,
+      price_coins: 950,
       category: 'Cowo',
       tag: '3D Cool Men',
       accent_color: '#60A5FA',

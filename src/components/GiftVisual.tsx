@@ -1998,90 +1998,152 @@ export const GiftVisual: React.FC<GiftVisualProps> = ({
         return (
           <svg viewBox="0 0 80 80" className={`w-full h-full ${animate ? 'nz-gift-3d-cute' : ''}`} aria-hidden="true">
             <defs>
-              <radialGradient id={`pbq-halo-${uid}`} cx="50%" cy="38%" r="52%">
-                <stop offset="0%" stopColor="#F9A8D4" stopOpacity="0.48" />
+              <radialGradient id={`pbq-halo-${uid}`} cx="50%" cy="40%" r="54%">
+                <stop offset="0%" stopColor="#F472B6" stopOpacity="0.56" />
+                <stop offset="55%" stopColor="#FBCFE8" stopOpacity="0.24" />
                 <stop offset="100%" stopColor="#EC4899" stopOpacity="0" />
               </radialGradient>
-              <linearGradient id={`pbq-wrap-${uid}`} x1="0" y1="0" x2="1" y2="1">
+              <linearGradient id={`pbq-tulle-${uid}`} x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.95" />
+                <stop offset="55%" stopColor="#FCE7F3" stopOpacity="0.9" />
+                <stop offset="100%" stopColor="#F9A8D4" stopOpacity="0.88" />
+              </linearGradient>
+              <linearGradient id={`pbq-wrap-l-${uid}`} x1="0" y1="0" x2="1" y2="1">
                 <stop offset="0%" stopColor="#FFF1F2" />
-                <stop offset="48%" stopColor="#FBCFE8" />
-                <stop offset="100%" stopColor="#EC4899" />
+                <stop offset="55%" stopColor="#F9A8D4" />
+                <stop offset="100%" stopColor="#DB2777" />
               </linearGradient>
-              <linearGradient id={`pbq-fold-${uid}`} x1="0" y1="0" x2="1" y2="1">
-                <stop offset="0%" stopColor="#FDF2F8" />
-                <stop offset="100%" stopColor="#F472B6" />
+              <linearGradient id={`pbq-wrap-r-${uid}`} x1="1" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#FCE7F3" />
+                <stop offset="50%" stopColor="#F472B6" />
+                <stop offset="100%" stopColor="#BE185D" />
               </linearGradient>
-              <radialGradient id={`pbq-rose1-${uid}`} cx="35%" cy="30%" r="70%">
-                <stop offset="0%" stopColor="#FFE4E6" />
-                <stop offset="52%" stopColor="#FB7185" />
+              <radialGradient id={`pbq-rose-a-${uid}`} cx="34%" cy="28%" r="72%">
+                <stop offset="0%" stopColor="#FFF1F2" />
+                <stop offset="42%" stopColor="#FB7185" />
                 <stop offset="100%" stopColor="#BE123C" />
               </radialGradient>
-              <radialGradient id={`pbq-rose2-${uid}`} cx="35%" cy="30%" r="70%">
-                <stop offset="0%" stopColor="#FDF2F8" />
-                <stop offset="55%" stopColor="#F472B6" />
-                <stop offset="100%" stopColor="#BE185D" />
+              <radialGradient id={`pbq-rose-b-${uid}`} cx="34%" cy="28%" r="72%">
+                <stop offset="0%" stopColor="#FFFFFF" />
+                <stop offset="44%" stopColor="#F472B6" />
+                <stop offset="100%" stopColor="#9D174D" />
+              </radialGradient>
+              <radialGradient id={`pbq-rose-c-${uid}`} cx="34%" cy="28%" r="72%">
+                <stop offset="0%" stopColor="#FFFBEB" />
+                <stop offset="48%" stopColor="#F9A8D4" />
+                <stop offset="100%" stopColor="#DB2777" />
               </radialGradient>
             </defs>
-            <circle cx="40" cy="36" r="33" fill={`url(#pbq-halo-${uid})`} />
-            <ellipse cx="40" cy="72" rx="14" ry="3.5" fill="#BE185D" opacity="0.28" />
 
-            {/* Back Scalloped Pastel Wrapping Collar */}
-            <path
-              d="M15 32 Q22 18 32 23 Q40 13 48 23 Q58 18 65 32 L54 47 L26 47 Z"
-              fill="#FFF1F2"
-              stroke="#F472B6"
-              strokeWidth="1.2"
-              strokeLinejoin="round"
+            {/* Radiant Pastel Aura & Soft Contact Shadow */}
+            <circle cx="40" cy="36" r="34" fill={`url(#pbq-halo-${uid})`} />
+            <ellipse cx="40" cy="73" rx="15" ry="3.5" fill="#9D174D" opacity="0.3" />
+
+            {/* Articulated Breathing & Swaying Flower Cluster */}
+            <g className={animate ? 'nz-gift-bouquet-breathe' : ''}>
+              {/* Back Ruffled Korean Tulle Collar */}
+              <path
+                d="M12 31c1-6 7-9 11-5 2-7 8-10 12-6 3-7 7-7 10 0 4-4 10-1 12 6 4-4 10-1 11 5l-13 18H25Z"
+                fill={`url(#pbq-tulle-${uid})`}
+                stroke="#F472B6"
+                strokeWidth="1.2"
+                strokeLinejoin="round"
+              />
+              {/* Mint Eucalyptus Leaves */}
+              <ellipse cx="18" cy="27" rx="8.5" ry="3.8" transform="rotate(-38 18 27)" fill="#22C55E" stroke="#DCFCE7" strokeWidth="0.9" />
+              <ellipse cx="62" cy="27" rx="8.5" ry="3.8" transform="rotate(38 62 27)" fill="#16A34A" stroke="#DCFCE7" strokeWidth="0.9" />
+              <ellipse cx="26" cy="15" rx="6.5" ry="3.2" transform="rotate(-20 26 15)" fill="#4ADE80" stroke="#DCFCE7" strokeWidth="0.7" />
+              <ellipse cx="54" cy="15" rx="6.5" ry="3.2" transform="rotate(20 54 15)" fill="#4ADE80" stroke="#DCFCE7" strokeWidth="0.7" />
+
+              {/* Left 3D Peony Rose */}
+              <g>
+                <circle cx="24" cy="29" r="9.5" fill={`url(#pbq-rose-a-${uid})`} stroke="#FFF1F2" strokeWidth="1" />
+                <path d="M19.5 29c1.5-4.5 7.5-4.5 9 0 1 3.2-3.5 5.2-6.2 3.2" fill="none" stroke="#FFE4E6" strokeWidth="1.4" strokeLinecap="round" />
+                <path d="M22 27.5c1.2-1.8 4-1.5 4.2.5" fill="none" stroke="#FFFFFF" strokeWidth="1.1" strokeLinecap="round" />
+              </g>
+
+              {/* Right 3D Peony Rose */}
+              <g>
+                <circle cx="56" cy="29" r="9.5" fill={`url(#pbq-rose-b-${uid})`} stroke="#FFF1F2" strokeWidth="1" />
+                <path d="M51.5 29c1.5-4.5 7.5-4.5 9 0 1 3.2-3.5 5.2-6.2 3.2" fill="none" stroke="#FDF2F8" strokeWidth="1.4" strokeLinecap="round" />
+                <path d="M54 27.5c1.2-1.8 4-1.5 4.2.5" fill="none" stroke="#FFFFFF" strokeWidth="1.1" strokeLinecap="round" />
+              </g>
+
+              {/* Center Hero Crown Rose (Extra Jelly Bounce) */}
+              <g className={animate ? 'nz-gift-jelly' : ''}>
+                <circle cx="40" cy="18.5" r="11.2" fill={`url(#pbq-rose-b-${uid})`} stroke="#FFFFFF" strokeWidth="1.2" />
+                <path d="M33.5 18.5c2-5.5 11-5.5 13 0 1.2 4-5.2 6.5-9 3.8" fill="none" stroke="#FFE4E6" strokeWidth="1.6" strokeLinecap="round" />
+                <path d="M36.5 16.8c2-2.6 5.8-2 6 1" fill="none" stroke="#FFFFFF" strokeWidth="1.3" strokeLinecap="round" />
+                <circle cx="40" cy="18.5" r="2.2" fill="#FEF08A" stroke="#FFFFFF" strokeWidth="0.6" />
+              </g>
+
+              {/* Front Lower Blossom Trio + Cute Pearl Clusters */}
+              <g>
+                <circle cx="31.5" cy="34" r="8.2" fill={`url(#pbq-rose-c-${uid})`} stroke="#FFFFFF" strokeWidth="1" />
+                <circle cx="31.5" cy="34" r="2" fill="#FEF08A" />
+                <circle cx="48.5" cy="34" r="8.2" fill={`url(#pbq-rose-a-${uid})`} stroke="#FFFFFF" strokeWidth="1" />
+                <circle cx="48.5" cy="34" r="2" fill="#FFFBEB" />
+                <circle cx="40" cy="30" r="8.4" fill={`url(#pbq-rose-c-${uid})`} stroke="#FFFFFF" strokeWidth="1.1" />
+                <path d="M36.5 29.5c1.5-2.8 5.8-2.4 6.2.8" fill="none" stroke="#FFFFFF" strokeWidth="1.2" strokeLinecap="round" />
+                <circle cx="40" cy="30" r="2.2" fill="#FDE047" />
+              </g>
+
+              {/* Baby's Breath Pearl Droplets */}
+              <circle cx="20" cy="35" r="2.2" fill="#FFFFFF" stroke="#FBCFE8" strokeWidth="0.6" />
+              <circle cx="60" cy="35" r="2.2" fill="#FFFFFF" stroke="#FBCFE8" strokeWidth="0.6" />
+              <circle cx="30" cy="21" r="2.1" fill="#FFF1F2" />
+              <circle cx="50" cy="21" r="2.1" fill="#FFF1F2" />
+            </g>
+
+            {/* Sculpted 3D Pleated Satin Cone Wrapper */}
+            <polygon points="16,35 40,43 40,72" fill={`url(#pbq-wrap-l-${uid})`} stroke="#EC4899" strokeWidth="1.2" strokeLinejoin="round" />
+            <polygon points="64,35 40,43 40,72" fill={`url(#pbq-wrap-r-${uid})`} stroke="#EC4899" strokeWidth="1.2" strokeLinejoin="round" />
+            {/* Front Translucent Folded Flaps */}
+            <path d="M16 35 Q28 45 40 43 Q52 45 64 35 L58 46 Q40 53 22 46 Z" fill="#FFF1F2" opacity="0.88" stroke="#F472B6" strokeWidth="1" strokeLinejoin="round" />
+            <line x1="25" y1="43" x2="39" y2="69" stroke="#FFFFFF" strokeWidth="1.2" strokeLinecap="round" opacity="0.55" />
+
+            {/* Puffy 3D Satin Ribbon Bow & Fluttering Tails */}
+            <g className={animate ? 'nz-gift-ribbon' : ''}>
+              <path d="M38 54l-6 12 4.2-2 2.8-8.5z" fill="#DB2777" stroke="#FFF1F2" strokeWidth="0.6" />
+              <path d="M42 54l6 12-4.2-2-2.8-8.5z" fill="#F472B6" stroke="#FFF1F2" strokeWidth="0.6" />
+            </g>
+            <path d="M37 49c-6.5-5.5-13 0.5-7.5 6.8 3.2 1.8 7.2-1 9.2-4.2z" fill="#EC4899" stroke="#FFFFFF" strokeWidth="1.1" />
+            <path d="M43 49c6.5-5.5 13 0.5 7.5 6.8-3.2 1.8-7.2-1-9.2-4.2z" fill="#F472B6" stroke="#FFFFFF" strokeWidth="1.1" />
+            <circle cx="40" cy="51.5" r="3.4" fill="#FDE047" stroke="#FFFFFF" strokeWidth="1.1" />
+
+            {/* Falling Drifting Sakura Petals & Rising Love Sparkles */}
+            <ellipse
+              cx="16"
+              cy="19"
+              rx="3.3"
+              ry="1.7"
+              fill="#F9A8D4"
+              stroke="#FFF1F2"
+              strokeWidth="0.5"
+              className={animate ? 'nz-gift-petal' : ''}
             />
-            {/* Lush 3D Mint Leaves */}
-            <ellipse cx="20" cy="28" rx="8.5" ry="4" transform="rotate(-38 20 28)" fill="#22C55E" stroke="#BBF7D0" strokeWidth="0.9" />
-            <ellipse cx="60" cy="28" rx="8.5" ry="4" transform="rotate(38 60 28)" fill="#22C55E" stroke="#BBF7D0" strokeWidth="0.9" />
-            <ellipse cx="28" cy="17" rx="6" ry="3" transform="rotate(-18 28 17)" fill="#4ADE80" />
-            <ellipse cx="52" cy="17" rx="6" ry="3" transform="rotate(18 52 17)" fill="#4ADE80" />
-
-            {/* Layered 3D Shaded Flowers */}
-            {/* Top-left & Top-right Tulips/Sakura */}
-            <circle cx="26" cy="28" r="9.5" fill={`url(#pbq-rose1-${uid})`} stroke="#FFF1F2" strokeWidth="1.1" />
-            <path d="M22 27c2-3 7-2 7 1s-4 4-6 1.5" fill="none" stroke="#FFE4E6" strokeWidth="1.4" strokeLinecap="round" />
-            <circle cx="54" cy="28" r="9.5" fill={`url(#pbq-rose2-${uid})`} stroke="#FFF1F2" strokeWidth="1.1" />
-            <path d="M50 27c2-3 7-2 7 1s-4 4-6 1.5" fill="none" stroke="#FDF2F8" strokeWidth="1.4" strokeLinecap="round" />
-
-            {/* Center Crown Rose */}
-            <circle cx="40" cy="20" r="11" fill={`url(#pbq-rose2-${uid})`} stroke="#FFF1F2" strokeWidth="1.3" />
-            <path d="M35 19c2.5-4 8.5-3.5 9.5 1s-5.5 5.5-8 2.5" fill="none" stroke="#FFFFFF" strokeWidth="1.6" strokeLinecap="round" opacity="0.9" />
-            <circle cx="40" cy="20" r="2.3" fill="#FDE047" />
-
-            {/* Lower Side Mini Blossoms & Baby's Breath */}
-            <circle cx="33" cy="34" r="8.2" fill={`url(#pbq-rose2-${uid})`} stroke="#FFF1F2" strokeWidth="1.1" />
-            <circle cx="47" cy="34" r="8.2" fill={`url(#pbq-rose1-${uid})`} stroke="#FFF1F2" strokeWidth="1.1" />
-            <circle cx="40" cy="32" r="7.5" fill="#F9A8D4" stroke="#FFF1F2" strokeWidth="1.1" />
-            <circle cx="40" cy="32" r="2" fill="#FEF08A" />
-            <circle cx="22" cy="34" r="2.2" fill="#FFFFFF" />
-            <circle cx="58" cy="34" r="2.2" fill="#FFFFFF" />
-            <circle cx="32" cy="20" r="2" fill="#FFF1F2" />
-            <circle cx="48" cy="20" r="2" fill="#FFF1F2" />
-
-            {/* 3D Folded Pleated Wrapping Paper Cone */}
-            <polygon points="17,36 40,44 40,71" fill={`url(#pbq-fold-${uid})`} stroke="#EC4899" strokeWidth="1.2" strokeLinejoin="round" />
-            <polygon points="63,36 40,44 40,71" fill={`url(#pbq-wrap-${uid})`} stroke="#EC4899" strokeWidth="1.2" strokeLinejoin="round" />
-            <path d="M24 41l16 25 16-25" fill="none" stroke="#FFFFFF" strokeWidth="1" opacity="0.55" />
-
-            {/* Puffy 3D Pink Satin Ribbon Bow */}
-            <path d="M37 51c-6-5-12 0-7 6 3 2 7-1 9-4z" fill="#EC4899" stroke="#FFF1F2" strokeWidth="1.1" />
-            <path d="M43 51c6-5 12 0 7 6-3 2-7-1-9-4z" fill="#EC4899" stroke="#FFF1F2" strokeWidth="1.1" />
-            <path d="M38 55l-5 10 3.5-1.5 2.5-8z" fill="#DB2777" />
-            <path d="M42 55l5 10-3.5-1.5-2.5-8z" fill="#F472B6" />
-            <circle cx="40" cy="53" r="3.4" fill="#FDE047" stroke="#FFF1F2" strokeWidth="1.1" />
-
-            {/* Floating Cute Petals & Sparkles */}
-            <ellipse cx="14" cy="18" rx="3.4" ry="1.8" transform="rotate(-25 14 18)" fill="#F9A8D4" style={animate ? { animation: 'twinkle 1.5s ease-in-out infinite' } : undefined} />
-            <path d="M65 14l1.4 3.2 3.2 1.4-3.2 1.4-1.4 3.2-1.4-3.2-3.2-1.4 3.2-1.4z" fill="#FEF08A" style={animate ? { animation: 'twinkle 1.4s ease-in-out 0.3s infinite' } : undefined} />
+            <ellipse
+              cx="63"
+              cy="22"
+              rx="3"
+              ry="1.6"
+              fill="#F472B6"
+              stroke="#FFF1F2"
+              strokeWidth="0.5"
+              className={animate ? 'nz-gift-petal' : ''}
+              style={animate ? { animationDelay: '0.9s' } : undefined}
+            />
             <path
               d="M66 49c-.5 0-5-3-5-6 0-1.6 1.3-2.8 2.8-2.8 1 0 1.8.5 2.2 1.3.4-.8 1.2-1.3 2.2-1.3 1.5 0 2.8 1.2 2.8 2.8 0 3-4.5 6-5 6z"
               fill="#F472B6"
               stroke="#FFFFFF"
-              strokeWidth="0.6"
-              style={animate ? { animation: 'heart-bounce 1.5s ease-in-out infinite', transformOrigin: '66px 45px' } : undefined}
+              strokeWidth="0.7"
+              className={animate ? 'nz-gift-rise' : ''}
+            />
+            <path
+              d="M66 13l1.3 3 3 1.3-3 1.3-1.3 3-1.3-3-3-1.3 3-1.3z"
+              fill="#FEF08A"
+              style={animate ? { animation: 'twinkle 1.35s ease-in-out infinite' } : undefined}
             />
           </svg>
         );
@@ -2198,21 +2260,134 @@ export const GiftVisual: React.FC<GiftVisualProps> = ({
 
       case 'berry_treat':
         return (
-          <svg viewBox="0 0 80 80" className={`w-full h-full ${animate ? 'nz-gift-bob' : ''}`} aria-hidden="true">
-            {/* Open Pastel Pink Gift Box */}
-            <rect x="16" y="38" width="48" height="29" rx="7" fill="#F472B6" stroke="#FFF1F2" strokeWidth="1.4" />
-            <rect x="36" y="38" width="8" height="29" fill="#FFF1F2" opacity="0.85" />
-            {/* Cute Strawberries Popping Out */}
-            <path d="M27 40c-6 0-9-7-7-13 2-5 12-5 14 0 2 6-1 13-7 13z" fill="#F43F5E" stroke="#FFF1F2" strokeWidth="1.1" />
-            <path d="M23 26l4 3 4-3-2-3h-4z" fill="#4ADE80" />
-            <path d="M51 40c-6 0-9-7-7-13 2-5 12-5 14 0 2 6-1 13-7 13z" fill="#FB7185" stroke="#FFF1F2" strokeWidth="1.1" />
-            <path d="M47 26l4 3 4-3-2-3h-4z" fill="#4ADE80" />
-            <path d="M40 37c-7 0-11-9-9-16 2-6 16-6 18 0 2 7-2 16-9 16z" fill="#E11D48" stroke="#FFF1F2" strokeWidth="1.2" />
-            <path d="M35 20l5 4 5-4-2-4h-6z" fill="#22C55E" />
-            <circle cx="38" cy="27" r="1" fill="#FEF08A" />
-            <circle cx="43" cy="29" r="1" fill="#FEF08A" />
-            <circle cx="39" cy="32" r="1" fill="#FEF08A" />
-            <path d="M16 17l1.4 3.2 3.2 1.4-3.2 1.4-1.4 3.2-1.4-3.2-3.2-1.4 3.2-1.4z" fill="#FBCFE8" style={animate ? { animation: 'twinkle 1.5s ease-in-out infinite' } : undefined} />
+          <svg viewBox="0 0 80 80" className={`w-full h-full ${animate ? 'nz-gift-3d-cute' : ''}`} aria-hidden="true">
+            <defs>
+              <radialGradient id={`brt-halo-${uid}`} cx="50%" cy="46%" r="54%">
+                <stop offset="0%" stopColor="#FB7185" stopOpacity="0.54" />
+                <stop offset="55%" stopColor="#FBCFE8" stopOpacity="0.25" />
+                <stop offset="100%" stopColor="#F43F5E" stopOpacity="0" />
+              </radialGradient>
+              <linearGradient id={`brt-box-l-${uid}`} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#F9A8D4" />
+                <stop offset="100%" stopColor="#DB2777" />
+              </linearGradient>
+              <linearGradient id={`brt-box-r-${uid}`} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#FBCFE8" />
+                <stop offset="100%" stopColor="#EC4899" />
+              </linearGradient>
+              <linearGradient id={`brt-lid-${uid}`} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#FFF1F2" />
+                <stop offset="65%" stopColor="#F9A8D4" />
+                <stop offset="100%" stopColor="#EC4899" />
+              </linearGradient>
+              <radialGradient id={`brt-berry-m-${uid}`} cx="35%" cy="28%" r="72%">
+                <stop offset="0%" stopColor="#FDA4AF" />
+                <stop offset="45%" stopColor="#F43F5E" />
+                <stop offset="100%" stopColor="#9F1239" />
+              </radialGradient>
+              <radialGradient id={`brt-berry-s-${uid}`} cx="35%" cy="28%" r="72%">
+                <stop offset="0%" stopColor="#FFE4E6" />
+                <stop offset="50%" stopColor="#FB7185" />
+                <stop offset="100%" stopColor="#BE123C" />
+              </radialGradient>
+            </defs>
+
+            {/* Pink Glow Aura & Isometric Shadow */}
+            <circle cx="40" cy="44" r="33" fill={`url(#brt-halo-${uid})`} />
+            <ellipse cx="40" cy="72" rx="22" ry="4.5" fill="#9D174D" opacity="0.28" />
+
+            {/* Popping Tilted 3D Gift Box Lid at Top Left */}
+            <g className={animate ? 'nz-gift-lid' : ''}>
+              <polygon points="10,27 29,15 47,23 28,35" fill={`url(#brt-lid-${uid})`} stroke="#FFFFFF" strokeWidth="1.2" strokeLinejoin="round" />
+              <polygon points="10,27 28,35 28,40 10,32" fill="#EC4899" stroke="#FFF1F2" strokeWidth="0.9" strokeLinejoin="round" />
+              <line x1="19" y1="21" x2="37" y2="29" stroke="#FFFFFF" strokeWidth="3.2" strokeLinecap="round" opacity="0.9" />
+            </g>
+
+            {/* Inner Dark Pink Box Interior Cavity */}
+            <polygon points="15,43 40,32 65,43 40,54" fill="#9D174D" stroke="#FBCFE8" strokeWidth="1" strokeLinejoin="round" />
+
+            {/* Fluffy Whipped Cream / Pastel Tissue Puffs */}
+            <g>
+              <circle cx="23" cy="40" r="6" fill="#FFF1F2" stroke="#FBCFE8" strokeWidth="0.8" />
+              <circle cx="32" cy="37" r="6.5" fill="#FFFFFF" stroke="#FBCFE8" strokeWidth="0.8" />
+              <circle cx="48" cy="37" r="6.5" fill="#FFFFFF" stroke="#FBCFE8" strokeWidth="0.8" />
+              <circle cx="57" cy="40" r="6" fill="#FFF1F2" stroke="#FBCFE8" strokeWidth="0.8" />
+            </g>
+
+            {/* Left Cute Bouncing Strawberry */}
+            <g className={animate ? 'nz-gift-sway' : ''} style={{ transformOrigin: '27px 41px' }}>
+              <path d="M27 42c-6.5 0-9.5-7.5-7.5-13.5 2-5.5 13-5.5 15 0 2 6-1 13.5-7.5 13.5z" fill={`url(#brt-berry-s-${uid})`} stroke="#FFF1F2" strokeWidth="1.1" />
+              <ellipse cx="24" cy="29.5" rx="2.2" ry="1.2" transform="rotate(-24 24 29.5)" fill="#FFFFFF" opacity="0.65" />
+              <path d="M22 25l5 3.8 5-3.8-2-3.2h-6z" fill="#4ADE80" stroke="#DCFCE7" strokeWidth="0.7" strokeLinejoin="round" />
+              <circle cx="24.5" cy="34" r="0.9" fill="#FEF08A" />
+              <circle cx="29.5" cy="36" r="0.9" fill="#FEF08A" />
+            </g>
+
+            {/* Right Cute Bouncing Strawberry */}
+            <g className={animate ? 'nz-gift-sway' : ''} style={animate ? { animationDelay: '0.45s', transformOrigin: '53px 41px' } : undefined}>
+              <path d="M53 42c-6.5 0-9.5-7.5-7.5-13.5 2-5.5 13-5.5 15 0 2 6-1 13.5-7.5 13.5z" fill={`url(#brt-berry-s-${uid})`} stroke="#FFF1F2" strokeWidth="1.1" />
+              <ellipse cx="50" cy="29.5" rx="2.2" ry="1.2" transform="rotate(-24 50 29.5)" fill="#FFFFFF" opacity="0.65" />
+              <path d="M48 25l5 3.8 5-3.8-2-3.2h-6z" fill="#22C55E" stroke="#DCFCE7" strokeWidth="0.7" strokeLinejoin="round" />
+              <circle cx="51" cy="34" r="0.9" fill="#FEF08A" />
+              <circle cx="55.5" cy="36" r="0.9" fill="#FEF08A" />
+            </g>
+
+            {/* Center Hero Kawaii Strawberry (Jelly Squash & Stretch!) */}
+            <g className={animate ? 'nz-gift-jelly' : ''}>
+              <path d="M40 41c-8.5 0-13-10-10.5-18.5 2.5-7.5 18.5-7.5 21 0C53 31 48.5 41 40 41z" fill={`url(#brt-berry-m-${uid})`} stroke="#FFFFFF" strokeWidth="1.3" />
+              {/* Glossy Highlight */}
+              <ellipse cx="34.5" cy="24.5" rx="3.4" ry="1.7" transform="rotate(-28 34.5 24.5)" fill="#FFFFFF" opacity="0.72" />
+              {/* Green Leafy Crown */}
+              <path d="M33 17l7 5 7-5-2.5-4.2h-9z" fill="#22C55E" stroke="#DCFCE7" strokeWidth="0.9" strokeLinejoin="round" />
+              <circle cx="40" cy="14.5" r="1.8" fill="#4ADE80" />
+              {/* Cute Kawaii Face (Sparkle Eyes, Blush & Smile) */}
+              <circle cx="36.2" cy="29.5" r="1.5" fill="#1F2937" />
+              <circle cx="43.8" cy="29.5" r="1.5" fill="#1F2937" />
+              <circle cx="35.7" cy="28.9" r="0.55" fill="#FFFFFF" />
+              <circle cx="43.3" cy="28.9" r="0.55" fill="#FFFFFF" />
+              <ellipse cx="34" cy="31.8" rx="1.7" ry="0.9" fill="#FDA4AF" opacity="0.9" />
+              <ellipse cx="46" cy="31.8" rx="1.7" ry="0.9" fill="#FDA4AF" opacity="0.9" />
+              <path d="M38.5 31.8q1.5 1.7 3 0" fill="none" stroke="#FFF1F2" strokeWidth="1.1" strokeLinecap="round" />
+              {/* Golden Seeds */}
+              <circle cx="33" cy="26" r="0.85" fill="#FEF08A" />
+              <circle cx="47" cy="26" r="0.85" fill="#FEF08A" />
+              <circle cx="40" cy="36.5" r="0.9" fill="#FEF08A" />
+            </g>
+
+            {/* Isometric 3D Gift Box Front Left & Front Right Faces */}
+            <polygon points="15,43 40,54 40,71 15,60" fill={`url(#brt-box-l-${uid})`} stroke="#FFF1F2" strokeWidth="1.3" strokeLinejoin="round" />
+            <polygon points="65,43 40,54 40,71 65,60" fill={`url(#brt-box-r-${uid})`} stroke="#FFF1F2" strokeWidth="1.3" strokeLinejoin="round" />
+            {/* Glossy Vertical Satin Ribbons on Box Faces */}
+            <polygon points="24,47 30,49.6 30,66.6 24,64" fill="#FFF1F2" opacity="0.92" />
+            <polygon points="50,49.6 56,47 56,64 50,66.6" fill="#FFFFFF" opacity="0.95" />
+            {/* Front Center Ribbon Knot & Bow */}
+            <g transform="translate(40 54)">
+              <path d="M0 0c-5-4-9 1-4.5 4.5 2.5 1.2 4.5-1 4.5-3z" fill="#FDE047" stroke="#FFFFFF" strokeWidth="0.8" />
+              <path d="M0 0c5-4 9 1 4.5 4.5-2.5 1.2-4.5-1-4.5-3z" fill="#FEF08A" stroke="#FFFFFF" strokeWidth="0.8" />
+              <circle cx="0" cy="0.5" r="2.5" fill="#EC4899" stroke="#FFFFFF" strokeWidth="0.9" />
+            </g>
+
+            {/* Rising Mini Hearts & Sugar Sparkles */}
+            <path
+              d="M15 24c-.4 0-4.2-2.6-4.2-5 0-1.4 1.1-2.4 2.4-2.4.8 0 1.5.4 1.8 1 .3-.6 1-1 1.8-1 1.3 0 2.4 1 2.4 2.4 0 2.4-3.8 5-4.2 5z"
+              fill="#F472B6"
+              stroke="#FFFFFF"
+              strokeWidth="0.6"
+              className={animate ? 'nz-gift-rise' : ''}
+            />
+            <path
+              d="M65 25c-.4 0-3.8-2.3-3.8-4.5 0-1.2 1-2.2 2.1-2.2.7 0 1.3.4 1.7.9.4-.5 1-.9 1.7-.9 1.1 0 2.1 1 2.1 2.2 0 2.2-3.4 4.5-3.8 4.5z"
+              fill="#FB7185"
+              stroke="#FFFFFF"
+              strokeWidth="0.6"
+              className={animate ? 'nz-gift-rise' : ''}
+              style={animate ? { animationDelay: '0.8s' } : undefined}
+            />
+            <path
+              d="M64 11l1.2 2.8 2.8 1.2-2.8 1.2-1.2 2.8-1.2-2.8-2.8-1.2 2.8-1.2z"
+              fill="#FEF08A"
+              style={animate ? { animation: 'twinkle 1.35s ease-in-out infinite' } : undefined}
+            />
           </svg>
         );
 
@@ -2220,89 +2395,109 @@ export const GiftVisual: React.FC<GiftVisualProps> = ({
         return (
           <svg viewBox="0 0 80 80" className={`w-full h-full ${animate ? 'nz-gift-3d-bell' : ''}`} aria-hidden="true">
             <defs>
-              <radialGradient id={`pbl-halo-${uid}`} cx="50%" cy="46%" r="50%">
-                <stop offset="0%" stopColor="#F472B6" stopOpacity="0.44" />
+              <radialGradient id={`pbl-halo-${uid}`} cx="50%" cy="46%" r="54%">
+                <stop offset="0%" stopColor="#F472B6" stopOpacity="0.54" />
+                <stop offset="55%" stopColor="#FDE047" stopOpacity="0.2" />
                 <stop offset="100%" stopColor="#EC4899" stopOpacity="0" />
               </radialGradient>
               <linearGradient id={`pbl-l-${uid}`} x1="0" y1="0" x2="1" y2="1">
-                <stop offset="0%" stopColor="#FFF1F2" />
-                <stop offset="42%" stopColor="#F9A8D4" />
+                <stop offset="0%" stopColor="#FFFFFF" />
+                <stop offset="38%" stopColor="#F9A8D4" />
                 <stop offset="100%" stopColor="#DB2777" />
               </linearGradient>
               <linearGradient id={`pbl-r-${uid}`} x1="0" y1="0" x2="1" y2="1">
-                <stop offset="0%" stopColor="#FCE7F3" />
-                <stop offset="45%" stopColor="#F472B6" />
+                <stop offset="0%" stopColor="#FFF1F2" />
+                <stop offset="42%" stopColor="#F472B6" />
                 <stop offset="100%" stopColor="#BE185D" />
               </linearGradient>
-              <radialGradient id={`pbl-gold-${uid}`} cx="35%" cy="30%" r="70%">
+              <radialGradient id={`pbl-gold-${uid}`} cx="34%" cy="28%" r="72%">
                 <stop offset="0%" stopColor="#FEF9C3" />
-                <stop offset="55%" stopColor="#FACC15" />
+                <stop offset="52%" stopColor="#FACC15" />
                 <stop offset="100%" stopColor="#D97706" />
               </radialGradient>
             </defs>
-            <circle cx="40" cy="43" r="32" fill={`url(#pbl-halo-${uid})`} />
 
-            {/* Left 3D Glossy Pink Bell */}
-            <g transform="rotate(-15 29 30)">
-              <ellipse cx="29" cy="52" rx="13.5" ry="4" fill="#9D174D" stroke="#FBCFE8" strokeWidth="0.9" />
-              <circle
-                cx="29"
-                cy="55.5"
-                r="3.8"
-                fill={`url(#pbl-gold-${uid})`}
-                stroke="#FFFBEB"
-                strokeWidth="0.8"
-                style={animate ? { animation: 'gift-charm-swing 1.2s ease-in-out infinite', transformOrigin: '29px 44px' } : undefined}
-              />
-              <path d="M18 46c0-10.5 4.2-19 11-19s11 8.5 11 19l3.5 6H14.5l3.5-6z" fill={`url(#pbl-l-${uid})`} stroke="#FFF1F2" strokeWidth="1.3" strokeLinejoin="round" />
-              {/* 3D Specular Gloss */}
-              <path d="M22 44c0-7 2.2-12.5 5-14" fill="none" stroke="#FFFFFF" strokeWidth="2.2" strokeLinecap="round" opacity="0.72" />
-              {/* Tiny Heart Emboss */}
-              <path d="M29 44c-.4 0-3.5-2.2-3.5-4.2 0-1.1.9-2 2-2 .7 0 1.3.4 1.5 1 .2-.6.8-1 1.5-1 1.1 0 2 .9 2 2 0 2-3.1 4.2-3.5 4.2z" fill="#FFF1F2" opacity="0.92" />
+            <circle cx="40" cy="43" r="33" fill={`url(#pbl-halo-${uid})`} />
+
+            {/* Animated Musical Soundwave Ripples */}
+            <g className={animate ? 'nz-gift-soundwave' : ''} fill="none" stroke="#F9A8D4" strokeWidth="1.6" strokeLinecap="round">
+              <path d="M11 36c-2.8 4-2.8 10 0 14" />
+              <path d="M69 36c2.8 4 2.8 10 0 14" />
             </g>
 
-            {/* Right 3D Glossy Pink Bell */}
-            <g transform="rotate(15 51 30)">
-              <ellipse cx="51" cy="52" rx="13.5" ry="4" fill="#831843" stroke="#FBCFE8" strokeWidth="0.9" />
+            {/* Left Independently Swinging 3D Bell */}
+            <g className={animate ? 'nz-gift-bell-l' : ''}>
+              <ellipse cx="28" cy="52" rx="13.8" ry="4.2" fill="#831843" stroke="#FDE047" strokeWidth="1" />
               <circle
-                cx="51"
+                cx="28"
                 cy="55.5"
-                r="3.8"
+                r="4"
                 fill={`url(#pbl-gold-${uid})`}
                 stroke="#FFFBEB"
-                strokeWidth="0.8"
-                style={animate ? { animation: 'gift-charm-swing 1.2s ease-in-out 0.25s infinite', transformOrigin: '51px 44px' } : undefined}
+                strokeWidth="0.9"
+                style={animate ? { animation: 'gift-charm-swing 0.9s ease-in-out infinite', transformOrigin: '28px 43px' } : undefined}
               />
-              <path d="M40 46c0-10.5 4.2-19 11-19s11 8.5 11 19l3.5 6H36.5l3.5-6z" fill={`url(#pbl-r-${uid})`} stroke="#FFF1F2" strokeWidth="1.3" strokeLinejoin="round" />
-              {/* 3D Specular Gloss */}
-              <path d="M44 44c0-7 2.2-12.5 5-14" fill="none" stroke="#FFFFFF" strokeWidth="2.2" strokeLinecap="round" opacity="0.7" />
-              {/* Tiny Heart Emboss */}
-              <path d="M51 44c-.4 0-3.5-2.2-3.5-4.2 0-1.1.9-2 2-2 .7 0 1.3.4 1.5 1 .2-.6.8-1 1.5-1 1.1 0 2 .9 2 2 0 2-3.1 4.2-3.5 4.2z" fill="#FFF1F2" opacity="0.92" />
+              <path d="M17 45c0-10.5 4.2-19 11-19s11 8.5 11 19l3.6 6.5H13.4L17 45z" fill={`url(#pbl-l-${uid})`} stroke="#FFFFFF" strokeWidth="1.3" strokeLinejoin="round" />
+              {/* Gold Rim Trim & Gloss Streak */}
+              <path d="M14.5 50.8c8 2 19 2 27 0" fill="none" stroke="#FEF08A" strokeWidth="1.5" strokeLinecap="round" />
+              <path d="M21 43c0-7 2.2-12.5 5-14" fill="none" stroke="#FFFFFF" strokeWidth="2.3" strokeLinecap="round" opacity="0.8" />
+              <path d="M28 43.5c-.4 0-3.6-2.2-3.6-4.2 0-1.1.9-2 2-2 .7 0 1.3.4 1.6 1 .3-.6.9-1 1.6-1 1.1 0 2 .9 2 2 0 2-3.2 4.2-3.6 4.2z" fill="#FFF1F2" opacity="0.95" />
             </g>
 
-            {/* Cute 3D Satin Ribbon Bow at Top */}
-            <path d="M36 22l-4.5 11 4-1.5 2.5-8z" fill="#DB2777" />
-            <path d="M44 22l4.5 11-4-1.5-2.5-8z" fill="#EC4899" />
-            <path d="M36 18c-7.5-6.5-14 1.5-8 8.5 4 1.5 7.5-1.5 9.5-5z" fill="#EC4899" stroke="#FFF1F2" strokeWidth="1.2" />
-            <path d="M44 18c7.5-6.5 14 1.5 8 8.5-4 1.5-7.5-1.5-9.5-5z" fill="#F472B6" stroke="#FFF1F2" strokeWidth="1.2" />
-            <circle cx="40" cy="21" r="4.2" fill={`url(#pbl-gold-${uid})`} stroke="#FFF1F2" strokeWidth="1.2" />
+            {/* Right Independently Counter-Swinging 3D Bell */}
+            <g className={animate ? 'nz-gift-bell-r' : ''}>
+              <ellipse cx="52" cy="52" rx="13.8" ry="4.2" fill="#831843" stroke="#FDE047" strokeWidth="1" />
+              <circle
+                cx="52"
+                cy="55.5"
+                r="4"
+                fill={`url(#pbl-gold-${uid})`}
+                stroke="#FFFBEB"
+                strokeWidth="0.9"
+                style={animate ? { animation: 'gift-charm-swing 0.9s ease-in-out 0.3s infinite', transformOrigin: '52px 43px' } : undefined}
+              />
+              <path d="M41 45c0-10.5 4.2-19 11-19s11 8.5 11 19l3.6 6.5H37.4L41 45z" fill={`url(#pbl-r-${uid})`} stroke="#FFFFFF" strokeWidth="1.3" strokeLinejoin="round" />
+              {/* Gold Rim Trim & Gloss Streak */}
+              <path d="M38.5 50.8c8 2 19 2 27 0" fill="none" stroke="#FEF08A" strokeWidth="1.5" strokeLinecap="round" />
+              <path d="M45 43c0-7 2.2-12.5 5-14" fill="none" stroke="#FFFFFF" strokeWidth="2.3" strokeLinecap="round" opacity="0.78" />
+              <path d="M52 43.5c-.4 0-3.6-2.2-3.6-4.2 0-1.1.9-2 2-2 .7 0 1.3.4 1.6 1 .3-.6.9-1 1.6-1 1.1 0 2 .9 2 2 0 2-3.2 4.2-3.6 4.2z" fill="#FFF1F2" opacity="0.95" />
+            </g>
 
-            {/* Floating Music Notes & Sparkles */}
+            {/* Bouncy Plush 3D Satin Bow Pivot */}
+            <g className={animate ? 'nz-gift-jelly' : ''}>
+              <g className={animate ? 'nz-gift-ribbon' : ''}>
+                <path d="M36 22l-5 12 4.5-1.8 2.5-8.5z" fill="#DB2777" stroke="#FFF1F2" strokeWidth="0.6" />
+                <path d="M44 22l5 12-4.5-1.8-2.5-8.5z" fill="#EC4899" stroke="#FFF1F2" strokeWidth="0.6" />
+              </g>
+              <path d="M36 17c-8-6.8-14.5 1.5-8.2 8.8 4.2 1.6 7.8-1.5 9.8-5z" fill="#EC4899" stroke="#FFFFFF" strokeWidth="1.2" />
+              <path d="M44 17c8-6.8 14.5 1.5 8.2 8.8-4.2 1.6-7.8-1.5-9.8-5z" fill="#F472B6" stroke="#FFFFFF" strokeWidth="1.2" />
+              <circle cx="40" cy="20.5" r="4.4" fill={`url(#pbl-gold-${uid})`} stroke="#FFFFFF" strokeWidth="1.2" />
+            </g>
+
+            {/* Rising Pink Music Notes & Heart */}
             <path
-              d="M12 24.5a2 2 0 1 1-1.2-1.8V15l7.5-1.8v7.6a2 2 0 1 1-1.2-1.8v-3.8l-5.1 1.2v8.1z"
+              d="M14 23a2 2 0 1 1-1.2-1.8v-7l7-1.6v7.1a2 2 0 1 1-1.2-1.8v-3.5l-4.6 1v7.6z"
               fill="#F472B6"
               stroke="#FFFFFF"
-              strokeWidth="0.6"
-              style={animate ? { animation: 'gift-sway 1.6s ease-in-out infinite', transformOrigin: '14px 20px' } : undefined}
+              strokeWidth="0.7"
+              className={animate ? 'nz-gift-rise' : ''}
             />
-            <path d="M64 14l1.4 3.2 3.2 1.4-3.2 1.4-1.4 3.2-1.4-3.2-3.2-1.4 3.2-1.4z" fill="#FEF08A" style={animate ? { animation: 'twinkle 1.3s ease-in-out infinite' } : undefined} />
             <path
-              d="M40 69c-.5 0-5-3.1-5-6 0-1.6 1.3-2.8 2.8-2.8 1 0 1.8.5 2.2 1.3.4-.8 1.2-1.3 2.2-1.3 1.5 0 2.8 1.2 2.8 2.8 0 2.9-4.5 6-5 6z"
-              fill="#F472B6"
+              d="M65 24a2 2 0 1 1-1.2-1.8v-7.5l5.5-1.3v2l-4.3 1v7.6z"
+              fill="#FACC15"
               stroke="#FFFFFF"
               strokeWidth="0.6"
-              style={animate ? { animation: 'heart-bounce 1.4s ease-in-out infinite', transformOrigin: '40px 65px' } : undefined}
+              className={animate ? 'nz-gift-rise' : ''}
+              style={animate ? { animationDelay: '0.7s' } : undefined}
             />
+            <path
+              d="M40 70c-.5 0-5.2-3.2-5.2-6.2 0-1.6 1.3-2.9 2.9-2.9 1 0 1.9.5 2.3 1.4.4-.9 1.3-1.4 2.3-1.4 1.6 0 2.9 1.3 2.9 2.9 0 3-4.7 6.2-5.2 6.2z"
+              fill="#F472B6"
+              stroke="#FFFFFF"
+              strokeWidth="0.7"
+              style={animate ? { animation: 'heart-bounce 1.2s ease-in-out infinite', transformOrigin: '40px 66px' } : undefined}
+            />
+            <path d="M67 12l1.2 2.8 2.8 1.2-2.8 1.2-1.2 2.8-1.2-2.8-2.8-1.2 2.8-1.2z" fill="#FEF08A" style={animate ? { animation: 'twinkle 1.2s ease-in-out infinite' } : undefined} />
           </svg>
         );
 
@@ -2310,69 +2505,99 @@ export const GiftVisual: React.FC<GiftVisualProps> = ({
         return (
           <svg viewBox="0 0 80 80" className={`w-full h-full ${animate ? 'nz-gift-3d-cute' : ''}`} aria-hidden="true">
             <defs>
-              <radialGradient id={`phl-halo-${uid}`} cx="50%" cy="46%" r="52%">
-                <stop offset="0%" stopColor="#F9A8D4" stopOpacity="0.46" />
+              <radialGradient id={`phl-halo-${uid}`} cx="50%" cy="46%" r="54%">
+                <stop offset="0%" stopColor="#F9A8D4" stopOpacity="0.54" />
+                <stop offset="60%" stopColor="#BAE6FD" stopOpacity="0.24" />
                 <stop offset="100%" stopColor="#BAE6FD" stopOpacity="0" />
               </radialGradient>
-              <linearGradient id={`phl-${uid}`} x1="0" y1="0" x2="1" y2="1">
-                <stop offset="0%" stopColor="#FFF1F2" />
-                <stop offset="45%" stopColor="#F472B6" />
+              <linearGradient id={`phl-shoe-${uid}`} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#FFFFFF" />
+                <stop offset="40%" stopColor="#F9A8D4" />
+                <stop offset="78%" stopColor="#F472B6" />
                 <stop offset="100%" stopColor="#DB2777" />
               </linearGradient>
-              <linearGradient id={`phl-heel-${uid}`} x1="0" y1="0" x2="0" y2="1">
+              <linearGradient id={`phl-heel-${uid}`} x1="0" y1="0" x2="1" y2="1">
                 <stop offset="0%" stopColor="#E0F2FE" />
-                <stop offset="55%" stopColor="#FBCFE8" />
+                <stop offset="50%" stopColor="#FBCFE8" />
                 <stop offset="100%" stopColor="#EC4899" />
               </linearGradient>
-              <radialGradient id={`phl-cloud-${uid}`} cx="45%" cy="35%" r="70%">
+              <radialGradient id={`phl-cloud-${uid}`} cx="45%" cy="32%" r="72%">
                 <stop offset="0%" stopColor="#FFFFFF" />
-                <stop offset="70%" stopColor="#F0F9FF" />
+                <stop offset="68%" stopColor="#F0F9FF" />
                 <stop offset="100%" stopColor="#FCE7F3" />
               </radialGradient>
             </defs>
-            <circle cx="40" cy="44" r="32" fill={`url(#phl-halo-${uid})`} />
 
-            {/* Soft 3D Pastel Cloud Cushion Behind/Under Heel */}
-            <g opacity="0.96">
-              <circle cx="24" cy="60" r="8.5" fill={`url(#phl-cloud-${uid})`} />
-              <circle cx="35" cy="59" r="10" fill={`url(#phl-cloud-${uid})`} />
-              <circle cx="48" cy="60" r="9.5" fill={`url(#phl-cloud-${uid})`} />
-              <circle cx="58" cy="61" r="7.5" fill={`url(#phl-cloud-${uid})`} />
-              <rect x="20" y="58" width="42" height="10" rx="5" fill={`url(#phl-cloud-${uid})`} stroke="#BAE6FD" strokeWidth="0.9" />
+            <circle cx="40" cy="43" r="33" fill={`url(#phl-halo-${uid})`} />
+
+            {/* Back Drifting Fluffy Pastel Cloud */}
+            <g className={animate ? 'nz-gift-cloud-l' : ''} opacity="0.92">
+              <circle cx="22" cy="56" r="8" fill={`url(#phl-cloud-${uid})`} />
+              <circle cx="34" cy="55" r="9.5" fill={`url(#phl-cloud-${uid})`} />
+              <circle cx="49" cy="56" r="9" fill={`url(#phl-cloud-${uid})`} />
+              <circle cx="60" cy="57" r="7" fill={`url(#phl-cloud-${uid})`} />
             </g>
 
-            {/* Crystal 3D Stiletto Heel Spike */}
-            <polygon points="18,40 24,42 21,62 18,62" fill={`url(#phl-heel-${uid})`} stroke="#FFFFFF" strokeWidth="1" strokeLinejoin="round" />
+            {/* Floating 3D Cinderella Glass-Pink Stiletto Heel */}
+            <g className={animate ? 'nz-gift-heel-float' : ''}>
+              {/* Dangling Star Charm Under Heel Arch */}
+              <g className={animate ? 'nz-gift-charm' : ''} style={{ transformOrigin: '25px 44px' }}>
+                <line x1="25" y1="43" x2="25" y2="51" stroke="#FDE047" strokeWidth="1" />
+                <path d="M25 50l1.2 2.4 2.6.4-1.9 1.8.4 2.6L25 56l-2.3 1.2.4-2.6-1.9-1.8 2.6-.4z" fill="#FDE047" stroke="#FFFFFF" strokeWidth="0.6" />
+              </g>
 
-            {/* 3D Glossy Pink Stiletto Pump Body */}
-            <path
-              d="M15 31c8 16 18 28 32 29h17c4.5 0 5.5-3.2 2.2-5.4-7.5-4.4-15-13-20.5-25.6-3.2 5.4-10.2 9.4-18.5 6.2-5.2-2-9.2-6-12.2-4.2z"
-              fill={`url(#phl-${uid})`}
-              stroke="#FFF1F2"
-              strokeWidth="1.4"
-              strokeLinejoin="round"
-            />
-            {/* Blush Inner Footbed & Specular Sheen */}
-            <path d="M18 32c4 6 9 11 17 12" fill="none" stroke="#FBCFE8" strokeWidth="2.2" strokeLinecap="round" opacity="0.8" />
-            <path d="M35 45c6 7 14 11 24 12" fill="none" stroke="#FFFFFF" strokeWidth="1.8" strokeLinecap="round" opacity="0.65" />
+              {/* Faceted Crystal Stiletto Heel */}
+              <polygon points="16,38 22.5,40 19.5,60 16,60" fill={`url(#phl-heel-${uid})`} stroke="#FFFFFF" strokeWidth="1" strokeLinejoin="round" />
+              <line x1="18.2" y1="40" x2="17.6" y2="58" stroke="#FFFFFF" strokeWidth="1" opacity="0.8" />
 
-            {/* Cute 3D Satin Ribbon Bow & Pearl on Toe */}
-            <g transform="translate(54 49) rotate(12)">
-              <path d="M0 0c-5-4-8 1.5-4.5 5 2.5 1 4.5-1 5-3z" fill="#FDF2F8" stroke="#EC4899" strokeWidth="0.9" />
-              <path d="M0 0c5-4 8 1.5 4.5 5-2.5 1-4.5-1-5-3z" fill="#FBCFE8" stroke="#EC4899" strokeWidth="0.9" />
-              <circle cx="0" cy="1" r="2.6" fill="#BAE6FD" stroke="#FFFFFF" strokeWidth="0.9" />
+              {/* Glossy Candy-Pink Crystal Upper Body */}
+              <path
+                d="M14 29c7.5 16 17.5 28 31.5 29h17.5c4.5 0 5.5-3.2 2.2-5.4-7.5-4.4-15-13-20.5-25.6-3.2 5.4-10.2 9.4-18.5 6.2-5-2-9-6-12.2-4.2z"
+                fill={`url(#phl-shoe-${uid})`}
+                stroke="#FFFFFF"
+                strokeWidth="1.4"
+                strokeLinejoin="round"
+              />
+              {/* Translucent Blush Inner Lining & Specular Shine */}
+              <path d="M17.5 30.5c4 6 9.5 11.2 17.5 12" fill="none" stroke="#FBCFE8" strokeWidth="2.3" strokeLinecap="round" opacity="0.85" />
+              <path d="M35 43.5c6 7 14 11 24 12" fill="none" stroke="#FFFFFF" strokeWidth="2" strokeLinecap="round" opacity="0.72" />
+              {/* Pearl Ankle Strap Accent */}
+              <circle cx="17.5" cy="30" r="1.9" fill="#FFFFFF" stroke="#F472B6" strokeWidth="0.7" />
+              <circle cx="20.5" cy="33.5" r="1.7" fill="#FFF1F2" stroke="#F472B6" strokeWidth="0.6" />
+
+              {/* Bouncy Fluffy Ribbon Bow + Diamond Pearl on Toe */}
+              <g className={animate ? 'nz-gift-jelly' : ''}>
+                <g transform="translate(54 47) rotate(10)">
+                  <path d="M0 0c-5.5-4.5-8.5 1.8-4.8 5.5 2.6 1 4.8-1 5.3-3.2z" fill="#FFFFFF" stroke="#EC4899" strokeWidth="0.9" />
+                  <path d="M0 0c5.5-4.5 8.5 1.8 4.8 5.5-2.6 1-4.8-1-5.3-3.2z" fill="#FCE7F3" stroke="#EC4899" strokeWidth="0.9" />
+                  <circle cx="0" cy="1" r="2.8" fill="#BAE6FD" stroke="#FFFFFF" strokeWidth="1" />
+                </g>
+              </g>
             </g>
 
-            {/* Floating Cute Hearts & Cloud Sparkles */}
+            {/* Front Drifting Kawaii Fluffy Cloud Cushion */}
+            <g className={animate ? 'nz-gift-cloud-r' : ''}>
+              <circle cx="24" cy="63" r="6.8" fill={`url(#phl-cloud-${uid})`} stroke="#BAE6FD" strokeWidth="0.8" />
+              <circle cx="35" cy="62" r="8" fill={`url(#phl-cloud-${uid})`} stroke="#BAE6FD" strokeWidth="0.8" />
+              <circle cx="47" cy="62.5" r="7.5" fill={`url(#phl-cloud-${uid})`} stroke="#BAE6FD" strokeWidth="0.8" />
+              <circle cx="57" cy="63.5" r="6.2" fill={`url(#phl-cloud-${uid})`} stroke="#BAE6FD" strokeWidth="0.8" />
+              <rect x="20" y="61" width="41" height="8.5" rx="4.2" fill={`url(#phl-cloud-${uid})`} />
+              {/* Cute Blush Cheeks & Tiny Smile on Cloud */}
+              <ellipse cx="35.5" cy="64.5" rx="1.7" ry="0.9" fill="#F9A8D4" opacity="0.85" />
+              <ellipse cx="44.5" cy="64.5" rx="1.7" ry="0.9" fill="#F9A8D4" opacity="0.85" />
+              <path d="M38.5 64.5q1.5 1.6 3 0" fill="none" stroke="#F472B6" strokeWidth="1" strokeLinecap="round" />
+            </g>
+
+            {/* Rising Hearts & Twinkling Fairy Stars */}
             <path
-              d="M25 22c-.5 0-5.5-3.4-5.5-6.6 0-1.8 1.4-3.1 3.1-3.1 1.1 0 2 .6 2.4 1.4.4-.8 1.3-1.4 2.4-1.4 1.7 0 3.1 1.3 3.1 3.1 0 3.2-5 6.6-5.5 6.6z"
+              d="M25 21c-.5 0-5.2-3.2-5.2-6.2 0-1.7 1.3-3 3-3 1 0 1.8.6 2.2 1.4.4-.8 1.2-1.4 2.2-1.4 1.7 0 3 1.3 3 3 0 3-4.7 6.2-5.2 6.2z"
               fill="#F472B6"
               stroke="#FFFFFF"
               strokeWidth="0.7"
-              style={animate ? { animation: 'heart-bounce 1.45s ease-in-out infinite', transformOrigin: '25px 18px' } : undefined}
+              className={animate ? 'nz-gift-rise' : ''}
             />
-            <path d="M58 19l1.5 3.5 3.5 1.5-3.5 1.5-1.5 3.5-1.5-3.5-3.5-1.5 3.5-1.5z" fill="#BAE6FD" style={animate ? { animation: 'twinkle 1.35s ease-in-out infinite' } : undefined} />
-            <path d="M13 51l1.2 2.8 2.8 1.2-2.8 1.2-1.2 2.8-1.2-2.8-2.8-1.2 2.8-1.2z" fill="#FEF08A" style={animate ? { animation: 'twinkle 1.6s ease-in-out 0.3s infinite' } : undefined} />
+            <path d="M58 18l1.5 3.4 3.4 1.5-3.4 1.5-1.5 3.4-1.5-3.4-3.4-1.5 3.4-1.5z" fill="#BAE6FD" style={animate ? { animation: 'twinkle 1.3s ease-in-out infinite' } : undefined} />
+            <path d="M13 48l1.2 2.6 2.6 1.2-2.6 1.2-1.2 2.6-1.2-2.6-2.6-1.2 2.6-1.2z" fill="#FEF08A" style={animate ? { animation: 'twinkle 1.5s ease-in-out 0.3s infinite' } : undefined} />
           </svg>
         );
 
@@ -2426,64 +2651,127 @@ export const GiftVisual: React.FC<GiftVisualProps> = ({
         return (
           <svg viewBox="0 0 80 80" className={`w-full h-full ${animate ? 'nz-gift-3d-cute' : ''}`} aria-hidden="true">
             <defs>
-              <radialGradient id={`cr-halo-${uid}`} cx="50%" cy="42%" r="52%">
-                <stop offset="0%" stopColor="#FB7185" stopOpacity="0.46" />
+              <radialGradient id={`cr-halo-${uid}`} cx="50%" cy="42%" r="54%">
+                <stop offset="0%" stopColor="#FB7185" stopOpacity="0.56" />
+                <stop offset="55%" stopColor="#FDE047" stopOpacity="0.18" />
                 <stop offset="100%" stopColor="#F472B6" stopOpacity="0" />
               </radialGradient>
+              <radialGradient id={`cr-inner-glow-${uid}`} cx="50%" cy="34%" r="48%">
+                <stop offset="0%" stopColor="#FEF08A" stopOpacity="0.52" />
+                <stop offset="50%" stopColor="#F472B6" stopOpacity="0.28" />
+                <stop offset="100%" stopColor="#FB7185" stopOpacity="0" />
+              </radialGradient>
               <linearGradient id={`cr-dome-${uid}`} x1="0" y1="0" x2="1" y2="1">
-                <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.42" />
-                <stop offset="45%" stopColor="#BAE6FD" stopOpacity="0.16" />
-                <stop offset="100%" stopColor="#FBCFE8" stopOpacity="0.28" />
+                <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.48" />
+                <stop offset="45%" stopColor="#BAE6FD" stopOpacity="0.18" />
+                <stop offset="100%" stopColor="#FBCFE8" stopOpacity="0.3" />
               </linearGradient>
-              <radialGradient id={`cr-rose-${uid}`} cx="35%" cy="30%" r="70%">
-                <stop offset="0%" stopColor="#FFF1F2" />
-                <stop offset="45%" stopColor="#FB7185" />
+              <radialGradient id={`cr-rose-${uid}`} cx="34%" cy="28%" r="72%">
+                <stop offset="0%" stopColor="#FFFFFF" />
+                <stop offset="42%" stopColor="#FB7185" />
                 <stop offset="100%" stopColor="#BE123C" />
               </radialGradient>
               <linearGradient id={`cr-base-${uid}`} x1="0" y1="0" x2="1" y2="0">
-                <stop offset="0%" stopColor="#9D174D" />
+                <stop offset="0%" stopColor="#831843" />
                 <stop offset="45%" stopColor="#EC4899" />
                 <stop offset="100%" stopColor="#831843" />
               </linearGradient>
+              <clipPath id={`cr-clip-${uid}`}>
+                <path d="M19 60V34a21 21 0 0 1 42 0v26z" />
+              </clipPath>
             </defs>
-            <circle cx="40" cy="40" r="33" fill={`url(#cr-halo-${uid})`} />
 
-            {/* 3D Crystal Dome Back Rim */}
+            <circle cx="40" cy="40" r="34" fill={`url(#cr-halo-${uid})`} />
+
+            {/* 3D Crystal Cloche Dome Shell */}
             <path d="M19 60V34a21 21 0 0 1 42 0v26z" fill={`url(#cr-dome-${uid})`} stroke="#E0F2FE" strokeWidth="1.5" />
-            <circle cx="40" cy="11.5" r="2.6" fill="#FDE047" stroke="#FFFFFF" strokeWidth="0.9" />
+            {/* Faceted Crystal Top Finial Knob */}
+            <polygon points="40,7 43.5,11 40,14.5 36.5,11" fill="#FDE047" stroke="#FFFFFF" strokeWidth="0.9" strokeLinejoin="round" />
 
-            {/* Stem & 3D Leaves Inside Dome */}
-            <path d="M40 33 Q38 46 40 59" fill="none" stroke="#22C55E" strokeWidth="2.8" strokeLinecap="round" />
-            <ellipse cx="33" cy="46" rx="6" ry="3" transform="rotate(-28 33 46)" fill="#4ADE80" stroke="#DCFCE7" strokeWidth="0.7" />
-            <ellipse cx="47" cy="49" rx="5.5" ry="2.7" transform="rotate(24 47 49)" fill="#22C55E" stroke="#DCFCE7" strokeWidth="0.7" />
+            {/* Enchanted Inner Glow Pulse Behind Rose */}
+            <circle
+              cx="40"
+              cy="32"
+              r="18"
+              fill={`url(#cr-inner-glow-${uid})`}
+              style={animate ? { animation: 'pulse-glow 2s ease-in-out infinite', transformOrigin: '40px 32px' } : undefined}
+            />
 
-            {/* Lush Multi-Layered 3D Pink Rose */}
-            <circle cx="40" cy="30" r="11" fill={`url(#cr-rose-${uid})`} stroke="#FFF1F2" strokeWidth="1.2" />
-            <circle cx="35" cy="28" r="6" fill="#F43F5E" opacity="0.7" />
-            <circle cx="45" cy="29" r="5.5" fill="#FB7185" opacity="0.75" />
-            <path d="M34 29c3-4.5 9.5-3.5 10.5 1.2s-6.5 5.5-8.5 2" fill="none" stroke="#FFF1F2" strokeWidth="1.6" strokeLinecap="round" />
-            <circle cx="40" cy="29" r="2.2" fill="#FFE4E6" />
+            {/* Floating Enchanted 3D Rose + Stem + Leaves Inside Dome */}
+            <g className={animate ? 'nz-gift-rose-float' : ''}>
+              <path d="M40 34 Q37.5 46 40 57" fill="none" stroke="#22C55E" strokeWidth="2.8" strokeLinecap="round" />
+              <ellipse cx="32.5" cy="45" rx="6.2" ry="3" transform="rotate(-28 32.5 45)" fill="#4ADE80" stroke="#DCFCE7" strokeWidth="0.8" />
+              <ellipse cx="47.5" cy="48" rx="5.8" ry="2.8" transform="rotate(24 47.5 48)" fill="#22C55E" stroke="#DCFCE7" strokeWidth="0.8" />
 
-            {/* Floating Glowing Fallen Petals */}
-            <ellipse cx="48" cy="56" rx="3.4" ry="1.8" transform="rotate(-12 48 56)" fill="#FB7185" />
-            <ellipse cx="32" cy="57" rx="3" ry="1.6" transform="rotate(14 32 57)" fill="#F9A8D4" />
-
-            {/* Curved 3D Glass Reflection Highlight */}
-            <path d="M25 46V34a15 15 0 0 1 11-14.5" fill="none" stroke="#FFFFFF" strokeWidth="2.2" strokeLinecap="round" opacity="0.72" />
-            <path d="M55 37v12" fill="none" stroke="#FFFFFF" strokeWidth="1.3" strokeLinecap="round" opacity="0.45" />
-
-            {/* 3D Pedestal Base & Cute Pink Bow */}
-            <ellipse cx="40" cy="60" rx="22" ry="3.5" fill="#FBCFE8" stroke="#EC4899" strokeWidth="1" />
-            <rect x="15" y="60" width="50" height="8.5" rx="4" fill={`url(#cr-base-${uid})`} stroke="#FBCFE8" strokeWidth="1.2" />
-            <g transform="translate(40 65)">
-              <path d="M0 0c-4-3.5-7 1-3.5 4 2 1 3.5-1 3.5-2.5z" fill="#F472B6" stroke="#FFFFFF" strokeWidth="0.7" />
-              <path d="M0 0c4-3.5 7 1 3.5 4-2 1-3.5-1-3.5-2.5z" fill="#F472B6" stroke="#FFFFFF" strokeWidth="0.7" />
-              <circle cx="0" cy="0.5" r="2" fill="#FDE047" stroke="#FFFFFF" strokeWidth="0.6" />
+              {/* Multi-Layered Sculpted 3D Rose */}
+              <circle cx="33.5" cy="29" r="6.5" fill="#E11D48" stroke="#FFE4E6" strokeWidth="0.8" />
+              <circle cx="46.5" cy="29.5" r="6.2" fill="#F43F5E" stroke="#FFE4E6" strokeWidth="0.8" />
+              <circle cx="40" cy="29" r="10.8" fill={`url(#cr-rose-${uid})`} stroke="#FFFFFF" strokeWidth="1.1" />
+              <path d="M33.5 28.5c2-5 10.5-5 12.5 0 1 3.8-5 6.2-8.8 3.6" fill="none" stroke="#FFF1F2" strokeWidth="1.6" strokeLinecap="round" />
+              <path d="M36.8 26.8c1.8-2.2 5-1.8 5.2.8" fill="none" stroke="#FFFFFF" strokeWidth="1.2" strokeLinecap="round" />
+              <circle cx="40" cy="28.5" r="2.1" fill="#FEF08A" />
             </g>
 
-            {/* Twinkling Fairy Sparkles */}
-            <path d="M27 22l1.2 2.8 2.8 1.2-2.8 1.2-1.2 2.8-1.2-2.8-2.8-1.2 2.8-1.2z" fill="#FEF08A" style={animate ? { animation: 'twinkle 1.35s ease-in-out infinite' } : undefined} />
-            <path d="M53 26l1.1 2.4 2.4 1.1-2.4 1.1-1.1 2.4-1.1-2.4-2.4-1.1 2.4-1.1z" fill="#FBCFE8" style={animate ? { animation: 'twinkle 1.55s ease-in-out 0.35s infinite' } : undefined} />
+            {/* Drifting Glowing Petals & Golden Pixie Dust Inside Glass */}
+            <ellipse
+              cx="30"
+              cy="53"
+              rx="3"
+              ry="1.6"
+              fill="#F9A8D4"
+              className={animate ? 'nz-gift-petal' : ''}
+            />
+            <ellipse
+              cx="49"
+              cy="49"
+              rx="3.2"
+              ry="1.7"
+              fill="#FB7185"
+              className={animate ? 'nz-gift-petal' : ''}
+              style={animate ? { animationDelay: '1.1s' } : undefined}
+            />
+            <circle
+              cx="31"
+              cy="37"
+              r="1.4"
+              fill="#FEF08A"
+              className={animate ? 'nz-gift-rise' : ''}
+            />
+            <circle
+              cx="50"
+              cy="39"
+              r="1.3"
+              fill="#FBCFE8"
+              className={animate ? 'nz-gift-rise' : ''}
+              style={animate ? { animationDelay: '0.8s' } : undefined}
+            />
+
+            {/* Animated Specular Glass Sheen Sweep Clipped to Dome */}
+            <g clipPath={`url(#cr-clip-${uid})`}>
+              <polygon
+                points="10,60 22,12 31,12 19,60"
+                fill="#FFFFFF"
+                opacity="0.26"
+                className={animate ? 'nz-glass-sweep' : ''}
+              />
+            </g>
+
+            {/* Static Curved Glass Highlights */}
+            <path d="M24 46V34a16 16 0 0 1 11.5-15.2" fill="none" stroke="#FFFFFF" strokeWidth="2.3" strokeLinecap="round" opacity="0.78" />
+            <path d="M55 37v12" fill="none" stroke="#FFFFFF" strokeWidth="1.4" strokeLinecap="round" opacity="0.48" />
+
+            {/* Sculpted Pearlescent Pedestal Base & Satin Bow */}
+            <ellipse cx="40" cy="60" rx="22.5" ry="3.6" fill="#FBCFE8" stroke="#FDE047" strokeWidth="1" />
+            <rect x="15" y="60" width="50" height="9" rx="4.2" fill={`url(#cr-base-${uid})`} stroke="#FBCFE8" strokeWidth="1.2" />
+            <g transform="translate(40 65)">
+              <path d="M0 0c-4.5-3.8-7.5 1.2-3.8 4.2 2.2 1 3.8-1 3.8-2.6z" fill="#F472B6" stroke="#FFFFFF" strokeWidth="0.8" />
+              <path d="M0 0c4.5-3.8 7.5 1.2 3.8 4.2-2.2 1-3.8-1-3.8-2.6z" fill="#F9A8D4" stroke="#FFFFFF" strokeWidth="0.8" />
+              <circle cx="0" cy="0.5" r="2.2" fill="#FDE047" stroke="#FFFFFF" strokeWidth="0.7" />
+            </g>
+
+            {/* Fairy Dust Sparkles */}
+            <path d="M13 21l1.3 2.8 2.8 1.3-2.8 1.3-1.3 2.8-1.3-2.8-2.8-1.3 2.8-1.3z" fill="#FEF08A" style={animate ? { animation: 'twinkle 1.3s ease-in-out infinite' } : undefined} />
+            <path d="M67 24l1.2 2.6 2.6 1.2-2.6 1.2-1.2 2.6-1.2-2.6-2.6-1.2 2.6-1.2z" fill="#FBCFE8" style={animate ? { animation: 'twinkle 1.5s ease-in-out 0.4s infinite' } : undefined} />
           </svg>
         );
 
