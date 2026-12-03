@@ -186,6 +186,12 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const [pinningGiftId, setPinningGiftId] = useState<string | null>(null);
   const [deletingGiftId, setDeletingGiftId] = useState<string | null>(null);
   const [confirmDeleteGiftId, setConfirmDeleteGiftId] = useState<string | null>(null);
+  const [giftOrder, setGiftOrder] = useState<string[]>([]);
+  const [reorderingGifts, setReorderingGifts] = useState(false);
+  const [selectedMoveGiftKey, setSelectedMoveGiftKey] = useState<string | null>(null);
+  const [savingGiftOrder, setSavingGiftOrder] = useState(false);
+  const [draggedGiftKey, setDraggedGiftKey] = useState<string | null>(null);
+  const [hoverTargetGiftKey, setHoverTargetGiftKey] = useState<string | null>(null);
   const [togglingPresence, setTogglingPresence] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [bioEmojiOpen, setBioEmojiOpen] = useState(false);
@@ -194,6 +200,87 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const activeUsernameRef = useRef<string>(cacheKey);
   const authoritativeLoadedKeyRef = useRef<string | null>(null);
   activeUsernameRef.current = cacheKey;
+
+  const giftHoldTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const giftPointerStartRef = useRef<{ key: string; x: number; y: number; pointerId: number } | null>(null);
+  const giftGrabActiveRef = useRef<string | null>(null);
+  const giftHoverRef = useRef<string | null>(null);
+  const giftSuppressClickUntilRef = useRef<number>(0);
+  const moveTileOrderRef = useRef<(fromKey: string, toKey: string) => void>(() => {});
+  const reorderingGiftsRef = useRef<boolean>(false);
+  reorderingGiftsRef.current = reorderingGifts;
+
+  useEffect(() => {
+    const clearHoldTimer = () => {
+      if (giftHoldTimerRef.current) {
+        clearTimeout(giftHoldTimerRef.current);
+        giftHoldTimerRef.current = null;
+      }
+    };
+
+    const handleWindowPointerMove = (e: PointerEvent) => {
+      const start = giftPointerStartRef.current;
+      if (!start || start.pointerId !== e.pointerId) return;
+
+      const dist = Math.hypot(e.clientX - start.x, e.clientY - start.y);
+
+      if (!giftGrabActiveRef.current) {
+        if (reorderingGiftsRef.current && dist > 9) {
+          clearHoldTimer();
+          giftGrabActiveRef.current = start.key;
+          giftHoverRef.current = start.key;
+          giftSuppressClickUntilRef.current = Date.now() + 300;
+          setDraggedGiftKey(start.key);
+          setSelectedMoveGiftKey(start.key);
+          setHoverTargetGiftKey(start.key);
+        } else if (dist > 10) {
+          clearHoldTimer();
+          giftPointerStartRef.current = null;
+          return;
+        }
+      }
+
+      if (giftGrabActiveRef.current) {
+        const el = document.elementFromPoint(e.clientX, e.clientY)?.closest?.('[data-gift-key]') as HTMLElement | null;
+        const targetKey = el?.getAttribute('data-gift-key') || null;
+        if (targetKey && targetKey !== giftHoverRef.current) {
+          giftHoverRef.current = targetKey;
+          setHoverTargetGiftKey(targetKey);
+        } else if (!targetKey && giftHoverRef.current !== null) {
+          giftHoverRef.current = null;
+          setHoverTargetGiftKey(null);
+        }
+      }
+    };
+
+    const handleWindowPointerUp = (e: PointerEvent) => {
+      const start = giftPointerStartRef.current;
+      if (start && start.pointerId !== e.pointerId) return;
+      clearHoldTimer();
+      const grabbed = giftGrabActiveRef.current;
+      const hovered = giftHoverRef.current;
+      giftPointerStartRef.current = null;
+      giftGrabActiveRef.current = null;
+      giftHoverRef.current = null;
+      setDraggedGiftKey(null);
+      setHoverTargetGiftKey(null);
+
+      if (grabbed && hovered && hovered !== grabbed) {
+        giftSuppressClickUntilRef.current = Date.now() + 300;
+        moveTileOrderRef.current(grabbed, hovered);
+      }
+    };
+
+    window.addEventListener('pointermove', handleWindowPointerMove);
+    window.addEventListener('pointerup', handleWindowPointerUp);
+    window.addEventListener('pointercancel', handleWindowPointerUp);
+    return () => {
+      clearHoldTimer();
+      window.removeEventListener('pointermove', handleWindowPointerMove);
+      window.removeEventListener('pointerup', handleWindowPointerUp);
+      window.removeEventListener('pointercancel', handleWindowPointerUp);
+    };
+  }, []);
 
   const loadProfileData = async (silent = false) => {
     const key = username.toLowerCase();
@@ -291,6 +378,14 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     activeUsernameRef.current = key;
     authoritativeLoadedKeyRef.current = null;
     setProfileContentTab('posts');
+    setReorderingGifts(false);
+    setSelectedMoveGiftKey(null);
+    setDraggedGiftKey(null);
+    setHoverTargetGiftKey(null);
+    giftGrabActiveRef.current = null;
+    giftHoverRef.current = null;
+    giftPointerStartRef.current = null;
+    setGiftOrder([]);
     const known =
       key === currentUser.username.toLowerCase()
         ? currentUser
@@ -358,6 +453,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       setReceivedGiftCount(Number(giftsRes.receivedCount || 0));
       setGiftSummary(giftsRes.summaryByGift || {});
       setRecentGifts(Array.isArray(giftsRes.recentGifts) ? giftsRes.recentGifts : []);
+      setGiftOrder(Array.isArray(giftsRes.giftOrder) ? giftsRes.giftOrder : []);
       setMyBagItems(isOwnViewer && Array.isArray(giftsRes.bagItems) ? giftsRes.bagItems : []);
       if (bagRes?.bagCounts) {
         setMyGiftBagCounts(bagRes.bagCounts);
@@ -1191,7 +1287,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                       className="h-[28px] px-[14px] rounded-full text-[12px] font-semibold hover:opacity-90 transition-opacity"
                       style={{ background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }}
                     >
-                      Ikuti
+                      {displayProfile.follows_me ? 'Ikuti Balik' : 'Ikuti'}
                     </button>
                   )}
 
@@ -1445,7 +1541,17 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             }
           }
 
+          const orderIndexMap = new Map<string, number>();
+          giftOrder.forEach((id, idx) => {
+            if (id && !orderIndexMap.has(id)) orderIndexMap.set(id, idx);
+          });
+
           telegramGiftTiles.sort((a, b) => {
+            const aIdx = orderIndexMap.has(a.key) ? orderIndexMap.get(a.key)! : -1;
+            const bIdx = orderIndexMap.has(b.key) ? orderIndexMap.get(b.key)! : -1;
+            if (aIdx !== -1 && bIdx !== -1) return aIdx - bIdx;
+            if (aIdx !== -1 && bIdx === -1) return b.record?.is_pinned ? 1 : -1;
+            if (aIdx === -1 && bIdx !== -1) return a.record?.is_pinned ? -1 : 1;
             const ap = a.record?.is_pinned ? 1 : 0;
             const bp = b.record?.is_pinned ? 1 : 0;
             if (ap !== bp) return bp - ap;
@@ -1460,6 +1566,48 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               new Date(a.record?.created_at || 0).getTime()
             );
           });
+
+          const persistGiftOrder = async (nextOrderedKeys: string[]) => {
+            setGiftOrder(nextOrderedKeys);
+            setSavingGiftOrder(true);
+            try {
+              const res = await api.reorderGifts(nextOrderedKeys);
+              if (Array.isArray(res.giftOrder)) {
+                setGiftOrder(res.giftOrder);
+              }
+            } catch {
+              // keep optimistic order in state
+            } finally {
+              setSavingGiftOrder(false);
+            }
+          };
+
+          const moveTileOrder = (fromKey: string, toKey: string) => {
+            if (!fromKey || !toKey || fromKey === toKey) return;
+            const keys = telegramGiftTiles.map((t) => t.key);
+            const fromIdx = keys.indexOf(fromKey);
+            const toIdx = keys.indexOf(toKey);
+            if (fromIdx === -1 || toIdx === -1) return;
+            const next = [...keys];
+            const [moved] = next.splice(fromIdx, 1);
+            next.splice(toIdx, 0, moved);
+            setSelectedMoveGiftKey(null);
+            setDraggedGiftKey(null);
+            setHoverTargetGiftKey(null);
+            void persistGiftOrder(next);
+          };
+          moveTileOrderRef.current = moveTileOrder;
+
+          const shiftTileOrder = (key: string, delta: -1 | 1) => {
+            const keys = telegramGiftTiles.map((t) => t.key);
+            const idx = keys.indexOf(key);
+            const targetIdx = idx + delta;
+            if (idx === -1 || targetIdx < 0 || targetIdx >= keys.length) return;
+            const next = [...keys];
+            const [moved] = next.splice(idx, 1);
+            next.splice(targetIdx, 0, moved);
+            void persistGiftOrder(next);
+          };
 
           const totalBagCount =
             isMe && myBagItems.length > 0
@@ -1519,6 +1667,51 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 )}
               </div>
 
+              {isMe && telegramGiftTiles.length > 1 && (
+                reorderingGifts ? (
+                  <div
+                    className="px-3 py-2 rounded-xl border flex items-center justify-between gap-2"
+                    style={{
+                      background: 'rgba(56, 189, 248, 0.08)',
+                      borderColor: 'rgba(56, 189, 248, 0.45)',
+                    }}
+                  >
+                    <span className="text-[11.5px] leading-snug" style={{ color: 'var(--nz-text)' }}>
+                      {savingGiftOrder
+                        ? 'Menyimpan urutan gift...'
+                        : draggedGiftKey
+                          ? 'Lepas di atas gift tujuan untuk memindahkan'
+                          : selectedMoveGiftKey
+                            ? 'Geser atau ketuk gift tujuan untuk pindah posisi'
+                            : 'Geser gift langsung, ketuk 2 gift, atau tekan ◄ ►'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setReorderingGifts(false);
+                        setSelectedMoveGiftKey(null);
+                        setDraggedGiftKey(null);
+                        setHoverTargetGiftKey(null);
+                      }}
+                      className="h-7 px-3 rounded-lg text-[11.5px] font-bold inline-flex items-center gap-1 shrink-0 transition-colors"
+                      style={{
+                        background: 'var(--nz-btn-bg)',
+                        color: 'var(--nz-btn-text)',
+                      }}
+                    >
+                      <Check className="w-3.5 h-3.5" strokeWidth={2.3} />
+                      <span>Selesai</span>
+                    </button>
+                  </div>
+                ) : (
+                  <p className="text-[11px] px-0.5" style={{ color: 'var(--nz-text-muted)' }}>
+                    {savingGiftOrder
+                      ? 'Menyimpan urutan gift...'
+                      : 'Tekan & tahan gift untuk memindahkan posisinya'}
+                  </p>
+                )
+              )}
+
               {/* Telegram-Style 3-Column Square Gift Boxes */}
               {loadingGifts && telegramGiftTiles.length === 0 ? (
                 <div className="py-12 text-center text-[13px]" style={{ color: 'var(--nz-text-muted)' }}>
@@ -1570,110 +1763,212 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   )}
                 </div>
               ) : (
-                <div className="grid grid-cols-3 gap-2">
-                  {telegramGiftTiles.map((tile) => {
+                <div
+                  className="grid grid-cols-3 gap-2"
+                  style={draggedGiftKey ? { touchAction: 'none' } : undefined}
+                >
+                  {telegramGiftTiles.map((tile, tileIdx) => {
                     const tileAvatar = sanitizeMediaUrl(tile.avatarPlayer?.avatar_url);
                     const isTilePinned = Boolean(tile.record?.is_pinned);
+                    const isSelectedToMove = reorderingGifts && selectedMoveGiftKey === tile.key;
+                    const isDraggingThis = reorderingGifts && draggedGiftKey === tile.key;
+                    const isDropHovered =
+                      reorderingGifts &&
+                      draggedGiftKey &&
+                      hoverTargetGiftKey === tile.key &&
+                      draggedGiftKey !== tile.key;
                     return (
-                      <button
+                      <div
                         key={tile.key}
-                        type="button"
-                        onClick={() => {
-                          setConfirmDeleteGiftId(null);
-                          if (tile.kind === 'bag') {
-                            const matchingBag = myBagItems.filter(
+                        data-gift-key={tile.key}
+                        onContextMenu={(e) => {
+                          if (isMe && telegramGiftTiles.length > 1) e.preventDefault();
+                        }}
+                        onPointerDown={(e) => {
+                          if (!isMe || telegramGiftTiles.length <= 1 || e.button !== 0) return;
+                          if (giftHoldTimerRef.current) clearTimeout(giftHoldTimerRef.current);
+                          giftPointerStartRef.current = {
+                            key: tile.key,
+                            x: e.clientX,
+                            y: e.clientY,
+                            pointerId: e.pointerId,
+                          };
+                          const holdMs = reorderingGifts ? 140 : 280;
+                          giftHoldTimerRef.current = setTimeout(() => {
+                            giftGrabActiveRef.current = tile.key;
+                            giftHoverRef.current = tile.key;
+                            giftSuppressClickUntilRef.current = Date.now() + 500;
+                            setReorderingGifts(true);
+                            setSelectedMoveGiftKey(tile.key);
+                            setDraggedGiftKey(tile.key);
+                            setHoverTargetGiftKey(tile.key);
+                            try {
+                              (window as any).Telegram?.WebApp?.HapticFeedback?.impactOccurred?.('medium');
+                            } catch {
+                              // ignore outside Telegram
+                            }
+                          }, holdMs);
+                        }}
+                        className={`relative aspect-square rounded-[14px] overflow-hidden transition-all select-none ${
+                          isDropHovered
+                            ? 'scale-[1.05] ring-2 ring-[#FACC15]'
+                            : isDraggingThis
+                              ? 'scale-95 opacity-60 ring-2 ring-[#38BDF8]'
+                              : isSelectedToMove
+                                ? 'scale-[1.03] ring-2 ring-[#38BDF8]'
+                                : ''
+                        }`}
+                        style={{
+                          touchAction: draggedGiftKey ? 'none' : 'pan-y',
+                          WebkitUserSelect: 'none',
+                        }}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (Date.now() < giftSuppressClickUntilRef.current) {
+                              return;
+                            }
+                            if (reorderingGifts) {
+                              if (!selectedMoveGiftKey) {
+                                setSelectedMoveGiftKey(tile.key);
+                              } else if (selectedMoveGiftKey === tile.key) {
+                                setSelectedMoveGiftKey(null);
+                              } else {
+                                moveTileOrder(selectedMoveGiftKey, tile.key);
+                              }
+                              return;
+                            }
+                            setConfirmDeleteGiftId(null);
+                            if (tile.kind === 'bag') {
+                              const matchingBag = myBagItems.filter(
+                                (r) => r.gift_id === tile.gift.id
+                              );
+                              const startIdx = tile.record
+                                ? Math.max(
+                                    0,
+                                    matchingBag.findIndex((r) => r.id === tile.record?.id)
+                                  )
+                                : 0;
+                              const bagRecords: GiftRecord[] =
+                                matchingBag.length > 0
+                                  ? matchingBag.map((r) => ({
+                                      ...r,
+                                      from_player: r.from_player || displayProfile,
+                                    }))
+                                  : [
+                                      {
+                                        id: tile.key,
+                                        gift_id: tile.gift.id,
+                                        gift: tile.gift,
+                                        from_player: displayProfile,
+                                        created_at: new Date().toISOString(),
+                                      },
+                                    ];
+                              setGiftDetailModal({
+                                gift: tile.gift,
+                                records: bagRecords,
+                                index: startIdx,
+                                isOwnBag: true,
+                              });
+                              return;
+                            }
+                            const matchingRecords = recentGifts.filter(
                               (r) => r.gift_id === tile.gift.id
                             );
                             const startIdx = tile.record
                               ? Math.max(
                                   0,
-                                  matchingBag.findIndex((r) => r.id === tile.record?.id)
+                                  matchingRecords.findIndex((r) => r.id === tile.record?.id)
                                 )
                               : 0;
-                            const bagRecords: GiftRecord[] =
-                              matchingBag.length > 0
-                                ? matchingBag.map((r) => ({
-                                    ...r,
-                                    from_player: r.from_player || displayProfile,
-                                  }))
+                            const recordsToUse: GiftRecord[] =
+                              matchingRecords.length > 0
+                                ? matchingRecords
                                 : [
                                     {
                                       id: tile.key,
                                       gift_id: tile.gift.id,
                                       gift: tile.gift,
-                                      from_player: displayProfile,
                                       created_at: new Date().toISOString(),
                                     },
                                   ];
                             setGiftDetailModal({
                               gift: tile.gift,
-                              records: bagRecords,
+                              records: recordsToUse,
                               index: startIdx,
-                              isOwnBag: true,
+                              isOwnBag: false,
                             });
-                            return;
-                          }
-                          const matchingRecords = recentGifts.filter(
-                            (r) => r.gift_id === tile.gift.id
-                          );
-                          const startIdx = tile.record
-                            ? Math.max(
-                                0,
-                                matchingRecords.findIndex((r) => r.id === tile.record?.id)
-                              )
-                            : 0;
-                          const recordsToUse: GiftRecord[] =
-                            matchingRecords.length > 0
-                              ? matchingRecords
-                              : [
-                                  {
-                                    id: tile.key,
-                                    gift_id: tile.gift.id,
-                                    gift: tile.gift,
-                                    created_at: new Date().toISOString(),
-                                  },
-                                ];
-                          setGiftDetailModal({
-                            gift: tile.gift,
-                            records: recordsToUse,
-                            index: startIdx,
-                            isOwnBag: false,
-                          });
-                        }}
-                        className="relative aspect-square rounded-[14px] p-2 border flex items-center justify-center overflow-hidden hover:opacity-95 active:scale-95 transition-all"
-                        style={{
-                          background: `radial-gradient(circle at 50% 50%, ${tile.gift.glow_color} 0%, var(--nz-card) 82%)`,
-                          borderColor: isTilePinned ? '#FACC15' : 'var(--nz-border)',
-                        }}
-                        aria-label={tile.gift.name}
-                      >
-                        {tile.avatarPlayer && (
-                          <span
-                            className="absolute top-1.5 left-1.5 w-5 h-5 rounded-full overflow-hidden border border-white/25 z-20 flex items-center justify-center text-[8.5px] font-bold shadow-sm"
-                            style={{ background: 'var(--nz-elevated)', color: 'var(--nz-text)' }}
-                          >
-                            {tileAvatar ? (
-                              <img
-                                src={tileAvatar}
-                                alt={tile.avatarPlayer.username}
-                                className="w-full h-full object-cover"
-                                referrerPolicy="no-referrer"
-                              />
-                            ) : (
-                              getInitials(tile.avatarPlayer.name || tile.avatarPlayer.username)
-                            )}
-                          </span>
+                          }}
+                          className="w-full h-full p-2 border rounded-[14px] flex items-center justify-center hover:opacity-95 active:scale-95 transition-all"
+                          style={{
+                            background: `radial-gradient(circle at 50% 50%, ${tile.gift.glow_color} 0%, var(--nz-card) 82%)`,
+                            borderColor: isSelectedToMove
+                              ? '#38BDF8'
+                              : isTilePinned
+                                ? '#FACC15'
+                                : 'var(--nz-border)',
+                            borderStyle: reorderingGifts && !isSelectedToMove ? 'dashed' : 'solid',
+                          }}
+                          aria-label={tile.gift.name}
+                        >
+                          {tile.avatarPlayer && (
+                            <span
+                              className="absolute top-1.5 left-1.5 w-5 h-5 rounded-full overflow-hidden border border-white/25 z-20 flex items-center justify-center text-[8.5px] font-bold shadow-sm"
+                              style={{ background: 'var(--nz-elevated)', color: 'var(--nz-text)' }}
+                            >
+                              {tileAvatar ? (
+                                <img
+                                  src={tileAvatar}
+                                  alt={tile.avatarPlayer.username}
+                                  className="w-full h-full object-cover"
+                                  referrerPolicy="no-referrer"
+                                />
+                              ) : (
+                                getInitials(tile.avatarPlayer.name || tile.avatarPlayer.username)
+                              )}
+                            </span>
+                          )}
+                          {isTilePinned && (
+                            <span
+                              className="absolute top-1.5 right-1.5 w-5 h-5 rounded-full bg-[#FACC15] text-[#000000] z-20 flex items-center justify-center shadow"
+                              title="Disematkan"
+                            >
+                              <Pin className="w-2.5 h-2.5 fill-current" strokeWidth={2.4} />
+                            </span>
+                          )}
+                          <GiftVisual giftId={tile.gift.id} size={68} animate={!reorderingGifts} />
+                        </button>
+
+                        {reorderingGifts && (
+                          <div className="absolute inset-x-1 bottom-1 z-30 flex items-center justify-between pointer-events-none">
+                            <button
+                              type="button"
+                              disabled={tileIdx === 0 || savingGiftOrder}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                shiftTileOrder(tile.key, -1);
+                              }}
+                              className="pointer-events-auto w-6 h-5 rounded-md bg-black/75 text-white border border-white/20 flex items-center justify-center disabled:opacity-30 active:scale-90"
+                              aria-label="Geser ke kiri"
+                            >
+                              <ChevronLeft className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={tileIdx === telegramGiftTiles.length - 1 || savingGiftOrder}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                shiftTileOrder(tile.key, 1);
+                              }}
+                              className="pointer-events-auto w-6 h-5 rounded-md bg-black/75 text-white border border-white/20 flex items-center justify-center disabled:opacity-30 active:scale-90"
+                              aria-label="Geser ke kanan"
+                            >
+                              <ChevronRight className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
                         )}
-                        {isTilePinned && (
-                          <span
-                            className="absolute top-1.5 right-1.5 w-5 h-5 rounded-full bg-[#FACC15] text-[#000000] z-20 flex items-center justify-center shadow"
-                            title="Disematkan"
-                          >
-                            <Pin className="w-2.5 h-2.5 fill-current" strokeWidth={2.4} />
-                          </span>
-                        )}
-                        <GiftVisual giftId={tile.gift.id} size={68} animate />
-                      </button>
+                      </div>
                     );
                   })}
                 </div>
@@ -2525,7 +2820,12 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         const currentRec =
           giftDetailModal.records[giftDetailModal.index] || giftDetailModal.records[0];
         const totalRecs = giftDetailModal.records.length;
-        const sender = currentRec?.from_player || null;
+        const isSelfAttributedGift = Boolean(
+          giftDetailModal.isOwnBag ||
+            currentRec?.is_self_attributed ||
+            (currentRec?.from_player_id && currentRec.from_player_id === displayProfile.id)
+        );
+        const sender = isSelfAttributedGift ? null : currentRec?.from_player || null;
         return (
           <div
             className="fixed inset-0 z-50 bg-black/80 flex items-end sm:items-center justify-center"
@@ -2579,10 +2879,10 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 </div>
               </div>
 
-              {giftDetailModal.isOwnBag ? (
+              {isSelfAttributedGift ? (
                 <div className="flex flex-col gap-1.5">
                   <span className="text-[11px] font-bold uppercase tracking-wide" style={{ color: 'var(--nz-text-muted)' }}>
-                    Koleksi Dibeli
+                    {giftDetailModal.isOwnBag ? 'Koleksi Dibeli' : 'Koleksi Profil'}
                   </span>
                   <div
                     className="p-2.5 rounded-xl border flex items-center justify-between gap-2.5"
@@ -2598,7 +2898,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                           {displayProfile.is_owner && <OwnerBadge compact />}
                         </div>
                         <span className="text-[12px] block truncate" style={{ color: 'var(--nz-text-muted)' }}>
-                          Tersimpan di koleksi profil kamu
+                          @{displayProfile.username}
                         </span>
                       </div>
                     </div>
@@ -2675,7 +2975,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               {/* Footer Timestamp & Switcher */}
               <div className="flex items-center justify-between gap-2 pt-0.5">
                 <span className="text-[11px]" style={{ color: 'var(--nz-text-muted)' }}>
-                  {giftDetailModal.isOwnBag ? 'Dibeli' : 'Diterima'}{' '}
+                  {giftDetailModal.isOwnBag ? 'Dibeli' : isSelfAttributedGift ? 'Tersimpan' : 'Diterima'}{' '}
                   {formatRelativeTime(currentRec?.created_at || new Date().toISOString())}
                 </span>
 

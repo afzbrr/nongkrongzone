@@ -29,6 +29,7 @@ import { AppleEmoji, AppleEmojiText } from './AppleEmoji';
 import { AppleEmojiPicker } from './AppleEmojiPicker';
 import { OwnerBadge } from './PlayerBadges';
 import { RichCaption } from './RichCaption';
+import { SwipeToReplyRow } from './SwipeToReplyRow';
 import { VoiceNotePlayer } from './VoiceNotePlayer';
 
 interface ChatViewProps {
@@ -122,6 +123,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const [addMemberOpen, setAddMemberOpen] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const composerInputRef = useRef<HTMLInputElement | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
@@ -135,6 +137,15 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const typingTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
   const lastTypingSentAtRef = useRef<number>(0);
   const stopTypingEmitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const triggerReply = (msg: Message) => {
+    setReplyTarget(msg);
+    setSelectedMsgId(null);
+    setReactEmojiPickerMsgId(null);
+    setTimeout(() => {
+      composerInputRef.current?.focus();
+    }, 60);
+  };
 
   const emitTypingSignal = (isTyping: boolean) => {
     if (!sendWsEvent) return;
@@ -1139,7 +1150,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
           </div>
 
           {/* Messages Feed */}
-          <div className="flex-1 overflow-y-auto px-3 py-3 flex flex-col gap-2">
+          <div className="flex-1 overflow-y-auto overflow-x-hidden px-3 py-3 flex flex-col gap-2">
             {loadingThread ? (
               <div className="py-12 text-center text-[13px]" style={{ color: 'var(--nz-text-muted)' }}>
                 Memuat pesan...
@@ -1208,7 +1219,13 @@ export const ChatView: React.FC<ChatViewProps> = ({
                     key={msg.id}
                     className={`flex flex-col ${isMine ? 'items-end' : 'items-start'}`}
                   >
-                    {!isMine && activeGroup && (
+                    <SwipeToReplyRow
+                      onReply={() => triggerReply(msg)}
+                      accentColor="var(--nz-accent-text)"
+                      className="w-full"
+                    >
+                      <div className={`flex flex-col ${isMine ? 'items-end' : 'items-start'}`}>
+                        {!isMine && activeGroup && (
                       <div className="flex items-center gap-1.5 ml-2 mb-0.5">
                         <span
                           className="text-[11px] font-semibold"
@@ -1338,6 +1355,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
                         </div>
                       )}
                     </div>
+                      </div>
+                    </SwipeToReplyRow>
 
                     {/* Message Context Action Bar */}
                     {isSelected && (
@@ -1368,11 +1387,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                           </button>
                           <button
                             type="button"
-                            onClick={() => {
-                              setReplyTarget(msg);
-                              setSelectedMsgId(null);
-                              setReactEmojiPickerMsgId(null);
-                            }}
+                            onClick={() => triggerReply(msg)}
                             className="px-2.5 h-7 rounded-[8px] text-[11.5px] flex items-center gap-1"
                             style={{ color: 'var(--nz-text)' }}
                           >
@@ -1669,6 +1684,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                       <Smile className="w-[17px] h-[17px]" strokeWidth={1.6} />
                     </button>
                     <input
+                      ref={composerInputRef}
                       type="text"
                       value={text}
                       onChange={(e) => handleComposerTextChange(e.target.value)}

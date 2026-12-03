@@ -272,7 +272,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
                         className="h-[28px] px-[14px] rounded-full text-[12px] font-semibold shrink-0"
                         style={{ background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }}
                       >
-                        Ikuti
+                        {p.follows_me ? 'Ikuti Balik' : 'Ikuti'}
                       </button>
                     )
                   )}

@@ -437,6 +437,7 @@ export const api = {
     caption?: string;
     media_urls?: string[];
     media_type?: string;
+    text_position?: 'top' | 'bottom';
     tagged_usernames?: string[];
     original_post_id?: string | null;
     repost_caption?: string | null;
@@ -765,6 +766,7 @@ export const api = {
       receivedCount: number;
       summaryByGift: Record<string, number>;
       recentGifts: import('../types').GiftRecord[];
+      giftOrder?: string[];
       bagCounts?: Record<string, number>;
       bagItems?: Array<{
         id: string;
@@ -774,6 +776,12 @@ export const api = {
         pinned_at?: string | null;
       }>;
     }>(`/api/players/${encodeURIComponent(playerId)}/gifts`, { cache: 'no-store' }),
+
+  reorderGifts: (orderedIds: string[]) =>
+    apiFetch<{ ok: boolean; giftOrder: string[] }>('/api/gifts/reorder', {
+      method: 'POST',
+      body: JSON.stringify({ ordered_ids: orderedIds }),
+    }),
 
   pinGift: (gift_record_id: string, unpin?: boolean) =>
     apiFetch<{ ok: boolean; is_pinned: boolean; pinned_at: string | null }>('/api/gifts/pin', {

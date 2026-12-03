@@ -3082,6 +3082,427 @@ export const GiftVisual: React.FC<GiftVisualProps> = ({
           </svg>
         );
 
+      case 'fresh_socks_pink':
+        return (
+          <svg viewBox="0 0 80 80" className={`w-full h-full ${animate ? 'nz-gift-3d-cute' : ''}`} aria-hidden="true">
+            <defs>
+              <radialGradient id={`fsp-halo-${uid}`} cx="50%" cy="50%" r="54%">
+                <stop offset="0%" stopColor="#FF75B5" stopOpacity="0.48" />
+                <stop offset="60%" stopColor="#F43F5E" stopOpacity="0.22" />
+                <stop offset="100%" stopColor="#831843" stopOpacity="0" />
+              </radialGradient>
+              <linearGradient id={`fsp-back-${uid}`} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#FBCFE8" />
+                <stop offset="55%" stopColor="#F472B6" />
+                <stop offset="100%" stopColor="#BE185D" />
+              </linearGradient>
+              <linearGradient id={`fsp-front-${uid}`} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#FFF1F7" />
+                <stop offset="40%" stopColor="#FF85C0" />
+                <stop offset="100%" stopColor="#DB2777" />
+              </linearGradient>
+              <linearGradient id={`fsp-heart-${uid}`} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#FFF5F7" />
+                <stop offset="35%" stopColor="#FF4D79" />
+                <stop offset="100%" stopColor="#BE123C" />
+              </linearGradient>
+            </defs>
+            <circle cx="40" cy="41" r="34" fill={`url(#fsp-halo-${uid})`} />
+
+            {/* Ground Shadow */}
+            <ellipse cx="40" cy="68.5" rx="24" ry="4.5" fill="#500724" opacity="0.42" />
+
+            {/* Back Cute Pink Sock (Tilted Right) */}
+            <g transform="translate(4, -2) rotate(14 44 42)">
+              <path
+                d="M35 15h17v25c0 4.5 2 6.8 6 8.5 5 2 7.5 6 6.2 10.5-1.3 4.3-6.5 6.2-12 4.3l-12.5-4.5C35.2 57 33 53 33 47V18c0-1.7 1-3 2-3z"
+                fill={`url(#fsp-back-${uid})`}
+                stroke="#FDF2F8"
+                strokeWidth="1.2"
+                strokeLinejoin="round"
+              />
+              {/* Ribbed Cuff & White/Rose Stripes */}
+              <rect x="33" y="13.5" width="21" height="8" rx="3" fill="#FDF2F8" stroke="#F472B6" strokeWidth="0.9" />
+              <rect x="34" y="16" width="19" height="2" rx="1" fill="#F472B6" />
+              <rect x="34" y="19" width="19" height="1.5" rx="0.8" fill="#FB7185" />
+              {/* Toe & Heel Patch */}
+              <path d="M55.5 48.2c4.5 1.8 7 5.5 5.8 9.6-.8 2.8-3.8 4.4-7.4 4.2-2.2-3.5-1.4-9.8 1.6-13.8z" fill="#FFF1F7" opacity="0.9" />
+              <path d="M33.2 44.5c4 0 6.8 2.8 6.8 6.5 0 3-2 5.4-4.8 6.2-1.5-2.6-2.2-6-2-12.7z" fill="#FBCFE8" opacity="0.85" />
+            </g>
+
+            {/* Front Hero Pink Fresh Sock (Tilted Left) */}
+            <g transform="rotate(-11 36 42)">
+              <path
+                d="M23 16h18.5v25.5c0 4.5 2 7 6.2 8.8 5.2 2.1 7.8 6.3 6.3 11-1.5 4.6-6.8 6.6-12.5 4.5l-13.2-4.8C23.4 59.2 21 55 21 48.5V18.5c0-1.5 1-2.5 2-2.5z"
+                fill={`url(#fsp-front-${uid})`}
+                stroke="#FFF5F7"
+                strokeWidth="1.4"
+                strokeLinejoin="round"
+              />
+              {/* Plush Ribbed Cuff */}
+              <rect x="20.5" y="13.5" width="22" height="9.2" rx="3.4" fill="#FFFFFF" stroke="#FF85C0" strokeWidth="1" />
+              <rect x="21.5" y="16.2" width="20" height="2.2" rx="1" fill="#FF4D8D" />
+              <rect x="21.5" y="19.5" width="20" height="1.8" rx="0.9" fill="#F43F5E" />
+              {/* Soft Specular Highlight along Shin */}
+              <path d="M25.5 26v21" stroke="#FFFFFF" strokeWidth="2.2" strokeLinecap="round" opacity="0.45" />
+              {/* Cute Heel & Toe Cream/Pink Patches */}
+              <path d="M21 46c4.2 0 7.2 3 7.2 6.8 0 3.2-2.2 5.8-5.2 6.6-1.5-2.8-2.2-6.4-2-13.4z" fill="#FCE7F3" />
+              <path d="M44.8 49.4c4.8 1.9 7.5 5.8 6.2 10.2-1 3.1-4.2 4.9-8 4.6-2.4-3.7-1.6-10.5 1.8-14.8z" fill="#FFFFFF" opacity="0.92" />
+
+              {/* Satin Pink Bow on Cuff */}
+              <g transform="translate(23, 18)">
+                <path d="M0 0L-5-3.5v7zM0 0L5-3.5v7z" fill="#FF2D78" stroke="#FFF1F7" strokeWidth="0.7" strokeLinejoin="round" />
+                <circle cx="0" cy="0" r="1.8" fill="#FFF1F7" />
+              </g>
+
+              {/* Glossy 3D Love Heart Crest on Front Sock */}
+              <g transform="translate(32.5, 36.5)" className={animate ? 'heart-bounce' : ''} style={{ transformOrigin: '0px 0px' }}>
+                <path
+                  d="M0 6.5S-7.2 1.8-7.2-2.6c0-2.5 2-4.4 4.3-4.4 1.4 0 2.4.7 2.9 1.6.5-.9 1.5-1.6 2.9-1.6 2.3 0 4.3 1.9 4.3 4.4C7.2 1.8 0 6.5 0 6.5z"
+                  fill={`url(#fsp-heart-${uid})`}
+                  stroke="#FFFFFF"
+                  strokeWidth="1.1"
+                />
+                <ellipse cx="-2.4" cy="-3.2" rx="1.6" ry="0.9" transform="rotate(-25 -2.4 -3.2)" fill="#FFFFFF" opacity="0.8" />
+              </g>
+            </g>
+
+            {/* Floating Rising Pink Hearts */}
+            <g className={animate ? 'nz-gift-rise' : ''} style={{ transformOrigin: '16px 26px' }}>
+              <path
+                d="M15 26s-3.5-2.3-3.5-4.4c0-1.2.9-2.1 2-2.1.7 0 1.2.3 1.5.8.3-.5.8-.8 1.5-.8 1.1 0 2 .9 2 2.1C18.5 23.7 15 26 15 26z"
+                fill="#FF4D8D"
+                stroke="#FFF1F7"
+                strokeWidth="0.6"
+              />
+            </g>
+            <g className={animate ? 'nz-gift-rise' : ''} style={{ transformOrigin: '64px 23px', animationDelay: '0.6s' }}>
+              <path
+                d="M64 23s-3-2-3-3.8c0-1 .8-1.8 1.7-1.8.6 0 1 .3 1.3.7.3-.4.7-.7 1.3-.7.9 0 1.7.8 1.7 1.8 0 1.8-3 3.8-3 3.8z"
+                fill="#FB7185"
+                stroke="#FFF1F7"
+                strokeWidth="0.55"
+              />
+            </g>
+
+            {/* Sparkles */}
+            <path d="M62 12l1.2 2.6 2.6 1.2-2.6 1.2-1.2 2.6-1.2-2.6-2.6-1.2 2.6-1.2z" fill="#FDE047" style={animate ? { animation: 'twinkle 1.3s ease-in-out infinite' } : undefined} />
+            <circle cx="13" cy="56" r="1.9" fill="#F9A8D4" style={animate ? { animation: 'twinkle 1.6s ease-in-out 0.3s infinite' } : undefined} />
+          </svg>
+        );
+
+      case 'fresh_socks_blue':
+        return (
+          <svg viewBox="0 0 80 80" className={`w-full h-full ${animate ? 'nz-gift-3d-cool' : ''}`} aria-hidden="true">
+            <defs>
+              <radialGradient id={`fsb-halo-${uid}`} cx="50%" cy="50%" r="54%">
+                <stop offset="0%" stopColor="#38BDF8" stopOpacity="0.48" />
+                <stop offset="60%" stopColor="#2563EB" stopOpacity="0.24" />
+                <stop offset="100%" stopColor="#0F172A" stopOpacity="0" />
+              </radialGradient>
+              <linearGradient id={`fsb-back-${uid}`} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#7DD3FC" />
+                <stop offset="55%" stopColor="#2563EB" />
+                <stop offset="100%" stopColor="#1E3A8A" />
+              </linearGradient>
+              <linearGradient id={`fsb-front-${uid}`} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#E0F2FE" />
+                <stop offset="35%" stopColor="#38BDF8" />
+                <stop offset="100%" stopColor="#1D4ED8" />
+              </linearGradient>
+              <linearGradient id={`fsb-bolt-${uid}`} x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#FFFFFF" />
+                <stop offset="50%" stopColor="#38BDF8" />
+                <stop offset="100%" stopColor="#FACC15" />
+              </linearGradient>
+            </defs>
+            <circle cx="40" cy="41" r="34" fill={`url(#fsb-halo-${uid})`} />
+
+            {/* Ground Shadow */}
+            <ellipse cx="40" cy="68.5" rx="24" ry="4.5" fill="#020617" opacity="0.45" />
+
+            {/* Back Royal Blue Sock */}
+            <g transform="translate(4, -2) rotate(14 44 42)">
+              <path
+                d="M35 15h17v25c0 4.5 2 6.8 6 8.5 5 2 7.5 6 6.2 10.5-1.3 4.3-6.5 6.2-12 4.3l-12.5-4.5C35.2 57 33 53 33 47V18c0-1.7 1-3 2-3z"
+                fill={`url(#fsb-back-${uid})`}
+                stroke="#BAE6FD"
+                strokeWidth="1.2"
+                strokeLinejoin="round"
+              />
+              <rect x="33" y="13.5" width="21" height="8" rx="3" fill="#0F172A" stroke="#38BDF8" strokeWidth="0.9" />
+              <rect x="34" y="16" width="19" height="1.9" rx="0.9" fill="#FFFFFF" />
+              <rect x="34" y="19" width="19" height="1.6" rx="0.8" fill="#38BDF8" />
+              <path d="M55.5 48.2c4.5 1.8 7 5.5 5.8 9.6-.8 2.8-3.8 4.4-7.4 4.2-2.2-3.5-1.4-9.8 1.6-13.8z" fill="#0F172A" opacity="0.86" />
+              <path d="M33.2 44.5c4 0 6.8 2.8 6.8 6.5 0 3-2 5.4-4.8 6.2-1.5-2.6-2.2-6-2-12.7z" fill="#1E293B" opacity="0.86" />
+            </g>
+
+            {/* Front Cool Electric Blue Fresh Sock */}
+            <g transform="rotate(-11 36 42)">
+              <path
+                d="M23 16h18.5v25.5c0 4.5 2 7 6.2 8.8 5.2 2.1 7.8 6.3 6.3 11-1.5 4.6-6.8 6.6-12.5 4.5l-13.2-4.8C23.4 59.2 21 55 21 48.5V18.5c0-1.5 1-2.5 2-2.5z"
+                fill={`url(#fsb-front-${uid})`}
+                stroke="#E0F2FE"
+                strokeWidth="1.4"
+                strokeLinejoin="round"
+              />
+              {/* Dark Navy & Cyan Varsity Ribbed Cuff */}
+              <rect x="20.5" y="13.5" width="22" height="9.2" rx="3.4" fill="#0F172A" stroke="#7DD3FC" strokeWidth="1" />
+              <rect x="21.5" y="16" width="20" height="2" rx="1" fill="#38BDF8" />
+              <rect x="21.5" y="19.3" width="20" height="1.8" rx="0.9" fill="#FFFFFF" />
+              {/* Specular Gloss Line */}
+              <path d="M25.5 26v21" stroke="#FFFFFF" strokeWidth="2.2" strokeLinecap="round" opacity="0.45" />
+              {/* Armored Heel & Toe Panels */}
+              <path d="M21 46c4.2 0 7.2 3 7.2 6.8 0 3.2-2.2 5.8-5.2 6.6-1.5-2.8-2.2-6.4-2-13.4z" fill="#0F172A" opacity="0.88" />
+              <path d="M44.8 49.4c4.8 1.9 7.5 5.8 6.2 10.2-1 3.1-4.2 4.9-8 4.6-2.4-3.7-1.6-10.5 1.8-14.8z" fill="#0F172A" opacity="0.9" />
+
+              {/* Stitched 3D Lightning Bolt Badge */}
+              <g transform="translate(32, 36.5)">
+                <circle cx="0" cy="0" r="6.8" fill="#0F172A" stroke="#7DD3FC" strokeWidth="1.1" />
+                <path
+                  d="M1-4.6L-3.2.5h3L-1 4.8 3.6-.5H.5z"
+                  fill={`url(#fsb-bolt-${uid})`}
+                  stroke="#FFFFFF"
+                  strokeWidth="0.6"
+                  strokeLinejoin="round"
+                />
+              </g>
+            </g>
+
+            {/* Cool Icy Stars & Sparkles */}
+            <path d="M16 17l1.3 2.8 2.8 1.3-2.8 1.3-1.3 2.8-1.3-2.8-2.8-1.3 2.8-1.3z" fill="#7DD3FC" style={animate ? { animation: 'twinkle 1.3s ease-in-out infinite' } : undefined} />
+            <path d="M64 16l1.4 3 3 1.4-3 1.4-1.4 3-1.4-3-3-1.4 3-1.4z" fill="#FACC15" style={animate ? { animation: 'twinkle 1.5s ease-in-out 0.35s infinite' } : undefined} />
+            <circle cx="67" cy="54" r="2" fill="#38BDF8" style={animate ? { animation: 'twinkle 1.8s ease-in-out 0.6s infinite' } : undefined} />
+          </svg>
+        );
+
+      case 'fresh_socks_spiderman':
+        return (
+          <svg viewBox="0 0 80 80" className={`w-full h-full ${animate ? 'nz-gift-3d-cool' : ''}`} aria-hidden="true">
+            <defs>
+              <radialGradient id={`spms-halo-${uid}`} cx="50%" cy="50%" r="54%">
+                <stop offset="0%" stopColor="#EF4444" stopOpacity="0.46" />
+                <stop offset="58%" stopColor="#2563EB" stopOpacity="0.3" />
+                <stop offset="100%" stopColor="#020617" stopOpacity="0" />
+              </radialGradient>
+              <linearGradient id={`spms-blue-${uid}`} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#60A5FA" />
+                <stop offset="50%" stopColor="#2563EB" />
+                <stop offset="100%" stopColor="#1E3A8A" />
+              </linearGradient>
+              <linearGradient id={`spms-red-${uid}`} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#FCA5A5" />
+                <stop offset="32%" stopColor="#EF4444" />
+                <stop offset="100%" stopColor="#991B1B" />
+              </linearGradient>
+              <radialGradient id={`spms-mask-${uid}`} cx="38%" cy="32%" r="72%">
+                <stop offset="0%" stopColor="#FF7575" />
+                <stop offset="48%" stopColor="#DC2626" />
+                <stop offset="100%" stopColor="#7F1D1D" />
+              </radialGradient>
+            </defs>
+            <circle cx="40" cy="41" r="34" fill={`url(#spms-halo-${uid})`} />
+
+            {/* Shooting Web Strands */}
+            <g stroke="#F8FAFC" strokeWidth="1.25" strokeLinecap="round" fill="none" className={animate ? 'nz-spider-webshoot' : ''}>
+              <path d="M19 25L6 14" />
+              <path d="M58 24L73 14" />
+              <path d="M16 36L5 34" />
+            </g>
+
+            {/* Ground Shadow */}
+            <ellipse cx="40" cy="69" rx="24" ry="4.4" fill="#020617" opacity="0.48" />
+
+            {/* Back Royal Blue Spider-Man Fresh Sock */}
+            <g transform="translate(5, -2) rotate(14 44 42)">
+              <path
+                d="M35 15h17v25c0 4.5 2 6.8 6 8.5 5 2 7.5 6 6.2 10.5-1.3 4.3-6.5 6.2-12 4.3l-12.5-4.5C35.2 57 33 53 33 47V18c0-1.7 1-3 2-3z"
+                fill={`url(#spms-blue-${uid})`}
+                stroke="#93C5FD"
+                strokeWidth="1.2"
+                strokeLinejoin="round"
+              />
+              <rect x="33" y="13.5" width="21" height="8" rx="3" fill="#DC2626" stroke="#FCA5A5" strokeWidth="0.9" />
+              <rect x="34" y="16" width="19" height="1.8" rx="0.9" fill="#FFFFFF" />
+              <rect x="34" y="19" width="19" height="1.6" rx="0.8" fill="#1D4ED8" />
+              <path d="M55.5 48.2c4.5 1.8 7 5.5 5.8 9.6-.8 2.8-3.8 4.4-7.4 4.2-2.2-3.5-1.4-9.8 1.6-13.8z" fill="#DC2626" />
+            </g>
+
+            {/* Front Crimson Red & Blue Spider-Man Fresh Sock */}
+            <g transform="rotate(-11 36 42)">
+              <path
+                d="M23 16h18.5v25.5c0 4.5 2 7 6.2 8.8 5.2 2.1 7.8 6.3 6.3 11-1.5 4.6-6.8 6.6-12.5 4.5l-13.2-4.8C23.4 59.2 21 55 21 48.5V18.5c0-1.5 1-2.5 2-2.5z"
+                fill={`url(#spms-red-${uid})`}
+                stroke="#FCA5A5"
+                strokeWidth="1.3"
+                strokeLinejoin="round"
+              />
+              {/* Knit Web Lines across Front Sock */}
+              <g stroke="#450A0A" strokeWidth="0.85" fill="none" opacity="0.65">
+                <path d="M22 28h19M22 36h19M22 44h21M29 22v35M36 22v36" />
+              </g>
+              {/* Blue & White Varsity Cuff */}
+              <rect x="20.5" y="13.5" width="22" height="9.2" rx="3.4" fill="#1D4ED8" stroke="#93C5FD" strokeWidth="1" />
+              <rect x="21.5" y="16" width="20" height="2" rx="1" fill="#EF4444" />
+              <rect x="21.5" y="19.3" width="20" height="1.8" rx="0.9" fill="#FFFFFF" />
+              {/* Blue Heel & Toe Accents */}
+              <path d="M21 46c4.2 0 7.2 3 7.2 6.8 0 3.2-2.2 5.8-5.2 6.6-1.5-2.8-2.2-6.4-2-13.4z" fill="#1E40AF" />
+              <path d="M44.8 49.4c4.8 1.9 7.5 5.8 6.2 10.2-1 3.1-4.2 4.9-8 4.6-2.4-3.7-1.6-10.5 1.8-14.8z" fill="#1D4ED8" />
+
+              {/* 3D Spider-Man Mask Emblem on Front Sock */}
+              <g transform="translate(32, 37)">
+                <path
+                  d="M0-7.5c4.4 0 7.2 3.1 7.2 7.5 0 4.8-3.3 9.1-7.2 10.1-3.9-1-7.2-5.3-7.2-10.1 0-4.4 2.8-7.5 7.2-7.5z"
+                  fill={`url(#spms-mask-${uid})`}
+                  stroke="#0F172A"
+                  strokeWidth="1"
+                />
+                <path d="M-5.4-1.6c2-1 4.2.5 5 2.7-1.6 1.6-4 1.3-5-2.7z" fill="#FFFFFF" stroke="#09090B" strokeWidth="0.8" />
+                <path d="M5.4-1.6c-2-1-4.2.5-5 2.7 1.6 1.6 4 1.3 5-2.7z" fill="#FFFFFF" stroke="#09090B" strokeWidth="0.8" />
+              </g>
+            </g>
+
+            {/* Dangling Mini-Spider on Silk Thread */}
+            <g className={animate ? 'nz-spider-swing' : ''}>
+              <line x1="65" y1="6" x2="65" y2="25" stroke="#F8FAFC" strokeWidth="1.1" strokeDasharray="2 1" className={animate ? 'nz-spider-thread' : ''} />
+              <g transform="translate(65, 25)" className={animate ? 'nz-spider-drop' : ''}>
+                <g className={animate ? 'nz-spider-legs' : ''} style={{ transformOrigin: '0px 0px' }}>
+                  <path d="M-2-1L-5.5-3.5M-2.2.4L-6 .5M-2 1.8L-5 4.2M2-1L5.5-3.5M2.2.4L6 .5M2 1.8L5 4.2" stroke="#09090B" strokeWidth="1.1" strokeLinecap="round" />
+                </g>
+                <ellipse cx="0" cy="-1.2" rx="2.6" ry="3.1" fill="#0F172A" stroke="#EF4444" strokeWidth="0.8" />
+                <circle cx="0" cy="2.2" r="1.6" fill="#1D4ED8" />
+              </g>
+            </g>
+          </svg>
+        );
+
+      case 'spidergwen':
+        return (
+          <svg viewBox="0 0 80 80" className={`w-full h-full ${animate ? 'nz-gift-3d-cute' : ''}`} aria-hidden="true">
+            <defs>
+              <radialGradient id={`gwn-halo-${uid}`} cx="50%" cy="50%" r="54%">
+                <stop offset="0%" stopColor="#F472B6" stopOpacity="0.5" />
+                <stop offset="58%" stopColor="#EC4899" stopOpacity="0.25" />
+                <stop offset="100%" stopColor="#500724" stopOpacity="0" />
+              </radialGradient>
+              <linearGradient id={`gwn-back-${uid}`} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#FFF1F7" />
+                <stop offset="55%" stopColor="#F9A8D4" />
+                <stop offset="100%" stopColor="#DB2777" />
+              </linearGradient>
+              <linearGradient id={`gwn-front-${uid}`} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#FFFFFF" />
+                <stop offset="58%" stopColor="#FCE7F3" />
+                <stop offset="100%" stopColor="#F472B6" />
+              </linearGradient>
+              <linearGradient id={`gwn-pink-${uid}`} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#FF85C0" />
+                <stop offset="55%" stopColor="#EC4899" />
+                <stop offset="100%" stopColor="#9D174D" />
+              </linearGradient>
+              <linearGradient id={`gwn-eye-${uid}`} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#FFFFFF" />
+                <stop offset="65%" stopColor="#FDF2F8" />
+                <stop offset="100%" stopColor="#67E8F9" />
+              </linearGradient>
+            </defs>
+            <circle cx="40" cy="41" r="34" fill={`url(#gwn-halo-${uid})`} />
+
+            {/* Animated Shooting White & Pink Silk Web Strands */}
+            <g stroke="#FDF2F8" strokeWidth="1.25" strokeLinecap="round" fill="none" className={animate ? 'nz-spider-webshoot' : ''}>
+              <path d="M19 25L6 14" />
+              <path d="M58 24L73 14" />
+              <path d="M16 36L5 34" />
+            </g>
+
+            {/* Ground Shadow */}
+            <ellipse cx="40" cy="69" rx="24" ry="4.4" fill="#500724" opacity="0.44" />
+
+            {/* Back Hot-Pink & White Spider-Gwen Fresh Sock */}
+            <g transform="translate(5, -2) rotate(14 44 42)">
+              <path
+                d="M35 15h17v25c0 4.5 2 6.8 6 8.5 5 2 7.5 6 6.2 10.5-1.3 4.3-6.5 6.2-12 4.3l-12.5-4.5C35.2 57 33 53 33 47V18c0-1.7 1-3 2-3z"
+                fill={`url(#gwn-back-${uid})`}
+                stroke="#FFFFFF"
+                strokeWidth="1.25"
+                strokeLinejoin="round"
+              />
+              {/* Back Sock Web Knit */}
+              <g stroke="#9D174D" strokeWidth="0.75" fill="none" opacity="0.42">
+                <path d="M35 28h17M35 36h17M43 22v32" />
+              </g>
+              {/* Hot Pink & Cyan Cuff */}
+              <rect x="33" y="13.5" width="21" height="8" rx="3" fill="#EC4899" stroke="#FFFFFF" strokeWidth="0.9" />
+              <rect x="34" y="16" width="19" height="1.8" rx="0.9" fill="#FFFFFF" />
+              <rect x="34" y="19" width="19" height="1.6" rx="0.8" fill="#22D3EE" />
+              {/* Cyan/Pink Toe & Heel */}
+              <path d="M55.5 48.2c4.5 1.8 7 5.5 5.8 9.6-.8 2.8-3.8 4.4-7.4 4.2-2.2-3.5-1.4-9.8 1.6-13.8z" fill="#EC4899" />
+              <path d="M33.2 44.5c4 0 6.8 2.8 6.8 6.5 0 3-2 5.4-4.8 6.2-1.5-2.6-2.2-6-2-12.7z" fill="#22D3EE" opacity="0.82" />
+            </g>
+
+            {/* Front White & Pink Spider-Gwen Fresh Sock */}
+            <g transform="rotate(-11 36 42)">
+              <path
+                d="M23 16h18.5v25.5c0 4.5 2 7 6.2 8.8 5.2 2.1 7.8 6.3 6.3 11-1.5 4.6-6.8 6.6-12.5 4.5l-13.2-4.8C23.4 59.2 21 55 21 48.5V18.5c0-1.5 1-2.5 2-2.5z"
+                fill={`url(#gwn-front-${uid})`}
+                stroke="#F472B6"
+                strokeWidth="1.35"
+                strokeLinejoin="round"
+              />
+              {/* Soft Pink Spider-Web Knit on Front White Sock */}
+              <g stroke="#EC4899" strokeWidth="0.85" fill="none" opacity="0.48">
+                <path d="M22 28h19M22 36h19M22 44h21M29 22v35M36 22v36" />
+              </g>
+              {/* Iconic Gwen Hooded Pink/White/Cyan Ribbed Cuff */}
+              <rect x="20.5" y="13.5" width="22" height="9.2" rx="3.4" fill={`url(#gwn-pink-${uid})`} stroke="#FFFFFF" strokeWidth="1" />
+              <rect x="21.5" y="16" width="20" height="2" rx="1" fill="#FFFFFF" />
+              <rect x="21.5" y="19.3" width="20" height="1.8" rx="0.9" fill="#22D3EE" />
+              {/* Specular Highlight */}
+              <path d="M24.8 25.5v19" stroke="#FFFFFF" strokeWidth="2" strokeLinecap="round" opacity="0.7" />
+              {/* Hot Pink Heel & Cyan-Trimmed Pink Toe */}
+              <path d="M21 46c4.2 0 7.2 3 7.2 6.8 0 3.2-2.2 5.8-5.2 6.6-1.5-2.8-2.2-6.4-2-13.4z" fill="#EC4899" />
+              <path d="M44.8 49.4c4.8 1.9 7.5 5.8 6.2 10.2-1 3.1-4.2 4.9-8 4.6-2.4-3.7-1.6-10.5 1.8-14.8z" fill="#EC4899" stroke="#22D3EE" strokeWidth="0.9" />
+
+              {/* 3D Spider-Gwen Hooded Mask Medallion on Front Sock */}
+              <g transform="translate(32, 37)">
+                {/* Pink Outer Hood Rim */}
+                <path
+                  d="M0-8.4c5.1 0 8.2 3.6 8.2 8.4 0 5.1-3.6 9.5-8.2 10.7C-4.6 9.5-8.2 5.1-8.2 0c0-4.8 3.1-8.4 8.2-8.4z"
+                  fill={`url(#gwn-pink-${uid})`}
+                  stroke="#FFFFFF"
+                  strokeWidth="0.9"
+                />
+                {/* White Inner Mask Face */}
+                <path
+                  d="M0-6.2c3.7 0 6 2.7 6 6.3 0 3.9-2.6 7.3-6 8.2-3.4-.9-6-4.3-6-8.2 0-3.6 2.3-6.3 6-6.3z"
+                  fill="#FFFFFF"
+                />
+                {/* Pink-Rimmed Cyan/White Spider-Gwen Lenses */}
+                <path d="M-4.6-1.3c1.6-.9 3.6.4 4.3 2.4-1.3 1.4-3.4 1.1-4.3-2.4z" fill="#EC4899" />
+                <path d="M-4-1c1.3-.6 2.8.4 3.3 1.9-1 1-2.6.8-3.3-1.9z" fill={`url(#gwn-eye-${uid})`} />
+                <path d="M4.6-1.3c-1.6-.9-3.6.4-4.3 2.4 1.3 1.4 3.4 1.1 4.3-2.4z" fill="#EC4899" />
+                <path d="M4-1c-1.3-.6-2.8.4-3.3 1.9 1 1 2.6.8 3.3-1.9z" fill={`url(#gwn-eye-${uid})`} />
+              </g>
+            </g>
+
+            {/* Dangling Pink Spider-Gwen Spider on Silk Thread */}
+            <g className={animate ? 'nz-spider-swing' : ''}>
+              <line x1="65" y1="6" x2="65" y2="24" stroke="#FDF2F8" strokeWidth="1.1" strokeDasharray="2 1" className={animate ? 'nz-spider-thread' : ''} />
+              <g transform="translate(65, 24)" className={animate ? 'nz-spider-drop' : ''}>
+                <g className={animate ? 'nz-spider-legs' : ''} style={{ transformOrigin: '0px 0px' }}>
+                  <path d="M-2-1L-5.5-3.5M-2.2.4L-6 .5M-2 1.8L-5 4.2M2-1L5.5-3.5M2.2.4L6 .5M2 1.8L5 4.2" stroke="#831843" strokeWidth="1.1" strokeLinecap="round" />
+                </g>
+                <ellipse cx="0" cy="-1.2" rx="2.6" ry="3.1" fill="#EC4899" stroke="#FFFFFF" strokeWidth="0.8" />
+                <circle cx="0" cy="2.2" r="1.6" fill="#22D3EE" />
+              </g>
+            </g>
+
+            {/* Sparkles */}
+            <path d="M13 13l1.2 2.6 2.6 1.2-2.6 1.2-1.2 2.6-1.2-2.6-2.6-1.2 2.6-1.2z" fill="#67E8F9" style={animate ? { animation: 'twinkle 1.3s ease-in-out infinite' } : undefined} />
+            <circle cx="68" cy="59" r="1.9" fill="#F9A8D4" style={animate ? { animation: 'twinkle 1.6s ease-in-out 0.4s infinite' } : undefined} />
+          </svg>
+        );
+
       case 'rocket':
       default:
         return (

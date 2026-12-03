@@ -8,7 +8,23 @@ import crypto from "crypto";
 import zlib from "zlib";
 import { WebSocketServer, WebSocket } from "ws";
 import { createClient } from "@supabase/supabase-js";
-var PORT = Number(process.env.PORT) || 3e3;
+import { fileURLToPath } from "url";
+function resolveCliPortArg() {
+  const args = process.argv.slice(2);
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (arg === "--port" && args[i + 1]) {
+      const p = Number(args[i + 1]);
+      if (Number.isFinite(p) && p > 0) return p;
+    } else if (arg.startsWith("--port=")) {
+      const p = Number(arg.slice("--port=".length));
+      if (Number.isFinite(p) && p > 0) return p;
+    }
+  }
+  return null;
+}
+var CLI_PORT_ARG = resolveCliPortArg();
+var PORT = CLI_PORT_ARG ?? (Number(process.env.PORT) || 3e3);
 var IS_SERVERLESS = Boolean(
   process.env.VERCEL || process.env.VERCEL_ENV || process.env.VERCEL_URL || process.env.NOW_REGION || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.IS_SERVERLESS === "true"
 );
@@ -31,6 +47,28 @@ var channelMemberCache = /* @__PURE__ */ new Map();
 var gateStatusCache = /* @__PURE__ */ new Map();
 var bordersCatalogCache = null;
 var ownerRowCache = null;
+var playerAuthRowCache = /* @__PURE__ */ new Map();
+var blockedSetCache = /* @__PURE__ */ new Map();
+var homeFeedRawCache = null;
+var storiesRawCache = null;
+function invalidatePlayerAuthCache(playerId) {
+  if (playerId) {
+    playerAuthRowCache.delete(String(playerId));
+  } else {
+    playerAuthRowCache.clear();
+  }
+}
+function invalidateFeedCache() {
+  homeFeedRawCache = null;
+}
+function invalidateStoriesCache() {
+  storiesRawCache = null;
+}
+function invalidateBlockedCache(a, b) {
+  if (a) blockedSetCache.delete(String(a));
+  if (b) blockedSetCache.delete(String(b));
+  if (!a && !b) blockedSetCache.clear();
+}
 var schemaCaps = {
   checked: false,
   hasTelegramAvatarCol: false,
@@ -588,10 +626,15 @@ function compactPlayerForClient(player, opts) {
     border_id: player.border_id ?? null,
     created_at: player.created_at,
     has_telegram_username: player.has_telegram_username,
+    ...player.is_online !== void 0 ? { is_online: player.is_online } : {},
+    ...player.last_seen_at !== void 0 ? { last_seen_at: player.last_seen_at } : {},
+    ...player.show_online_status !== void 0 ? { show_online_status: player.show_online_status } : {},
+    ...player.online_status_hidden !== void 0 ? { online_status_hidden: player.online_status_hidden } : {},
     ...player.followers_count !== void 0 ? { followers_count: player.followers_count } : {},
     ...player.following_count !== void 0 ? { following_count: player.following_count } : {},
     ...player.posts_count !== void 0 ? { posts_count: player.posts_count } : {},
     ...player.is_following !== void 0 ? { is_following: player.is_following } : {},
+    ...player.follows_me !== void 0 ? { follows_me: player.follows_me } : {},
     ...player.is_blocked_by_me !== void 0 ? { is_blocked_by_me: player.is_blocked_by_me } : {},
     ...player.has_blocked_me !== void 0 ? { has_blocked_me: player.has_blocked_me } : {},
     ...player.follows_owner !== void 0 ? { follows_owner: player.follows_owner } : {},
@@ -600,15 +643,59 @@ function compactPlayerForClient(player, opts) {
     ...player.channel_check_error !== void 0 ? { channel_check_error: player.channel_check_error } : {}
   };
 }
+var SYNTHETIC_ROCKSTAR_BORDER = {
+  id: "ROCKSTAR",
+  name: "ROCKSTAR GUITAR",
+  category: "Musik",
+  price_coins: 4500,
+  is_owner_only: false,
+  css_ring: "conic-gradient(from 0deg, #09090B, #EF4444, #FACC15, #F97316)",
+  icon_emoji: "\u{1F3B8}"
+};
+var SYNTHETIC_ROCKSTAR_PINK_BORDER = {
+  id: "ROCKSTAR_PINK",
+  name: "PINK ROCKSTAR",
+  category: "Musik",
+  price_coins: 4500,
+  is_owner_only: false,
+  css_ring: "conic-gradient(from 0deg, #FDF2F8, #F472B6, #EC4899, #FBCFE8, #FB7185)",
+  icon_emoji: "\u{1F3B8}"
+};
+function findSyntheticBorderById(borderId) {
+  const upper = String(borderId || "").trim().toUpperCase();
+  if (upper === "ROCKSTAR") return SYNTHETIC_ROCKSTAR_BORDER;
+  if (upper === "ROCKSTAR_PINK") return SYNTHETIC_ROCKSTAR_PINK_BORDER;
+  return null;
+}
 async function getCachedBorders(sb) {
   if (bordersCatalogCache && Date.now() - bordersCatalogCache.ts < 6e4) {
     return { data: bordersCatalogCache.rows, error: null };
   }
   const res = await sb.from("borders").select("*").order("price_coins", { ascending: true });
-  if (!res.error && Array.isArray(res.data)) {
-    bordersCatalogCache = { ts: Date.now(), rows: res.data };
+  let rows = Array.isArray(res.data) ? [...res.data] : [];
+  if (!res.error) {
+    const ensureSyntheticBorder = async (synth) => {
+      const exists = rows.some(
+        (b) => String(b?.id || "").toUpperCase() === synth.id || String(b?.name || "").toUpperCase() === synth.name
+      );
+      if (!exists) {
+        try {
+          const up = await sb.from("borders").upsert(synth, { onConflict: "id" }).select("*").maybeSingle();
+          if (up.data) {
+            rows.push(up.data);
+          } else {
+            rows.push(synth);
+          }
+        } catch {
+          rows.push(synth);
+        }
+      }
+    };
+    await ensureSyntheticBorder(SYNTHETIC_ROCKSTAR_BORDER);
+    await ensureSyntheticBorder(SYNTHETIC_ROCKSTAR_PINK_BORDER);
+    bordersCatalogCache = { ts: Date.now(), rows };
   }
-  return { data: res.data || [], error: res.error };
+  return { data: rows, error: res.error };
 }
 async function getCachedOwnerRow(sb) {
   if (ownerRowCache && Date.now() - ownerRowCache.ts < 6e4 && ownerRowCache.row) {
@@ -856,23 +943,32 @@ function extractMentions(text) {
   return Array.from(new Set(matches.map((m) => m.slice(1).toLowerCase())));
 }
 var wsClients = /* @__PURE__ */ new Map();
+var playerLastSeenMap = /* @__PURE__ */ new Map();
+var playerHideOnlineCache = /* @__PURE__ */ new Map();
+var presenceCachesLoadedAt = 0;
+function safeWsSend(ws, data) {
+  if (ws.readyState !== WebSocket.OPEN) return;
+  try {
+    ws.send(data, (err) => {
+      if (err) {
+      }
+    });
+  } catch {
+  }
+}
 function broadcastToPlayer(playerId, event, payload) {
   const sockets = wsClients.get(playerId);
   if (!sockets) return;
   const msg = JSON.stringify({ event, payload });
   for (const ws of sockets) {
-    if (ws.readyState === WebSocket.OPEN) {
-      ws.send(msg);
-    }
+    safeWsSend(ws, msg);
   }
 }
 function broadcastToAll(event, payload) {
   const msg = JSON.stringify({ event, payload });
   for (const sockets of wsClients.values()) {
     for (const ws of sockets) {
-      if (ws.readyState === WebSocket.OPEN) {
-        ws.send(msg);
-      }
+      safeWsSend(ws, msg);
     }
   }
 }
@@ -884,6 +980,739 @@ function isPlayerOnline(playerId) {
   }
   return false;
 }
+var nobarRooms = /* @__PURE__ */ new Map();
+var nobarCodeToRoomId = /* @__PURE__ */ new Map();
+var nobarMessagesByRoom = /* @__PURE__ */ new Map();
+var nobarReactionsByMsg = /* @__PURE__ */ new Map();
+var nobarRoomViewers = /* @__PURE__ */ new Map();
+var nobarRoomSockets = /* @__PURE__ */ new Map();
+var nobarAuthorizedPrivateAccess = /* @__PURE__ */ new Map();
+var nobarHeartbeatLastPersist = /* @__PURE__ */ new Map();
+var nobarRecentlyDeletedMsgIds = /* @__PURE__ */ new Map();
+var nobarRecentLocalReactMs = /* @__PURE__ */ new Map();
+var NOBAR_VIEWER_TTL_MS = 35e3;
+var nobarHydrated = false;
+var nobarLastSyncMs = 0;
+var nobarHydratingPromise = null;
+function parseYouTubeVideoUrl(rawUrl) {
+  const trimmed = String(rawUrl || "").trim();
+  if (!trimmed || trimmed.length > 500) return null;
+  let candidate = trimmed;
+  if (/^(?:www\.|m\.|music\.)?(?:youtube\.com|youtu\.be)\//i.test(candidate)) {
+    candidate = `https://${candidate}`;
+  }
+  let parsed;
+  try {
+    parsed = new URL(candidate);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return null;
+  const host = parsed.hostname.toLowerCase();
+  const allowedHosts = /* @__PURE__ */ new Set([
+    "youtube.com",
+    "www.youtube.com",
+    "m.youtube.com",
+    "music.youtube.com",
+    "youtu.be",
+    "www.youtu.be"
+  ]);
+  if (!allowedHosts.has(host)) return null;
+  const idRegex = /^[a-zA-Z0-9_-]{11}$/;
+  let videoId = "";
+  if (host === "youtu.be" || host === "www.youtu.be") {
+    const seg = parsed.pathname.split("/").filter(Boolean)[0] || "";
+    if (idRegex.test(seg)) videoId = seg;
+  } else {
+    const vParam = parsed.searchParams.get("v") || "";
+    if (idRegex.test(vParam)) {
+      videoId = vParam;
+    } else {
+      const parts = parsed.pathname.split("/").filter(Boolean);
+      if (parts.length >= 2 && ["shorts", "live", "embed", "v"].includes(parts[0].toLowerCase()) && idRegex.test(parts[1])) {
+        videoId = parts[1];
+      }
+    }
+  }
+  if (!videoId) return null;
+  return {
+    videoId,
+    canonicalUrl: `https://www.youtube.com/watch?v=${videoId}`
+  };
+}
+function generateNobarRoomCode() {
+  const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  for (let attempt = 0; attempt < 25; attempt++) {
+    let code = "";
+    for (let i = 0; i < 6; i++) {
+      code += alphabet[crypto.randomInt(0, alphabet.length)];
+    }
+    if (!nobarCodeToRoomId.has(code)) return code;
+  }
+  return `NZ${Date.now().toString(36).slice(-4).toUpperCase()}`;
+}
+function computeNobarPositionSec(room, nowMs = Date.now()) {
+  const base = Number.isFinite(room.anchor_position_sec) ? room.anchor_position_sec : 0;
+  if (room.playback_state !== "playing") return Math.max(0, Math.round(base * 1e3) / 1e3);
+  const elapsedSec = Math.max(0, (nowMs - room.anchor_server_ms) / 1e3);
+  const rate = Number.isFinite(room.playback_rate) && room.playback_rate > 0 ? room.playback_rate : 1;
+  return Math.max(0, Math.round((base + elapsedSec * rate) * 1e3) / 1e3);
+}
+function getEffectiveNobarViewerIds(room, nowMs = Date.now()) {
+  const merged = /* @__PURE__ */ new Set();
+  const wsSet = nobarRoomViewers.get(room.id);
+  if (wsSet) {
+    for (const vid of wsSet) {
+      if (isUuid(vid)) merged.add(vid);
+    }
+  }
+  if (room.active_viewers && typeof room.active_viewers === "object") {
+    for (const [vid, ts] of Object.entries(room.active_viewers)) {
+      if (!isUuid(vid) || typeof ts !== "number") continue;
+      if (nowMs - ts <= NOBAR_VIEWER_TTL_MS) {
+        merged.add(vid);
+      } else {
+        delete room.active_viewers[vid];
+      }
+    }
+  }
+  if (merged.size === 0 && isUuid(room.host_player_id)) {
+    merged.add(room.host_player_id);
+  }
+  return Array.from(merged);
+}
+function markNobarViewerActive(room, playerId, nowMs = Date.now()) {
+  if (!isUuid(playerId)) return false;
+  const before = getEffectiveNobarViewerIds(room, nowMs);
+  if (!nobarRoomViewers.has(room.id)) nobarRoomViewers.set(room.id, /* @__PURE__ */ new Set());
+  nobarRoomViewers.get(room.id).add(playerId);
+  if (!room.active_viewers || typeof room.active_viewers !== "object") {
+    room.active_viewers = {};
+  }
+  room.active_viewers[playerId] = nowMs;
+  const after = getEffectiveNobarViewerIds(room, nowMs);
+  return before.length !== after.length || !before.includes(playerId);
+}
+function removeNobarViewerActive(room, playerId) {
+  let changed = false;
+  if (nobarRoomViewers.get(room.id)?.delete(playerId)) changed = true;
+  if (room.active_viewers && playerId in room.active_viewers) {
+    delete room.active_viewers[playerId];
+    changed = true;
+  }
+  return changed;
+}
+async function syncNobarFromDb(sb, maxAgeMs = 1500) {
+  if (nobarHydrated && Date.now() - nobarLastSyncMs < maxAgeMs) return;
+  if (nobarHydratingPromise) return nobarHydratingPromise;
+  nobarHydratingPromise = (async () => {
+    try {
+      const { data: rows, error } = await sb.from("notifications").select("id, type, title, message, from_player_id, created_at").in("type", ["nobar_room", "nobar_msg", "nobar_msg_react"]).order("created_at", { ascending: true }).limit(2500);
+      if (error) return;
+      const nowMs = Date.now();
+      for (const [delId, delTs] of nobarRecentlyDeletedMsgIds.entries()) {
+        if (nowMs - delTs > 2e4) nobarRecentlyDeletedMsgIds.delete(delId);
+      }
+      const dbMsgsByRoom = /* @__PURE__ */ new Map();
+      const dbReactsByMsg = /* @__PURE__ */ new Map();
+      for (const r of rows || []) {
+        const type = String(r.type || "");
+        if (type === "nobar_room") {
+          try {
+            const parsed = JSON.parse(String(r.message || "{}"));
+            if (!parsed || !parsed.id || !parsed.video_id) continue;
+            if (parsed.is_closed) {
+              nobarRooms.delete(parsed.id);
+              if (parsed.code) nobarCodeToRoomId.delete(parsed.code.toUpperCase());
+              continue;
+            }
+            const existing = nobarRooms.get(parsed.id);
+            let mergedRoom = parsed;
+            if (existing) {
+              const existingUpd = new Date(existing.updated_at || 0).getTime();
+              const parsedUpd = new Date(parsed.updated_at || 0).getTime();
+              mergedRoom = existingUpd > parsedUpd ? { ...existing } : { ...parsed };
+              const authUnion = /* @__PURE__ */ new Set([
+                ...Array.isArray(existing.authorized_player_ids) ? existing.authorized_player_ids : [],
+                ...Array.isArray(parsed.authorized_player_ids) ? parsed.authorized_player_ids : []
+              ]);
+              if (authUnion.size > 0) {
+                mergedRoom.authorized_player_ids = Array.from(authUnion).slice(-250);
+              }
+              const mergedViewers = {};
+              for (const [vid, ts] of Object.entries(existing.active_viewers || {})) {
+                if (typeof ts === "number" && nowMs - ts <= NOBAR_VIEWER_TTL_MS) {
+                  mergedViewers[vid] = ts;
+                }
+              }
+              for (const [vid, ts] of Object.entries(parsed.active_viewers || {})) {
+                if (typeof ts === "number" && nowMs - ts <= NOBAR_VIEWER_TTL_MS) {
+                  mergedViewers[vid] = Math.max(mergedViewers[vid] || 0, ts);
+                }
+              }
+              mergedRoom.active_viewers = mergedViewers;
+            }
+            if (Array.isArray(mergedRoom.authorized_player_ids)) {
+              if (!nobarAuthorizedPrivateAccess.has(mergedRoom.id)) {
+                nobarAuthorizedPrivateAccess.set(mergedRoom.id, /* @__PURE__ */ new Set());
+              }
+              const authSet = nobarAuthorizedPrivateAccess.get(mergedRoom.id);
+              for (const pid of mergedRoom.authorized_player_ids) {
+                if (pid) authSet.add(pid);
+              }
+            }
+            nobarRooms.set(mergedRoom.id, mergedRoom);
+            if (mergedRoom.code) nobarCodeToRoomId.set(mergedRoom.code.toUpperCase(), mergedRoom.id);
+          } catch {
+          }
+        } else if (type === "nobar_msg") {
+          try {
+            const parsed = JSON.parse(String(r.message || "{}"));
+            if (!parsed || !parsed.id || !parsed.room_id || parsed.is_deleted) continue;
+            if (nobarRecentlyDeletedMsgIds.has(parsed.id)) continue;
+            const arr = dbMsgsByRoom.get(parsed.room_id) || [];
+            if (!arr.some((m) => m.id === parsed.id)) {
+              arr.push(parsed);
+              if (arr.length > 250) arr.shift();
+              dbMsgsByRoom.set(parsed.room_id, arr);
+            }
+          } catch {
+          }
+        } else if (type === "nobar_msg_react") {
+          try {
+            const msgId = String(r.title || "").trim();
+            const parsed = JSON.parse(String(r.message || "{}"));
+            if (!msgId || !parsed?.reactions) continue;
+            const emojiMap = /* @__PURE__ */ new Map();
+            for (const [emoji, pids] of Object.entries(parsed.reactions)) {
+              if (Array.isArray(pids) && pids.length > 0) {
+                emojiMap.set(emoji, new Set(pids.map(String)));
+              }
+            }
+            if (emojiMap.size > 0) {
+              dbReactsByMsg.set(msgId, emojiMap);
+            }
+          } catch {
+          }
+        }
+      }
+      for (const roomId of nobarRooms.keys()) {
+        const dbList = dbMsgsByRoom.get(roomId) || [];
+        const localList = nobarMessagesByRoom.get(roomId) || [];
+        const dbIds = new Set(dbList.map((m) => m.id));
+        const merged = [...dbList];
+        for (const lm of localList) {
+          if (!dbIds.has(lm.id)) {
+            const age = nowMs - new Date(lm.created_at || 0).getTime();
+            if (age < 6e3) merged.push(lm);
+          }
+        }
+        merged.sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
+        nobarMessagesByRoom.set(roomId, merged.slice(-250));
+      }
+      for (const [msgId, reactMap] of dbReactsByMsg.entries()) {
+        const recentTs = nobarRecentLocalReactMs.get(msgId) || 0;
+        if (nowMs - recentTs > 4e3) {
+          nobarReactionsByMsg.set(msgId, reactMap);
+        }
+      }
+      for (const msgId of Array.from(nobarReactionsByMsg.keys())) {
+        if (!dbReactsByMsg.has(msgId)) {
+          const recentTs = nobarRecentLocalReactMs.get(msgId) || 0;
+          if (nowMs - recentTs > 4e3) {
+            nobarReactionsByMsg.delete(msgId);
+          }
+        }
+      }
+      nobarLastSyncMs = Date.now();
+      nobarHydrated = true;
+    } finally {
+      nobarHydratingPromise = null;
+    }
+  })();
+  return nobarHydratingPromise;
+}
+async function ensureNobarLoaded(sb) {
+  return syncNobarFromDb(sb, Infinity);
+}
+async function persistNobarRoom(sb, room) {
+  try {
+    const serialized = JSON.stringify(room);
+    const { data: updated } = await sb.from("notifications").update({ message: serialized }).eq("type", "nobar_room").eq("title", room.id).select("id");
+    if (!updated || updated.length === 0) {
+      await sb.from("notifications").insert({
+        user_id: null,
+        to_player_id: null,
+        from_player_id: isUuid(room.host_player_id) ? room.host_player_id : null,
+        type: "nobar_room",
+        title: room.id,
+        message: serialized,
+        post_id: null,
+        is_read: true
+      });
+    }
+  } catch {
+  }
+}
+async function persistNobarMessage(sb, msg) {
+  try {
+    await sb.from("notifications").insert({
+      user_id: null,
+      to_player_id: null,
+      from_player_id: isUuid(msg.player_id) ? msg.player_id : null,
+      type: "nobar_msg",
+      title: msg.id,
+      message: JSON.stringify(msg),
+      post_id: null,
+      is_read: true
+    });
+  } catch {
+  }
+}
+async function deletePersistedNobarMessage(sb, msgId) {
+  try {
+    await Promise.all([
+      sb.from("notifications").delete().eq("type", "nobar_msg").eq("title", msgId),
+      sb.from("notifications").delete().eq("type", "nobar_msg_react").eq("title", msgId)
+    ]);
+  } catch {
+  }
+}
+async function persistNobarMsgReactionState(sb, msgId, roomId) {
+  try {
+    const map = nobarReactionsByMsg.get(msgId);
+    const reactionsObj = {};
+    if (map) {
+      for (const [emoji, set] of map.entries()) {
+        if (set.size > 0) reactionsObj[emoji] = Array.from(set);
+      }
+    }
+    await sb.from("notifications").delete().eq("type", "nobar_msg_react").eq("title", msgId);
+    if (Object.keys(reactionsObj).length > 0) {
+      await sb.from("notifications").insert({
+        user_id: null,
+        to_player_id: null,
+        from_player_id: null,
+        type: "nobar_msg_react",
+        title: msgId,
+        message: JSON.stringify({ room_id: roomId, reactions: reactionsObj }),
+        post_id: null,
+        is_read: true
+      });
+    }
+  } catch {
+  }
+}
+function broadcastToNobarRoom(roomId, event, payload) {
+  const msg = JSON.stringify({ event, payload });
+  const targetSockets = /* @__PURE__ */ new Set();
+  const roomSockets = nobarRoomSockets.get(roomId);
+  if (roomSockets) {
+    for (const ws of roomSockets) targetSockets.add(ws);
+  }
+  const viewers = nobarRoomViewers.get(roomId);
+  if (viewers) {
+    for (const pid of viewers) {
+      const pSockets = wsClients.get(pid);
+      if (pSockets) {
+        for (const ws of pSockets) targetSockets.add(ws);
+      }
+    }
+  }
+  for (const ws of targetSockets) {
+    safeWsSend(ws, msg);
+  }
+}
+async function fetchNobarPlayerMap(sb, playerIds, viewer) {
+  const uniqueIds = Array.from(new Set(playerIds.filter((id) => isUuid(id))));
+  const map = /* @__PURE__ */ new Map();
+  if (uniqueIds.length === 0) return map;
+  try {
+    const [{ data: rows }] = await Promise.all([
+      sb.from("players").select("*").in("id", uniqueIds),
+      ensurePresenceCaches(sb)
+    ]);
+    for (const row of rows || []) {
+      const compact = compactPlayerForClient(normalizePlayer(row));
+      map.set(row.id, attachPresenceToPlayer(compact, viewer));
+    }
+  } catch {
+  }
+  return map;
+}
+async function serializeNobarRooms(sb, rooms, viewer, includeViewerList = false) {
+  const nowMs = Date.now();
+  const ids = [];
+  const effectiveMap = /* @__PURE__ */ new Map();
+  for (const room of rooms) {
+    ids.push(room.host_player_id);
+    const effIds = getEffectiveNobarViewerIds(room, nowMs);
+    effectiveMap.set(room.id, effIds);
+    if (includeViewerList) {
+      for (const vid of effIds) ids.push(vid);
+    }
+  }
+  const playerMap = await fetchNobarPlayerMap(sb, ids, viewer);
+  return rooms.map((room) => {
+    const effIds = effectiveMap.get(room.id) || [];
+    const viewerList = includeViewerList ? effIds.map((vid) => playerMap.get(vid)).filter(Boolean) : void 0;
+    const isHostOrOwner = Boolean(
+      viewer && (viewer.id === room.host_player_id || viewer.is_owner)
+    );
+    const exposeCode = room.visibility === "public" || isHostOrOwner || Boolean(viewer?.id && nobarAuthorizedPrivateAccess.get(room.id)?.has(String(viewer.id))) || Boolean(viewer?.id && room.authorized_player_ids?.includes(String(viewer.id)));
+    return {
+      id: room.id,
+      code: exposeCode ? room.code : "",
+      title: room.title,
+      host_player_id: room.host_player_id,
+      host: playerMap.get(room.host_player_id) || null,
+      visibility: room.visibility,
+      video_id: room.video_id,
+      youtube_url: room.youtube_url,
+      playback_state: room.playback_state,
+      anchor_position_sec: room.anchor_position_sec,
+      anchor_server_ms: room.anchor_server_ms,
+      current_position_sec: computeNobarPositionSec(room, nowMs),
+      playback_rate: room.playback_rate,
+      viewer_count: Math.max(effIds.length, 1),
+      ...includeViewerList ? { viewers: viewerList } : {},
+      created_at: room.created_at,
+      updated_at: room.updated_at
+    };
+  });
+}
+async function serializeNobarMessages(sb, roomId, viewer) {
+  const rawMsgs = nobarMessagesByRoom.get(roomId) || [];
+  const pIds = [];
+  for (const m of rawMsgs) {
+    pIds.push(m.player_id);
+    const reacts = nobarReactionsByMsg.get(m.id);
+    if (reacts) {
+      for (const pidSet of reacts.values()) {
+        for (const pid of pidSet) pIds.push(pid);
+      }
+    }
+  }
+  const playerMap = await fetchNobarPlayerMap(sb, pIds, viewer);
+  const byId = new Map(rawMsgs.map((m) => [m.id, m]));
+  return rawMsgs.map((m) => {
+    const sender = playerMap.get(m.player_id) || null;
+    const replyOrig = m.reply_to_id ? byId.get(m.reply_to_id) : null;
+    const replySender = replyOrig ? playerMap.get(replyOrig.player_id) : null;
+    const reactMap = nobarReactionsByMsg.get(m.id);
+    const reactions = [];
+    if (reactMap) {
+      for (const [emoji, pidSet] of reactMap.entries()) {
+        for (const pid of pidSet) {
+          reactions.push({
+            emoji,
+            player_id: pid,
+            player: playerMap.get(pid) || null
+          });
+        }
+      }
+    }
+    return {
+      id: m.id,
+      room_id: m.room_id,
+      player_id: m.player_id,
+      sender,
+      text: m.text,
+      kind: m.kind || "chat",
+      gift_id: m.gift_id || null,
+      gift_name: m.gift_name || null,
+      coin_amount: m.coin_amount ?? null,
+      recipient_username: m.recipient_username || null,
+      reply_to_id: m.reply_to_id || null,
+      reply_to: replyOrig ? {
+        id: replyOrig.id,
+        player_id: replyOrig.player_id,
+        sender_name: replySender?.name || "Pengguna",
+        sender_username: replySender?.username || "user",
+        text: replyOrig.text
+      } : null,
+      reactions,
+      created_at: m.created_at
+    };
+  });
+}
+async function applyNobarControlAction(sb, room, callerId, body) {
+  if (room.host_player_id !== callerId) {
+    return { ok: false, status: 403, error: "Hanya host room yang dapat mengontrol pemutaran" };
+  }
+  const action = String(body?.action || "").trim().toLowerCase();
+  const nowMs = Date.now();
+  const currentComputed = computeNobarPositionSec(room, nowMs);
+  const sanitizePos = (val, fallback) => {
+    const n = Number(val);
+    if (!Number.isFinite(n) || n < 0) return fallback;
+    return Math.min(86400, Math.round(n * 1e3) / 1e3);
+  };
+  if (action === "play") {
+    room.anchor_position_sec = sanitizePos(body?.position_sec, currentComputed);
+    room.anchor_server_ms = nowMs;
+    room.playback_state = "playing";
+  } else if (action === "pause") {
+    room.anchor_position_sec = sanitizePos(body?.position_sec, currentComputed);
+    room.anchor_server_ms = nowMs;
+    room.playback_state = "paused";
+  } else if (action === "seek") {
+    room.anchor_position_sec = sanitizePos(body?.position_sec, currentComputed);
+    room.anchor_server_ms = nowMs;
+    if (body?.playback_state === "playing" || body?.playback_state === "paused") {
+      room.playback_state = body.playback_state;
+    }
+  } else if (action === "rate") {
+    const rate = Number(body?.playback_rate);
+    const allowedRates = [0.5, 0.75, 1, 1.25, 1.5, 2];
+    if (!allowedRates.includes(rate)) {
+      return { ok: false, status: 400, error: "Kecepatan putar tidak valid" };
+    }
+    room.anchor_position_sec = currentComputed;
+    room.anchor_server_ms = nowMs;
+    room.playback_rate = rate;
+  } else if (action === "change_video") {
+    const parsedYt = parseYouTubeVideoUrl(String(body?.youtube_url || ""));
+    if (!parsedYt) {
+      return { ok: false, status: 400, error: "Hanya link YouTube yang didukung untuk Nobar" };
+    }
+    room.video_id = parsedYt.videoId;
+    room.youtube_url = parsedYt.canonicalUrl;
+    room.anchor_position_sec = 0;
+    room.anchor_server_ms = nowMs;
+    room.playback_state = body?.playback_state === "paused" ? "paused" : "playing";
+    if (typeof body?.title === "string" && body.title.trim().length > 0) {
+      room.title = body.title.trim().slice(0, 80);
+    }
+  } else if (action === "visibility") {
+    const nextVis = body?.visibility === "private" ? "private" : "public";
+    room.visibility = nextVis;
+  } else {
+    return { ok: false, status: 400, error: "Aksi kontrol tidak dikenal" };
+  }
+  room.updated_at = new Date(nowMs).toISOString();
+  await persistNobarRoom(sb, room);
+  const [serializedRoom] = await serializeNobarRooms(sb, [room], { id: callerId }, true);
+  broadcastToNobarRoom(room.id, "nobar:sync", {
+    room: serializedRoom,
+    server_now_ms: nowMs,
+    actor_id: callerId,
+    action
+  });
+  if (room.visibility === "public" || action === "visibility") {
+    broadcastToAll("nobar:lobby_updated", { room_id: room.id });
+  }
+  return { ok: true, room: serializedRoom, server_now_ms: nowMs };
+}
+async function triggerNobarSupportAnnouncement(sb, opts) {
+  await ensureNobarLoaded(sb);
+  const room = nobarRooms.get(opts.roomId);
+  if (!room || room.is_closed) return;
+  const senderCompact = attachPresenceToPlayer(
+    compactPlayerForClient(normalizePlayer(opts.senderRow)),
+    null
+  );
+  const recipientCompact = attachPresenceToPlayer(
+    compactPlayerForClient(normalizePlayer(opts.recipientRow)),
+    null
+  );
+  const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+  const text = opts.kind === "gift" ? `Mengirim gift ${opts.gift?.name || "Hadiah"} ke @${recipientCompact.username}${opts.note ? ` \u2014 "${opts.note}"` : ""}` : `Mengirim ${formatCoinsId(Number(opts.coinAmount || 0))} Coin ke @${recipientCompact.username}`;
+  const msg = {
+    id: crypto.randomUUID(),
+    room_id: room.id,
+    player_id: senderCompact.id,
+    text,
+    kind: opts.kind,
+    gift_id: opts.gift?.id || null,
+    gift_name: opts.gift?.name || null,
+    coin_amount: opts.kind === "coin" ? Number(opts.coinAmount || 0) : null,
+    recipient_username: recipientCompact.username,
+    reply_to_id: null,
+    created_at: nowIso
+  };
+  const arr = nobarMessagesByRoom.get(room.id) || [];
+  arr.push(msg);
+  if (arr.length > 250) arr.shift();
+  nobarMessagesByRoom.set(room.id, arr);
+  await persistNobarMessage(sb, msg);
+  broadcastToNobarRoom(room.id, "nobar:message:new", {
+    room_id: room.id,
+    message: {
+      ...msg,
+      sender: senderCompact,
+      reply_to: null,
+      reactions: []
+    }
+  });
+  broadcastToNobarRoom(room.id, "nobar:support_alert", {
+    id: msg.id,
+    room_id: room.id,
+    kind: opts.kind,
+    sender: senderCompact,
+    recipient: recipientCompact,
+    gift: opts.gift || null,
+    coin_amount: opts.kind === "coin" ? Number(opts.coinAmount || 0) : void 0,
+    note: opts.note || null,
+    created_at: nowIso
+  });
+}
+async function ensurePresenceCaches(sb, force = false) {
+  if (!force && presenceCachesLoadedAt && Date.now() - presenceCachesLoadedAt < 3e4) {
+    return;
+  }
+  try {
+    const [seenRes, privRes] = await Promise.all([
+      sb.from("notifications").select("from_player_id, title, created_at").eq("type", "presence_seen").order("created_at", { ascending: false }).limit(1e3),
+      sb.from("notifications").select("from_player_id, title, created_at").eq("type", "presence_privacy").order("created_at", { ascending: false }).limit(1e3)
+    ]);
+    if (seenRes.data) {
+      for (const r of seenRes.data) {
+        const pid = String(r.from_player_id || "");
+        const ts = String(r.title || r.created_at || "");
+        if (pid && ts && !playerLastSeenMap.has(pid)) {
+          playerLastSeenMap.set(pid, ts);
+        }
+      }
+    }
+    if (privRes.data) {
+      const seenPriv = /* @__PURE__ */ new Set();
+      for (const r of privRes.data) {
+        const pid = String(r.from_player_id || "");
+        if (!pid || seenPriv.has(pid)) continue;
+        seenPriv.add(pid);
+        playerHideOnlineCache.set(pid, String(r.title || "") === "0");
+      }
+    }
+    presenceCachesLoadedAt = Date.now();
+  } catch {
+  }
+}
+async function persistLastSeen(sb, playerId, isoTime) {
+  if (!isUuid(playerId)) return;
+  const ts = isoTime || (/* @__PURE__ */ new Date()).toISOString();
+  playerLastSeenMap.set(playerId, ts);
+  try {
+    await sb.from("notifications").delete().eq("type", "presence_seen").eq("from_player_id", playerId);
+    await sb.from("notifications").insert({
+      user_id: null,
+      to_player_id: null,
+      from_player_id: playerId,
+      type: "presence_seen",
+      title: ts,
+      message: "last_seen",
+      post_id: null,
+      is_read: true
+    });
+  } catch {
+  }
+}
+async function persistPresencePrivacy(sb, playerId, showOnline) {
+  playerHideOnlineCache.set(playerId, !showOnline);
+  await sb.from("notifications").delete().eq("type", "presence_privacy").eq("from_player_id", playerId);
+  const { error } = await sb.from("notifications").insert({
+    user_id: null,
+    to_player_id: null,
+    from_player_id: playerId,
+    type: "presence_privacy",
+    title: showOnline ? "1" : "0",
+    message: showOnline ? "show" : "hide",
+    post_id: null,
+    is_read: true
+  });
+  if (error) throw error;
+}
+var lastSeenPersistThrottleMap = /* @__PURE__ */ new Map();
+function touchPlayerLastSeen(sb, playerId) {
+  if (!playerId || !isUuid(playerId)) return;
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+  playerLastSeenMap.set(playerId, nowIso);
+  const lastPersisted = lastSeenPersistThrottleMap.get(playerId) || 0;
+  if (nowMs - lastPersisted >= 12e4) {
+    lastSeenPersistThrottleMap.set(playerId, nowMs);
+    void persistLastSeen(sb, playerId, nowIso);
+  }
+}
+function resolvePresenceForViewer(targetId, viewer, fallbackIso) {
+  if (!targetId) {
+    return { is_online: false, last_seen_at: null, show_online_status: true, online_status_hidden: false };
+  }
+  const liveOnline = isPlayerOnline(targetId);
+  const lastSeen = playerLastSeenMap.get(targetId) || fallbackIso || null;
+  const isHidden = playerHideOnlineCache.get(targetId) === true;
+  const showOnlineStatus = !isHidden;
+  const viewerIsOwner = Boolean(viewer && isUnlimitedOwner(viewer));
+  const viewerIsSelf = Boolean(viewer?.id && String(viewer.id) === String(targetId));
+  if (!isHidden || viewerIsOwner || viewerIsSelf) {
+    return {
+      is_online: liveOnline,
+      last_seen_at: lastSeen,
+      show_online_status: showOnlineStatus,
+      online_status_hidden: false
+    };
+  }
+  return {
+    is_online: false,
+    last_seen_at: null,
+    show_online_status: false,
+    online_status_hidden: true
+  };
+}
+function attachPresenceToPlayer(player, viewer) {
+  if (!player || !player.id) return player;
+  const fallbackIso = player.last_seen_at || player.updated_at || player.created_at || null;
+  const presence = resolvePresenceForViewer(String(player.id), viewer, fallbackIso);
+  return {
+    ...player,
+    ...presence
+  };
+}
+async function broadcastPresenceUpdate(sb, targetId) {
+  if (!isUuid(targetId)) return;
+  await ensurePresenceCaches(sb);
+  const isHidden = playerHideOnlineCache.get(targetId) === true;
+  const liveOnline = isPlayerOnline(targetId);
+  const lastSeen = playerLastSeenMap.get(targetId) || null;
+  const ownerRow = await getCachedOwnerRow(sb);
+  const ownerId = ownerRow?.id ? String(ownerRow.id) : null;
+  for (const [viewerId, sockets] of wsClients.entries()) {
+    const isViewerOwner = Boolean(ownerId && viewerId === ownerId);
+    const isViewerSelf = viewerId === targetId;
+    const payload = !isHidden || isViewerOwner || isViewerSelf ? {
+      player_id: targetId,
+      is_online: liveOnline,
+      last_seen_at: lastSeen,
+      show_online_status: !isHidden,
+      online_status_hidden: false
+    } : {
+      player_id: targetId,
+      is_online: false,
+      last_seen_at: null,
+      show_online_status: false,
+      online_status_hidden: true
+    };
+    const msg = JSON.stringify({ event: "presence:updated", payload });
+    for (const ws of sockets) {
+      if (ws.readyState === WebSocket.OPEN) {
+        ws.send(msg);
+      }
+    }
+  }
+}
+async function fetchCachedPlayerById(sb, playerId) {
+  const cached = playerAuthRowCache.get(playerId);
+  if (cached && Date.now() - cached.ts < 15e3) {
+    return cached.row;
+  }
+  const { data } = await sb.from("players").select("*").eq("id", playerId).eq("is_banned", false).maybeSingle();
+  if (data) {
+    const norm = normalizePlayer(data);
+    playerAuthRowCache.set(playerId, { ts: Date.now(), row: norm });
+    return norm;
+  }
+  return null;
+}
 async function resolveAuthenticatedPlayerOnly(sb, req) {
   const authHeader = req.header("authorization") || "";
   if (authHeader.startsWith("Bearer ")) {
@@ -893,14 +1722,20 @@ async function resolveAuthenticatedPlayerOnly(sb, req) {
       if (tokenPayload.hasTgUser !== void 0) {
         telegramHasUsernameCache.set(tokenPayload.pid, tokenPayload.hasTgUser);
       }
-      const { data: foundByToken } = await sb.from("players").select("*").eq("id", tokenPayload.pid).eq("is_banned", false).maybeSingle();
-      if (foundByToken) return normalizePlayer(foundByToken);
+      const foundByToken = await fetchCachedPlayerById(sb, tokenPayload.pid);
+      if (foundByToken) {
+        touchPlayerLastSeen(sb, foundByToken.id);
+        return foundByToken;
+      }
     }
   }
   const requestedId = req.header("x-player-id");
   if (requestedId && isUuid(requestedId)) {
-    const { data: found } = await sb.from("players").select("*").eq("id", requestedId).eq("is_banned", false).maybeSingle();
-    if (found) return normalizePlayer(found);
+    const found = await fetchCachedPlayerById(sb, requestedId);
+    if (found) {
+      touchPlayerLastSeen(sb, found.id);
+      return found;
+    }
   }
   return null;
 }
@@ -970,6 +1805,10 @@ async function resolveViewerOrGuest(sb, req) {
   return ensureOwnerAndResolvePlayer(sb, req);
 }
 async function getBlockedSet(sb, playerId) {
+  const cached = blockedSetCache.get(playerId);
+  if (cached && Date.now() - cached.ts < 2e4) {
+    return cached.data;
+  }
   const { data: rows } = await sb.from("blocks").select("blocker_id, blocked_id").or(`blocker_id.eq.${playerId},blocked_id.eq.${playerId}`);
   const blockedByMe = /* @__PURE__ */ new Set();
   const blockedMe = /* @__PURE__ */ new Set();
@@ -984,7 +1823,9 @@ async function getBlockedSet(sb, playerId) {
       anyBlocked.add(r.blocker_id);
     }
   }
-  return { blockedByMe, blockedMe, anyBlocked };
+  const result = { blockedByMe, blockedMe, anyBlocked };
+  blockedSetCache.set(playerId, { ts: Date.now(), data: result });
+  return result;
 }
 async function getPlayersMap(sb, ids, telegramIds = []) {
   const uniqueIds = Array.from(new Set(ids.filter(Boolean)));
@@ -1031,11 +1872,12 @@ function resolveAuthorFromRow(row, playersMap) {
 }
 async function enrichPlayerStats(sb, targetPlayer, viewerId) {
   const normalizedTarget = normalizePlayer(targetPlayer);
-  const [{ count: followersCount }, { count: followingCount }, { count: postsCount }, followRes, blocks] = await Promise.all([
+  const [{ count: followersCount }, { count: followingCount }, { count: postsCount }, followRes, followsMeRes, blocks] = await Promise.all([
     sb.from("follows").select("*", { count: "exact", head: true }).eq("following_id", normalizedTarget.id),
     sb.from("follows").select("*", { count: "exact", head: true }).eq("follower_id", normalizedTarget.id),
     sb.from("posts").select("*", { count: "exact", head: true }).eq("player_id", normalizedTarget.id).eq("is_deleted", false).is("original_post_id", null),
     viewerId ? sb.from("follows").select("id").eq("follower_id", viewerId).eq("following_id", normalizedTarget.id).maybeSingle() : Promise.resolve({ data: null }),
+    viewerId && viewerId !== normalizedTarget.id ? sb.from("follows").select("id").eq("follower_id", normalizedTarget.id).eq("following_id", viewerId).maybeSingle() : Promise.resolve({ data: null }),
     viewerId ? getBlockedSet(sb, viewerId) : Promise.resolve({
       blockedByMe: /* @__PURE__ */ new Set(),
       blockedMe: /* @__PURE__ */ new Set(),
@@ -1059,6 +1901,7 @@ async function enrichPlayerStats(sb, targetPlayer, viewerId) {
       following_count: 0,
       posts_count: 0,
       is_following: false,
+      follows_me: false,
       is_blocked_by_me: blocks.blockedByMe.has(normalizedTarget.id),
       has_blocked_me: true
     };
@@ -1069,6 +1912,7 @@ async function enrichPlayerStats(sb, targetPlayer, viewerId) {
     following_count: followingCount || 0,
     posts_count: postsCount || 0,
     is_following: Boolean(followRes?.data),
+    follows_me: Boolean(followsMeRes?.data),
     is_blocked_by_me: blocks.blockedByMe.has(normalizedTarget.id),
     has_blocked_me: blocks.blockedMe.has(normalizedTarget.id)
   };
@@ -1087,7 +1931,7 @@ async function checkTelegramChannelMembership(telegramId, forceRefresh = false) 
     };
   }
   const cached = !forceRefresh ? channelMemberCache.get(tgId) : void 0;
-  if (cached && cached.joined && Date.now() - cached.ts < 10 * 1e3) {
+  if (cached && cached.joined && Date.now() - cached.ts < 60 * 1e3) {
     return { joined: true, status: cached.status || "member", reason: "CACHE_OK", error: null };
   }
   const rawBotToken = getTelegramBotToken();
@@ -1208,7 +2052,7 @@ async function requireOwnerAndChannelGate(sb, player) {
   }
   const playerId = String(player.id || "");
   const cached = playerId ? gateStatusCache.get(playerId) : void 0;
-  if (cached && cached.ok && Date.now() - cached.ts < 10 * 1e3) {
+  if (cached && cached.ok && Date.now() - cached.ts < 30 * 1e3) {
     return { ok: true };
   }
   const gate = await resolveOwnerAndFollowStatus(sb, player, { forceChannelRefresh: false });
@@ -1336,7 +2180,8 @@ async function createApp() {
   cachedAppPromise = (async () => {
     const startupSb = getSupabase();
     if (startupSb) {
-      void cleanupLegacyDuplicateOwnerAccount(startupSb);
+      void cleanupLegacyDuplicateOwnerAccount(startupSb).catch(() => {
+      });
       void Promise.allSettled([detectSchemaCaps(startupSb), getCachedBorders(startupSb), getCachedOwnerRow(startupSb)]);
     }
     const app = express();
@@ -1568,9 +2413,10 @@ async function createApp() {
       if (!sb) return res.status(503).json({ error: "SUPABASE_NOT_CONFIGURED" });
       try {
         const me = await resolveViewerOrGuest(sb, req);
-        const [bordersRes, pbRes] = await Promise.all([
+        const [bordersRes, pbRes, ownedMetaRes] = await Promise.all([
           getCachedBorders(sb),
-          me?.id ? sb.from("player_borders").select("*, borders(*)").eq("player_id", me.id) : Promise.resolve({ data: [], error: null })
+          me?.id ? sb.from("player_borders").select("*, borders(*)").eq("player_id", me.id) : Promise.resolve({ data: [], error: null }),
+          me?.id ? sb.from("notifications").select("title").eq("type", "border_owned").eq("from_player_id", me.id) : Promise.resolve({ data: [], error: null })
         ]);
         if (bordersRes.error) {
           console.error("[GET /api/borders] borders table query failed:", bordersRes.error);
@@ -1595,6 +2441,9 @@ async function createApp() {
         });
         const ownedRows = pbRes.data || [];
         const ownedSet = new Set(ownedRows.map((r) => String(r.border_id)));
+        for (const meta of ownedMetaRes.data || []) {
+          if (meta?.title) ownedSet.add(String(meta.title));
+        }
         if (me?.is_owner) {
           for (const b of allBorders) {
             ownedSet.add(String(b.id));
@@ -1610,7 +2459,24 @@ async function createApp() {
             owned: ownedSet.has(String(b.id))
           };
         });
-        const collectionBorders = me?.is_owner ? borders : ownedRows.map((r) => r.borders || allBorders.find((b) => String(b.id) === String(r.border_id))).filter(Boolean).map((b) => ({ ...b, owned: true }));
+        const collectionMap = /* @__PURE__ */ new Map();
+        if (me?.is_owner) {
+          for (const b of borders) {
+            collectionMap.set(String(b.id), b);
+          }
+        } else {
+          for (const r of ownedRows) {
+            const item = r.borders || allBorders.find((b) => String(b.id) === String(r.border_id));
+            if (item) collectionMap.set(String(item.id), { ...item, owned: true });
+          }
+          for (const bid of ownedSet) {
+            if (!collectionMap.has(bid)) {
+              const item = allBorders.find((b) => String(b.id) === bid);
+              if (item) collectionMap.set(String(item.id), { ...item, owned: true });
+            }
+          }
+        }
+        const collectionBorders = Array.from(collectionMap.values());
         return res.json({
           borders,
           collectionBorders,
@@ -1641,8 +2507,11 @@ async function createApp() {
         }
         const borderId = typeof req.body?.border_id === "string" ? req.body.border_id.trim() : "";
         if (!borderId) return res.status(400).json({ error: "Border tidak valid" });
-        const { data: border, error: bErr } = await sb.from("borders").select("*").eq("id", borderId).maybeSingle();
+        let { data: border, error: bErr } = await sb.from("borders").select("*").eq("id", borderId).maybeSingle();
         if (bErr) throw bErr;
+        if (!border) {
+          border = findSyntheticBorderById(borderId);
+        }
         if (!border) return res.status(404).json({ error: "Border tidak ditemukan" });
         const upperName = String(border.name || "").trim().toUpperCase();
         const upperId = String(border.id || "").trim().toUpperCase();
@@ -1660,8 +2529,11 @@ async function createApp() {
             border
           });
         }
-        const { data: existingOwned } = await sb.from("player_borders").select("border_id").eq("player_id", me.id).eq("border_id", border.id).maybeSingle();
-        if (existingOwned) {
+        const [{ data: existingOwned }, { data: existingMetaOwned }] = await Promise.all([
+          sb.from("player_borders").select("border_id").eq("player_id", me.id).eq("border_id", border.id).maybeSingle(),
+          sb.from("notifications").select("id").eq("type", "border_owned").eq("from_player_id", me.id).eq("title", border.id).maybeSingle()
+        ]);
+        if (existingOwned || existingMetaOwned) {
           return res.status(400).json({ error: "Border sudah dimiliki" });
         }
         const price = Number(border.price_coins || 0);
@@ -1678,7 +2550,18 @@ async function createApp() {
           { player_id: me.id, border_id: border.id },
           { onConflict: "player_id,border_id" }
         );
-        if (insErr) throw insErr;
+        if (insErr) {
+          await sb.from("notifications").insert({
+            user_id: null,
+            to_player_id: null,
+            from_player_id: me.id,
+            type: "border_owned",
+            title: border.id,
+            message: border.name,
+            post_id: null,
+            is_read: true
+          });
+        }
         await syncProfilesTable(sb, updatedPlayer);
         return res.json({
           ok: true,
@@ -1705,7 +2588,10 @@ async function createApp() {
         }
         const borderId = typeof req.body?.border_id === "string" ? req.body.border_id.trim() : "";
         if (!borderId) return res.status(400).json({ error: "Border tidak valid" });
-        const { data: border } = await sb.from("borders").select("*").eq("id", borderId).maybeSingle();
+        let { data: border } = await sb.from("borders").select("*").eq("id", borderId).maybeSingle();
+        if (!border) {
+          border = findSyntheticBorderById(borderId);
+        }
         if (!border) return res.status(404).json({ error: "Border tidak ditemukan" });
         const upperName = String(border.name || "").trim().toUpperCase();
         const upperId = String(border.id || "").trim().toUpperCase();
@@ -1714,13 +2600,22 @@ async function createApp() {
           return res.status(403).json({ error: "Khusus Owner" });
         }
         if (!me.is_owner) {
-          const { data: ownedRow } = await sb.from("player_borders").select("border_id").eq("player_id", me.id).eq("border_id", borderId).maybeSingle();
-          if (!ownedRow) {
+          const [{ data: ownedRow }, { data: ownedMeta }] = await Promise.all([
+            sb.from("player_borders").select("border_id").eq("player_id", me.id).eq("border_id", border.id).maybeSingle(),
+            sb.from("notifications").select("id").eq("type", "border_owned").eq("from_player_id", me.id).eq("title", border.id).maybeSingle()
+          ]);
+          if (!ownedRow && !ownedMeta) {
             return res.status(403).json({ error: "Kamu belum memiliki border ini" });
           }
         }
         const { data: updated, error: uErr } = await sb.from("players").update({ border_id: border.id }).eq("id", me.id).select("*").single();
         if (uErr) throw uErr;
+        invalidatePlayerAuthCache(me.id);
+        invalidateFeedCache();
+        invalidateStoriesCache();
+        if (isUnlimitedOwner(updated)) {
+          ownerRowCache = { ts: Date.now(), row: updated };
+        }
         const enrichedPlayer = await enrichPlayerStats(sb, updated, me.id);
         broadcastToAll("player:updated", { player: enrichedPlayer });
         return res.json({
@@ -1861,6 +2756,19 @@ async function createApp() {
           title: "Terima Coin",
           message: notifMessage
         });
+        const nobarRoomId = typeof req.body?.nobar_room_id === "string" ? req.body.nobar_room_id.trim() : "";
+        if (nobarRoomId) {
+          try {
+            await triggerNobarSupportAnnouncement(sb, {
+              roomId: nobarRoomId,
+              kind: "coin",
+              senderRow: updatedSenderRow,
+              recipientRow: updatedRecipientRow,
+              coinAmount: amount
+            });
+          } catch {
+          }
+        }
         return res.json({
           ok: true,
           amount,
@@ -2072,6 +2980,36 @@ async function createApp() {
         if (!/column|schema cache|PGRST204|null value/i.test(msg)) return;
       }
     }
+    async function cleanupGiveawayById(sb, id) {
+      if (!id) return;
+      await Promise.allSettled([
+        sb.from("notifications").delete().eq("type", "border_drop_meta").like("title", `${id}::%`),
+        sb.from("notifications").delete().eq("type", "border_drop_meta").eq("title", id),
+        sb.from("notifications").delete().eq("type", "gift_drop_meta").like("title", `${id}::%`),
+        sb.from("notifications").delete().eq("type", "gift_drop_meta").eq("title", id),
+        sb.from("giveaway_claims").delete().eq("giveaway_id", id),
+        sb.from("giveaways").delete().eq("id", id)
+      ]);
+      try {
+        const fb = readOwnerPanelFallback();
+        const prevLen = fb.giveaways.length + fb.claims.length;
+        fb.giveaways = fb.giveaways.filter((g) => g.id !== id);
+        fb.claims = fb.claims.filter((c) => c.giveaway_id !== id);
+        let metaRemoved = false;
+        if (fb.borderMeta && fb.borderMeta[id]) {
+          delete fb.borderMeta[id];
+          metaRemoved = true;
+        }
+        if (fb.giftMeta && fb.giftMeta[id]) {
+          delete fb.giftMeta[id];
+          metaRemoved = true;
+        }
+        if (fb.giveaways.length + fb.claims.length !== prevLen || metaRemoved) {
+          writeOwnerPanelFallback(fb);
+        }
+      } catch {
+      }
+    }
     async function buildHydratedOwnerPanelState(sb, me) {
       const nowMs = Date.now();
       const isOwnerCaller = isUnlimitedOwner(me);
@@ -2112,10 +3050,8 @@ async function createApp() {
           }
         }
       }
-      const hydratedGiveaways = giveaways.filter((g) => {
-        if (isOwnerCaller) return true;
-        return g.status !== "cancelled";
-      }).map((g) => {
+      const staleIdsToCleanup = [];
+      const hydratedGiveaways = giveaways.map((g) => {
         const gClaims = claimsByGiveaway.get(g.id) || [];
         const effectiveClaimed = Math.max(g.claimed_count || 0, gClaims.length);
         let effectiveStatus = g.status;
@@ -2128,6 +3064,11 @@ async function createApp() {
           } else {
             effectiveStatus = "scheduled";
           }
+        }
+        const isDepletedOrEnded = effectiveStatus === "cancelled" || effectiveStatus === "ended" || effectiveClaimed >= g.max_winners;
+        if (isDepletedOrEnded) {
+          staleIdsToCleanup.push(g.id);
+          return null;
         }
         const borderId = borderMetaMap.get(g.id) || null;
         const borderObj = borderId ? bordersById.get(borderId) || null : null;
@@ -2151,7 +3092,10 @@ async function createApp() {
             }))
           } : {}
         };
-      });
+      }).filter((item) => item !== null);
+      if (staleIdsToCleanup.length > 0) {
+        void Promise.allSettled(staleIdsToCleanup.map((id) => cleanupGiveawayById(sb, id)));
+      }
       return {
         activeBroadcasts,
         ...isOwnerCaller ? { allBroadcasts, stats } : {},
@@ -2396,8 +3340,11 @@ async function createApp() {
         if (!Number.isInteger(maxWinners) || maxWinners <= 0 || maxWinners > 1e4) {
           return res.status(400).json({ error: "Jumlah penerima minimal 1 dan maksimal 10.000 orang" });
         }
-        const { data: border, error: bErr } = await sb.from("borders").select("*").eq("id", borderId).maybeSingle();
+        let { data: border, error: bErr } = await sb.from("borders").select("*").eq("id", borderId).maybeSingle();
         if (bErr) throw bErr;
+        if (!border) {
+          border = findSyntheticBorderById(borderId);
+        }
         if (!border) return res.status(404).json({ error: "Border tidak ditemukan" });
         const upperName = String(border.name || "").trim().toUpperCase();
         const upperId = String(border.id || "").trim().toUpperCase();
@@ -2531,6 +3478,7 @@ async function createApp() {
           fb.giveaways = fb.giveaways.map((g) => g.id === id ? { ...g, status: "cancelled" } : g);
           writeOwnerPanelFallback(fb);
         }
+        await cleanupGiveawayById(sb, id);
         broadcastToAll("owner_panel:updated", { reason: "giveaway_cancelled", id });
         return res.json({ ok: true, giveaway: updated || null });
       } catch (err) {
@@ -2630,8 +3578,11 @@ async function createApp() {
           const targetBorderId = borderMetaMap.get(giveawayId) || null;
           let targetBorder = null;
           if (targetBorderId) {
-            const { data: borderRow, error: bErr } = await sb.from("borders").select("*").eq("id", targetBorderId).maybeSingle();
+            let { data: borderRow, error: bErr } = await sb.from("borders").select("*").eq("id", targetBorderId).maybeSingle();
             if (bErr) throw bErr;
+            if (!borderRow) {
+              borderRow = findSyntheticBorderById(targetBorderId);
+            }
             if (!borderRow) {
               return { status: 404, body: { error: "Border untuk event ini tidak ditemukan" } };
             }
@@ -2729,8 +3680,11 @@ async function createApp() {
                 });
               }
             });
+            if (nextCount >= giveaway.max_winners) {
+              await cleanupGiveawayById(sb, giveawayId);
+            }
             broadcastToAll("owner_panel:updated", {
-              reason: "border_giveaway_claimed",
+              reason: nextCount >= giveaway.max_winners ? "giveaway_completed" : "border_giveaway_claimed",
               giveawayId
             });
             return {
@@ -2746,15 +3700,14 @@ async function createApp() {
             };
           }
           if (targetGift) {
-            const dropNote = "Hadiah Bagi-Bagi Gift dari Owner";
-            const baseMsg = `Kamu mendapat gift "${targetGift.name}" gratis dari Bagi-Bagi Gift Owner!`;
-            const compactOwner2 = ownerPlayerRow ? compactPlayerForClient(normalizePlayer(ownerPlayerRow)) : null;
+            const compactSelf = compactPlayerForClient(normalizePlayer(me));
+            const cleanSelfMsg = `Kamu mendapat gift "${targetGift.name}"!`;
             const notif2 = await insertNotificationSafe(sb, {
               toPlayerId: me.id,
-              fromPlayerId: ownerPlayerRow?.id || null,
+              fromPlayerId: me.id,
               type: "gift_received",
               title: targetGift.id,
-              message: encodeGiftNotificationMessage(baseMsg, dropNote)
+              message: "[GIVEAWAY_SELF]"
             });
             await recordTransferTransaction(sb, {
               senderId: ownerPlayerRow?.id || me.id,
@@ -2768,21 +3721,24 @@ async function createApp() {
             if (notif2) {
               broadcastToPlayer(me.id, "notification:new", {
                 ...notif2,
-                title: notif2.title || targetGift.id,
-                message: `${baseMsg} \u2014 Catatan: "${dropNote}"`,
-                from_player: compactOwner2
+                title: targetGift.id,
+                message: cleanSelfMsg,
+                from_player: compactSelf
               });
             }
             broadcastToPlayer(me.id, "gift:received", {
               gift: targetGift,
-              from_player: compactOwner2,
+              from_player: compactSelf,
               to_player_id: me.id,
               recipient_username: me.username,
-              note: dropNote,
+              note: null,
               notification_id: notif2?.id || null
             });
+            if (nextCount >= giveaway.max_winners) {
+              await cleanupGiveawayById(sb, giveawayId);
+            }
             broadcastToAll("owner_panel:updated", {
-              reason: "gift_giveaway_claimed",
+              reason: nextCount >= giveaway.max_winners ? "giveaway_completed" : "gift_giveaway_claimed",
               giveawayId
             });
             return {
@@ -2843,8 +3799,11 @@ async function createApp() {
             title: "Terima Coin",
             message: notifMessage
           });
+          if (nextCount >= giveaway.max_winners) {
+            await cleanupGiveawayById(sb, giveawayId);
+          }
           broadcastToAll("owner_panel:updated", {
-            reason: "giveaway_claimed",
+            reason: nextCount >= giveaway.max_winners ? "giveaway_completed" : "giveaway_claimed",
             giveawayId
           });
           return {
@@ -3013,6 +3972,7 @@ async function createApp() {
           const { data: updated, error: updErr } = await sb.from("players").update(updates).eq("id", existing.id).select("*").single();
           if (updErr) throw updErr;
           activeRow = updated;
+          invalidatePlayerAuthCache(activeRow.id);
         }
       }
       const hasTgUsername = Boolean(rawTgUsername);
@@ -3024,28 +3984,33 @@ async function createApp() {
       }
       const normalizedRow = normalizePlayer(activeRow);
       void syncProfilesTable(sb, normalizedRow);
+      await ensurePresenceCaches(sb);
+      touchPlayerLastSeen(sb, normalizedRow.id);
       const [enriched, ownerState, playersRes] = await Promise.all([
         enrichPlayerStats(sb, normalizedRow, normalizedRow.id),
         resolveOwnerAndFollowStatus(sb, normalizedRow),
-        sb.from("players").select("id, telegram_id, name, username, avatar_url, is_owner, role, border_id, coins, balance").eq("is_banned", false).order("is_owner", { ascending: false }).order("created_at", { ascending: true }).limit(50)
+        sb.from("players").select("id, telegram_id, name, username, avatar_url, is_owner, role, border_id, coins, balance, created_at").eq("is_banned", false).order("is_owner", { ascending: false }).order("created_at", { ascending: true }).limit(50)
       ]);
       return {
         status: 200,
         body: {
           player: compactPlayerForClient(
-            {
-              ...enriched,
-              has_telegram_username: hasTgUsername,
-              follows_owner: ownerState.followsOwner,
-              joined_channel: ownerState.joinedChannel,
-              channel_check_reason: ownerState.channelCheckReason,
-              channel_check_error: ownerState.channelCheckError
-            },
+            attachPresenceToPlayer(
+              {
+                ...enriched,
+                has_telegram_username: hasTgUsername,
+                follows_owner: ownerState.followsOwner,
+                joined_channel: ownerState.joinedChannel,
+                channel_check_reason: ownerState.channelCheckReason,
+                channel_check_error: ownerState.channelCheckError
+              },
+              normalizedRow
+            ),
             { includePrivate: true }
           ),
           sessionToken: signSessionToken(normalizedRow.id, hasTgUsername),
-          players: (playersRes.data || []).filter((p) => isValidRealTelegramPlayerRow(p)).map((p) => compactPlayerForClient(normalizePlayer(p))),
-          ownerPlayer: ownerState.ownerPlayer ? compactPlayerForClient(ownerState.ownerPlayer) : null
+          players: (playersRes.data || []).filter((p) => isValidRealTelegramPlayerRow(p)).map((p) => compactPlayerForClient(attachPresenceToPlayer(normalizePlayer(p), normalizedRow))),
+          ownerPlayer: ownerState.ownerPlayer ? compactPlayerForClient(attachPresenceToPlayer(ownerState.ownerPlayer, normalizedRow)) : null
         }
       };
     }
@@ -3102,6 +4067,7 @@ async function createApp() {
       }
       try {
         const player = await ensureOwnerAndResolvePlayer(sb, req);
+        await ensurePresenceCaches(sb);
         const [enriched, ownerState, playersRes] = await Promise.all([
           enrichPlayerStats(sb, player, player.id),
           resolveOwnerAndFollowStatus(sb, player),
@@ -3109,18 +4075,21 @@ async function createApp() {
         ]);
         return res.json({
           player: compactPlayerForClient(
-            {
-              ...enriched,
-              follows_owner: ownerState.followsOwner,
-              joined_channel: ownerState.joinedChannel,
-              channel_check_reason: ownerState.channelCheckReason,
-              channel_check_error: ownerState.channelCheckError
-            },
+            attachPresenceToPlayer(
+              {
+                ...enriched,
+                follows_owner: ownerState.followsOwner,
+                joined_channel: ownerState.joinedChannel,
+                channel_check_reason: ownerState.channelCheckReason,
+                channel_check_error: ownerState.channelCheckError
+              },
+              player
+            ),
             { includePrivate: true }
           ),
           sessionToken: signSessionToken(player.id, enriched.has_telegram_username),
-          players: (playersRes.data || []).filter((p) => isValidRealTelegramPlayerRow(p)).map((p) => compactPlayerForClient(normalizePlayer(p))),
-          ownerPlayer: ownerState.ownerPlayer ? compactPlayerForClient(ownerState.ownerPlayer) : null
+          players: (playersRes.data || []).filter((p) => isValidRealTelegramPlayerRow(p)).map((p) => compactPlayerForClient(attachPresenceToPlayer(normalizePlayer(p), player))),
+          ownerPlayer: ownerState.ownerPlayer ? compactPlayerForClient(attachPresenceToPlayer(ownerState.ownerPlayer, player)) : null
         });
       } catch (err) {
         const status = typeof err?.status === "number" ? err.status : 500;
@@ -3130,12 +4099,33 @@ async function createApp() {
         });
       }
     });
+    app.post("/api/players/me/presence-privacy", async (req, res) => {
+      const sb = getSupabase();
+      if (!sb) return res.status(503).json({ error: "SUPABASE_NOT_CONFIGURED" });
+      try {
+        const me = await ensureOwnerAndResolvePlayer(sb, req);
+        const showOnline = req.body?.show_online_status !== false;
+        await persistPresencePrivacy(sb, me.id, showOnline);
+        await broadcastPresenceUpdate(sb, me.id);
+        return res.json({
+          ok: true,
+          show_online_status: showOnline
+        });
+      } catch (err) {
+        const status = typeof err?.status === "number" ? err.status : 500;
+        return res.status(status).json({ error: err?.message || "Gagal memperbarui privasi online" });
+      }
+    });
     app.patch("/api/players/me", async (req, res) => {
       const sb = getSupabase();
       if (!sb) return res.status(503).json({ error: "SUPABASE_NOT_CONFIGURED" });
       try {
         const me = await ensureOwnerAndResolvePlayer(sb, req);
         const updates = {};
+        if (typeof req.body?.show_online_status === "boolean") {
+          await persistPresencePrivacy(sb, me.id, req.body.show_online_status);
+          await broadcastPresenceUpdate(sb, me.id);
+        }
         const rawFullName = typeof req.body?.full_name === "string" ? req.body.full_name : typeof req.body?.name === "string" ? req.body.name : void 0;
         if (rawFullName !== void 0) {
           const trimmedName = rawFullName.trim().slice(0, 20);
@@ -3185,41 +4175,52 @@ async function createApp() {
           }
         }
         if (Object.keys(updates).length === 0) {
+          await ensurePresenceCaches(sb);
           const [enriched2, ownerState2] = await Promise.all([
             enrichPlayerStats(sb, me, me.id),
             resolveOwnerAndFollowStatus(sb, me)
           ]);
           return res.json({
             player: compactPlayerForClient(
-              {
-                ...enriched2,
-                follows_owner: ownerState2.followsOwner,
-                joined_channel: ownerState2.joinedChannel,
-                channel_check_reason: ownerState2.channelCheckReason,
-                channel_check_error: ownerState2.channelCheckError
-              },
+              attachPresenceToPlayer(
+                {
+                  ...enriched2,
+                  follows_owner: ownerState2.followsOwner,
+                  joined_channel: ownerState2.joinedChannel,
+                  channel_check_reason: ownerState2.channelCheckReason,
+                  channel_check_error: ownerState2.channelCheckError
+                },
+                me
+              ),
               { includePrivate: true }
             )
           });
         }
         const { data: updated, error } = await sb.from("players").update(updates).eq("id", me.id).select("*").single();
         if (error) throw error;
+        invalidatePlayerAuthCache(me.id);
+        invalidateFeedCache();
+        invalidateStoriesCache();
         if (isUnlimitedOwner(updated)) {
           ownerRowCache = { ts: Date.now(), row: updated };
         }
         void syncProfilesTable(sb, updated);
+        await ensurePresenceCaches(sb);
         const [enriched, ownerState] = await Promise.all([
           enrichPlayerStats(sb, updated, me.id),
           resolveOwnerAndFollowStatus(sb, updated)
         ]);
         const fullUpdatedPlayer = compactPlayerForClient(
-          {
-            ...enriched,
-            follows_owner: ownerState.followsOwner,
-            joined_channel: ownerState.joinedChannel,
-            channel_check_reason: ownerState.channelCheckReason,
-            channel_check_error: ownerState.channelCheckError
-          },
+          attachPresenceToPlayer(
+            {
+              ...enriched,
+              follows_owner: ownerState.followsOwner,
+              joined_channel: ownerState.joinedChannel,
+              channel_check_reason: ownerState.channelCheckReason,
+              channel_check_error: ownerState.channelCheckError
+            },
+            updated
+          ),
           { includePrivate: true }
         );
         broadcastToAll("player:updated", { player: compactPlayerForClient(fullUpdatedPlayer) });
@@ -3234,6 +4235,7 @@ async function createApp() {
       try {
         await cleanupLegacyDuplicateOwnerAccount(sb);
         const me = await resolveViewerOrGuest(sb, req);
+        await ensurePresenceCaches(sb);
         const q = typeof req.query.q === "string" ? req.query.q.trim() : "";
         let query = sb.from("players").select("*").eq("is_banned", false).order("is_owner", { ascending: false }).order("created_at", { ascending: false }).limit(50);
         if (q) {
@@ -3242,9 +4244,10 @@ async function createApp() {
             query = query.or(`username.ilike.%${safeQ}%,name.ilike.%${safeQ}%`);
           }
         }
-        const [{ data: rows, error }, followsRes, blocks] = await Promise.all([
+        const [{ data: rows, error }, followsRes, followersOfMeRes, blocks] = await Promise.all([
           query,
           me?.id ? sb.from("follows").select("following_id").eq("follower_id", me.id) : Promise.resolve({ data: [] }),
+          me?.id ? sb.from("follows").select("follower_id").eq("following_id", me.id) : Promise.resolve({ data: [] }),
           me?.id ? getBlockedSet(sb, me.id) : Promise.resolve({
             blockedByMe: /* @__PURE__ */ new Set(),
             blockedMe: /* @__PURE__ */ new Set(),
@@ -3253,13 +4256,20 @@ async function createApp() {
         ]);
         if (error) throw error;
         const followingSet = new Set((followsRes.data || []).map((f) => f.following_id));
+        const followersOfMeSet = new Set((followersOfMeRes.data || []).map((f) => f.follower_id));
         const players = (rows || []).filter((p) => isValidRealTelegramPlayerRow(p) && !blocks.blockedMe.has(p.id)).map(
-          (p) => compactPlayerForClient({
-            ...normalizePlayer(p),
-            is_following: followingSet.has(p.id),
-            is_blocked_by_me: blocks.blockedByMe.has(p.id),
-            has_blocked_me: false
-          })
+          (p) => compactPlayerForClient(
+            attachPresenceToPlayer(
+              {
+                ...normalizePlayer(p),
+                is_following: followingSet.has(p.id),
+                follows_me: followersOfMeSet.has(p.id),
+                is_blocked_by_me: blocks.blockedByMe.has(p.id),
+                has_blocked_me: false
+              },
+              me
+            )
+          )
         );
         return res.json({ players });
       } catch (err) {
@@ -3286,6 +4296,7 @@ async function createApp() {
       try {
         await cleanupLegacyDuplicateOwnerAccount(sb);
         const me = await resolveViewerOrGuest(sb, req);
+        await ensurePresenceCaches(sb);
         const identifier = req.params.identifier;
         const query = isUuid(identifier) ? sb.from("players").select("*").eq("id", identifier).maybeSingle() : sb.from("players").select("*").ilike("username", identifier).maybeSingle();
         const { data: target, error } = await query;
@@ -3294,7 +4305,9 @@ async function createApp() {
           return res.status(404).json({ error: "Pengguna tidak ditemukan" });
         }
         const enriched = await enrichPlayerStats(sb, target, me?.id || null);
-        return res.json({ player: compactPlayerForClient(enriched) });
+        return res.json({
+          player: compactPlayerForClient(attachPresenceToPlayer(enriched, me))
+        });
       } catch (err) {
         return res.status(500).json({ error: err?.message || "Gagal memuat profil" });
       }
@@ -3313,13 +4326,19 @@ async function createApp() {
         const { data: rows } = await sb.from("follows").select("follower_id").eq("following_id", targetId);
         const ids = (rows || []).map((r) => r.follower_id).filter((id) => !blocks.blockedMe.has(id));
         if (ids.length === 0) return res.json({ players: [] });
-        const [{ data: players }, { data: myFollows }] = await Promise.all([
+        const [{ data: players }, { data: myFollows }, { data: followsMeRows }] = await Promise.all([
           sb.from("players").select("*").in("id", ids),
-          sb.from("follows").select("following_id").eq("follower_id", me.id)
+          sb.from("follows").select("following_id").eq("follower_id", me.id),
+          sb.from("follows").select("follower_id").eq("following_id", me.id)
         ]);
         const followSet = new Set((myFollows || []).map((f) => f.following_id));
+        const followsMeSet = new Set((followsMeRows || []).map((f) => f.follower_id));
         return res.json({
-          players: (players || []).map((p) => ({ ...normalizePlayer(p), is_following: followSet.has(p.id) }))
+          players: (players || []).map((p) => ({
+            ...normalizePlayer(p),
+            is_following: followSet.has(p.id),
+            follows_me: followsMeSet.has(p.id)
+          }))
         });
       } catch (err) {
         return res.status(500).json({ error: err?.message || "Gagal memuat pengikut" });
@@ -3339,13 +4358,19 @@ async function createApp() {
         const { data: rows } = await sb.from("follows").select("following_id").eq("follower_id", targetId);
         const ids = (rows || []).map((r) => r.following_id).filter((id) => !blocks.blockedMe.has(id));
         if (ids.length === 0) return res.json({ players: [] });
-        const [{ data: players }, { data: myFollows }] = await Promise.all([
+        const [{ data: players }, { data: myFollows }, { data: followsMeRows }] = await Promise.all([
           sb.from("players").select("*").in("id", ids),
-          sb.from("follows").select("following_id").eq("follower_id", me.id)
+          sb.from("follows").select("following_id").eq("follower_id", me.id),
+          sb.from("follows").select("follower_id").eq("following_id", me.id)
         ]);
         const followSet = new Set((myFollows || []).map((f) => f.following_id));
+        const followsMeSet = new Set((followsMeRows || []).map((f) => f.follower_id));
         return res.json({
-          players: (players || []).map((p) => ({ ...normalizePlayer(p), is_following: followSet.has(p.id) }))
+          players: (players || []).map((p) => ({
+            ...normalizePlayer(p),
+            is_following: followSet.has(p.id),
+            follows_me: followsMeSet.has(p.id)
+          }))
         });
       } catch (err) {
         return res.status(500).json({ error: err?.message || "Gagal memuat mengikuti" });
@@ -3492,6 +4517,7 @@ async function createApp() {
         ]);
         gateStatusCache.delete(me.id);
         gateStatusCache.delete(targetId);
+        invalidateBlockedCache(me.id, targetId);
         const ownerState = await resolveOwnerAndFollowStatus(sb, me);
         broadcastToPlayer(targetId, "player:updated", { id: me.id });
         broadcastToPlayer(me.id, "player:updated", { id: targetId });
@@ -3513,6 +4539,7 @@ async function createApp() {
         if (!isUuid(targetId)) return res.status(400).json({ error: "Target tidak valid" });
         const { error } = await sb.from("blocks").delete().eq("blocker_id", me.id).eq("blocked_id", targetId);
         if (error) throw error;
+        invalidateBlockedCache(me.id, targetId);
         broadcastToPlayer(targetId, "player:updated", { id: me.id });
         broadcastToPlayer(me.id, "player:updated", { id: targetId });
         return res.json({ ok: true });
@@ -3550,7 +4577,7 @@ async function createApp() {
         addViewer(r.post_id, r.player_id, r.created_at);
       }
       for (const r of notifRes?.data || []) {
-        if (r.type === "post_pin" || r.type === "chat_pin" || r.type === "border_drop_meta" || r.type === "gift_bag") {
+        if (r.type === "post_pin" || r.type === "chat_pin" || r.type === "chat_hidden" || r.type === "border_drop_meta" || r.type === "gift_drop_meta" || r.type === "gift_bag" || r.type === "gift_pin" || r.type === "gift_order" || r.type === "post_meta" || r.type === "msg_react" || r.type === "presence_seen" || r.type === "presence_privacy" || r.type === "border_owned" || r.type === "nobar_room" || r.type === "nobar_msg" || r.type === "nobar_msg_react") {
           continue;
         }
         addViewer(r.post_id, r.from_player_id, r.created_at);
@@ -3566,95 +4593,173 @@ async function createApp() {
       }
       return result;
     }
-    async function hydratePosts(sb, rawPosts, viewer, blockedSet) {
+    async function hydratePostsWithViewerMeta(sb, rawPosts, viewer, blockedSet) {
       const caps = await detectSchemaCaps(sb);
       const visible = rawPosts.filter((p) => {
         if (p.is_deleted) return false;
         if (p.player_id && blockedSet.has(p.player_id)) return false;
         return true;
       });
-      if (visible.length === 0) return [];
+      const viewersByPost = /* @__PURE__ */ new Map();
+      const likersByPost = /* @__PURE__ */ new Map();
+      if (visible.length === 0) return { posts: [], viewersByPost, likersByPost };
       const origIds = Array.from(
         new Set(visible.map((p) => p.original_post_id).filter((id) => Boolean(id)))
       );
-      let origMap = /* @__PURE__ */ new Map();
-      if (origIds.length > 0 && caps.postsOriginalPostId) {
-        const { data: origRows } = await sb.from("posts").select("*").in("id", origIds);
-        for (const o of origRows || []) {
-          if (!o.is_deleted && (!o.player_id || !blockedSet.has(o.player_id))) {
-            origMap.set(o.id, o);
-          }
-        }
-      }
-      const playerIds = [];
-      const tgIds = [];
-      for (const p of visible) {
-        if (p.player_id) playerIds.push(p.player_id);
-        if (p.telegram_id) tgIds.push(Number(p.telegram_id));
-      }
-      for (const o of origMap.values()) {
-        if (o.player_id) playerIds.push(o.player_id);
-        if (o.telegram_id) tgIds.push(Number(o.telegram_id));
-      }
       const postIds = visible.map((p) => p.id);
       const postCreatedAtMap = new Map(
         visible.map((p) => [p.id, p.created_at || (/* @__PURE__ */ new Date()).toISOString()])
       );
-      const likesPromise = !viewer ? Promise.resolve({ data: [] }) : caps.likesPlayerId ? sb.from("post_likes").select("post_id").eq("player_id", viewer.id).in("post_id", postIds) : caps.likesTelegramId && viewer.telegram_id ? sb.from("post_likes").select("post_id").eq("telegram_id", viewer.telegram_id).in("post_id", postIds) : Promise.resolve({ data: [] });
-      const commentsCountPromise = !caps.postsCommentsCount ? sb.from("post_comments").select("post_id").in("post_id", postIds) : Promise.resolve({ data: null });
-      const allHydratedPostIds = Array.from(/* @__PURE__ */ new Set([...postIds, ...Array.from(origMap.keys())]));
-      const pinsPromise = allHydratedPostIds.length > 0 ? sb.from("notifications").select("post_id, title, created_at").eq("type", "post_pin").in("post_id", allHydratedPostIds) : Promise.resolve({ data: [] });
-      const [playersMap, { data: myLikes }, commentsRowsRes, mergedViewsByPost, pinsRes] = await Promise.all([
-        getPlayersMap(sb, playerIds, tgIds),
+      const origRowsPromise = origIds.length > 0 && caps.postsOriginalPostId ? sb.from("posts").select("*").in("id", origIds) : Promise.resolve({ data: [] });
+      const postViewsTablePromise = caps.hasPostViewsTable ? sb.from("post_views").select("post_id, player_id").in("post_id", postIds) : Promise.resolve({ data: [] });
+      const allPossiblePinIds = Array.from(/* @__PURE__ */ new Set([...postIds, ...origIds]));
+      const notifPromise = sb.from("notifications").select("post_id, from_player_id, type, title, created_at").in("post_id", allPossiblePinIds);
+      const likesPromise = caps.likesPlayerId ? sb.from("post_likes").select("post_id, player_id").in("post_id", postIds) : viewer?.telegram_id && caps.likesTelegramId ? sb.from("post_likes").select("post_id, telegram_id").in("post_id", postIds) : Promise.resolve({ data: [] });
+      const commentsPromise = caps.commentsPlayerId || !caps.postsCommentsCount ? sb.from("post_comments").select("post_id, player_id").in("post_id", postIds) : Promise.resolve({ data: [] });
+      const repostsPromise = caps.postsOriginalPostId && caps.postsPlayerId ? sb.from("posts").select("original_post_id, player_id").in("original_post_id", postIds) : Promise.resolve({ data: [] });
+      const directPlayerIds = [];
+      const directTgIds = [];
+      for (const p of visible) {
+        if (p.player_id) directPlayerIds.push(p.player_id);
+        if (p.telegram_id) directTgIds.push(Number(p.telegram_id));
+      }
+      const [
+        origRes,
+        directPlayersMap,
+        postViewsRes,
+        notifRes,
+        likesRes,
+        commentsRes,
+        repostsRes
+      ] = await Promise.all([
+        origRowsPromise,
+        getPlayersMap(sb, directPlayerIds, directTgIds),
+        postViewsTablePromise,
+        notifPromise,
         likesPromise,
-        commentsCountPromise,
-        getPostViewsMergedByPost(sb, postIds, caps, postCreatedAtMap),
-        pinsPromise
+        commentsPromise,
+        repostsPromise
       ]);
-      const pinMap = /* @__PURE__ */ new Map();
-      for (const pr of pinsRes?.data || []) {
-        if (!pr.post_id) continue;
-        const scope = pr.title === "feed" ? "feed" : "profile";
-        const existing = pinMap.get(pr.post_id);
-        if (!existing || scope === "feed" && existing.pinned_scope !== "feed") {
-          pinMap.set(pr.post_id, {
-            pinned_at: pr.created_at || (/* @__PURE__ */ new Date()).toISOString(),
-            pinned_scope: scope
-          });
+      const origMap = /* @__PURE__ */ new Map();
+      const origPlayerIds = [];
+      const origTgIds = [];
+      for (const o of origRes?.data || []) {
+        if (!o.is_deleted && (!o.player_id || !blockedSet.has(o.player_id))) {
+          origMap.set(o.id, o);
+          if (o.player_id && !directPlayersMap.has(o.player_id)) origPlayerIds.push(o.player_id);
+          if (o.telegram_id && !directPlayersMap.has(`tg:${o.telegram_id}`)) origTgIds.push(Number(o.telegram_id));
         }
       }
-      const likedSet = new Set((myLikes || []).map((l) => l.post_id));
+      const playersMap = directPlayersMap;
+      if (origPlayerIds.length > 0 || origTgIds.length > 0) {
+        const extraPlayers = await getPlayersMap(sb, origPlayerIds, origTgIds);
+        for (const [k, v] of extraPlayers.entries()) {
+          playersMap.set(k, v);
+        }
+      }
+      for (const id of postIds) {
+        viewersByPost.set(id, /* @__PURE__ */ new Set());
+        likersByPost.set(id, /* @__PURE__ */ new Set());
+      }
+      const addViewer = (postId, playerId) => {
+        if (!postId || !playerId) return;
+        viewersByPost.get(postId)?.add(playerId);
+      };
+      for (const r of postViewsRes?.data || []) {
+        addViewer(r.post_id, r.player_id);
+      }
+      const pinMap = /* @__PURE__ */ new Map();
+      const textPosMap = /* @__PURE__ */ new Map();
+      const skippedViewTypes = /* @__PURE__ */ new Set([
+        "post_pin",
+        "post_meta",
+        "chat_pin",
+        "chat_hidden",
+        "border_drop_meta",
+        "gift_drop_meta",
+        "gift_bag",
+        "gift_pin",
+        "gift_order",
+        "msg_react",
+        "presence_seen",
+        "presence_privacy",
+        "border_owned",
+        "nobar_room",
+        "nobar_msg",
+        "nobar_msg_react"
+      ]);
+      for (const r of notifRes?.data || []) {
+        if (!r.post_id) continue;
+        if (r.type === "post_pin") {
+          const scope = r.title === "feed" ? "feed" : "profile";
+          const existingPin = pinMap.get(r.post_id);
+          if (!existingPin || scope === "feed" && existingPin.pinned_scope !== "feed") {
+            pinMap.set(r.post_id, {
+              pinned_at: r.created_at || (/* @__PURE__ */ new Date()).toISOString(),
+              pinned_scope: scope
+            });
+          }
+          continue;
+        }
+        if (r.type === "post_meta") {
+          if (r.title === "top" || r.title === "bottom") {
+            textPosMap.set(r.post_id, r.title);
+          }
+          continue;
+        }
+        if (!skippedViewTypes.has(String(r.type || ""))) {
+          addViewer(r.post_id, r.from_player_id);
+        }
+      }
       const commentCountsMap = /* @__PURE__ */ new Map();
-      if (Array.isArray(commentsRowsRes.data)) {
-        for (const cr of commentsRowsRes.data) {
-          commentCountsMap.set(cr.post_id, (commentCountsMap.get(cr.post_id) || 0) + 1);
+      for (const r of commentsRes?.data || []) {
+        if (!r.post_id) continue;
+        commentCountsMap.set(r.post_id, (commentCountsMap.get(r.post_id) || 0) + 1);
+        addViewer(r.post_id, r.player_id);
+      }
+      for (const r of repostsRes?.data || []) {
+        addViewer(r.original_post_id, r.player_id);
+      }
+      const likedSet = /* @__PURE__ */ new Set();
+      for (const r of likesRes?.data || []) {
+        if (!r.post_id) continue;
+        if (r.player_id) {
+          addViewer(r.post_id, r.player_id);
+          likersByPost.get(r.post_id)?.add(r.player_id);
+          if (viewer?.id && r.player_id === viewer.id) {
+            likedSet.add(r.post_id);
+          }
+        } else if (viewer?.telegram_id && r.telegram_id && Number(r.telegram_id) === Number(viewer.telegram_id)) {
+          likedSet.add(r.post_id);
         }
       }
       const normalizePost = (p) => {
         const rawMediaUrls = Array.isArray(p.media_urls) && p.media_urls.length > 0 ? p.media_urls : p.media_url ? [p.media_url] : [];
         const mediaUrls = rawMediaUrls.map((u, idx) => p.id ? toCompactMediaRef(u, `/api/media/post/${p.id}/${idx}`) : u).filter(Boolean);
         const author = resolveAuthorFromRow(p, playersMap);
-        const viewMap = mergedViewsByPost.get(p.id);
-        const trackedViews = viewMap ? Object.keys(viewMap).length : 0;
+        const viewSet = viewersByPost.get(p.id);
+        const trackedViews = viewSet ? viewSet.size : 0;
         const colViews = Number(p.views_count ?? 0);
         const pinInfo = pinMap.get(p.id) || null;
+        const textPos = textPosMap.get(p.id) || (p.text_position === "top" ? "top" : "bottom");
         const { media_url: _omitMediaUrl, ...restPost } = p;
         return {
           ...restPost,
           player_id: p.player_id || author?.id || "",
           media_urls: mediaUrls,
+          text_position: textPos,
           tagged_usernames: Array.isArray(p.tagged_usernames) ? p.tagged_usernames : [],
           likes_count: Number(p.likes_count ?? p.likes ?? 0),
           comments_count: Number(p.comments_count ?? commentCountsMap.get(p.id) ?? 0),
           views_count: Math.max(trackedViews, colViews),
-          viewed_by_me: Boolean(viewer?.id && viewMap && viewMap[viewer.id]),
+          viewed_by_me: Boolean(viewer?.id && viewSet && viewSet.has(viewer.id)),
           is_pinned: Boolean(pinInfo),
           pinned_at: pinInfo?.pinned_at || null,
           pinned_scope: pinInfo?.pinned_scope || null,
           player: author ? compactPlayerForClient(author) : null
         };
       };
-      return visible.map((p) => {
+      const hydrated = visible.map((p) => {
         const origRaw = p.original_post_id ? origMap.get(p.original_post_id) || null : null;
         const normalized = normalizePost(p);
         if (!normalized.player || !isUuid(normalized.player.id)) {
@@ -3670,6 +4775,12 @@ async function createApp() {
           original_post: normalizedOrig
         };
       }).filter((p) => p !== null);
+      void postCreatedAtMap;
+      return { posts: hydrated, viewersByPost, likersByPost };
+    }
+    async function hydratePosts(sb, rawPosts, viewer, blockedSet) {
+      const res = await hydratePostsWithViewerMeta(sb, rawPosts, viewer, blockedSet);
+      return res.posts;
     }
     app.get("/api/posts", async (req, res) => {
       res.set("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
@@ -3677,21 +4788,43 @@ async function createApp() {
       const sb = getSupabase();
       if (!sb) return res.status(503).json({ error: "SUPABASE_NOT_CONFIGURED" });
       try {
-        const [caps, me] = await Promise.all([detectSchemaCaps(sb), resolveViewerOrGuest(sb, req)]);
-        const blocks = me?.id ? await getBlockedSet(sb, me.id) : {
-          blockedByMe: /* @__PURE__ */ new Set(),
-          blockedMe: /* @__PURE__ */ new Set(),
-          anyBlocked: /* @__PURE__ */ new Set()
-        };
         const playerIdFilter = typeof req.query.playerId === "string" ? req.query.playerId.trim() : null;
         const includeReposts = req.query.includeReposts === "1";
         const q = typeof req.query.q === "string" ? req.query.q.trim() : "";
+        const isHomeFeedRequest = !playerIdFilter && !includeReposts && !q;
+        if (isHomeFeedRequest && homeFeedRawCache && Date.now() - homeFeedRawCache.ts < 15e3) {
+          const me2 = await resolveViewerOrGuest(sb, req);
+          const blocks2 = me2?.id ? await getBlockedSet(sb, me2.id) : {
+            blockedByMe: /* @__PURE__ */ new Set(),
+            blockedMe: /* @__PURE__ */ new Set(),
+            anyBlocked: /* @__PURE__ */ new Set()
+          };
+          const { basePosts, viewersByPost, likersByPost } = homeFeedRawCache;
+          const viewerId = me2?.id || null;
+          const posts2 = basePosts.filter((p) => {
+            if (p.player_id && blocks2.anyBlocked.has(p.player_id)) return false;
+            return true;
+          }).map((p) => ({
+            ...p,
+            liked_by_me: Boolean(viewerId && likersByPost.get(p.id)?.has(viewerId)),
+            viewed_by_me: Boolean(viewerId && viewersByPost.get(p.id)?.has(viewerId)),
+            original_post: p.original_post && p.original_post.player_id && blocks2.anyBlocked.has(p.original_post.player_id) ? null : p.original_post
+          }));
+          return res.json({ posts: posts2 });
+        }
+        const [caps, me] = await Promise.all([detectSchemaCaps(sb), resolveViewerOrGuest(sb, req)]);
+        const blocksPromise = me?.id ? getBlockedSet(sb, me.id) : Promise.resolve({
+          blockedByMe: /* @__PURE__ */ new Set(),
+          blockedMe: /* @__PURE__ */ new Set(),
+          anyBlocked: /* @__PURE__ */ new Set()
+        });
         if (playerIdFilter) {
-          if (!isUuid(playerIdFilter) || blocks.anyBlocked.has(playerIdFilter)) {
+          const blocks2 = await blocksPromise;
+          if (!isUuid(playerIdFilter) || blocks2.anyBlocked.has(playerIdFilter)) {
             return res.json({ posts: [] });
           }
         }
-        const feedLimit = playerIdFilter || q ? 60 : 30;
+        const feedLimit = playerIdFilter || q ? 60 : 25;
         let query = sb.from("posts").select("*").order("created_at", { ascending: false }).limit(feedLimit);
         if (caps.postsIsDeleted) {
           query = query.eq("is_deleted", false);
@@ -3708,24 +4841,39 @@ async function createApp() {
             query = query.ilike("caption", `%${safeQ}%`);
           }
         }
-        const { data: rawPosts, error } = await query;
-        if (error) throw error;
-        let posts = await hydratePosts(sb, rawPosts || [], me, blocks.anyBlocked);
-        if (playerIdFilter) {
-          posts = posts.filter((p) => p.player_id === playerIdFilter);
-          posts.sort((a, b) => {
-            const ap = a.is_pinned ? 1 : 0;
-            const bp = b.is_pinned ? 1 : 0;
+        const [blocks, postsQueryRes] = await Promise.all([blocksPromise, query]);
+        if (postsQueryRes.error) throw postsQueryRes.error;
+        const rawPosts = postsQueryRes.data || [];
+        if (isHomeFeedRequest) {
+          const emptyBlocks = /* @__PURE__ */ new Set();
+          const hydratedAll = await hydratePostsWithViewerMeta(sb, rawPosts, me, emptyBlocks);
+          const sortedAll = [...hydratedAll.posts].sort((a, b) => {
+            const ap = a.is_pinned && a.pinned_scope === "feed" ? 1 : 0;
+            const bp = b.is_pinned && b.pinned_scope === "feed" ? 1 : 0;
             if (ap !== bp) return bp - ap;
             if (ap && bp) {
               return new Date(b.pinned_at || 0).getTime() - new Date(a.pinned_at || 0).getTime();
             }
             return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
           });
-        } else if (!q) {
+          homeFeedRawCache = {
+            ts: Date.now(),
+            basePosts: sortedAll,
+            viewersByPost: hydratedAll.viewersByPost,
+            likersByPost: hydratedAll.likersByPost
+          };
+          const posts2 = blocks.anyBlocked.size === 0 ? sortedAll : sortedAll.filter((p) => !p.player_id || !blocks.anyBlocked.has(p.player_id)).map((p) => ({
+            ...p,
+            original_post: p.original_post && p.original_post.player_id && blocks.anyBlocked.has(p.original_post.player_id) ? null : p.original_post
+          }));
+          return res.json({ posts: posts2 });
+        }
+        let posts = await hydratePosts(sb, rawPosts, me, blocks.anyBlocked);
+        if (playerIdFilter) {
+          posts = posts.filter((p) => p.player_id === playerIdFilter);
           posts.sort((a, b) => {
-            const ap = a.is_pinned && a.pinned_scope === "feed" ? 1 : 0;
-            const bp = b.is_pinned && b.pinned_scope === "feed" ? 1 : 0;
+            const ap = a.is_pinned ? 1 : 0;
+            const bp = b.is_pinned ? 1 : 0;
             if (ap !== bp) return bp - ap;
             if (ap && bp) {
               return new Date(b.pinned_at || 0).getTime() - new Date(a.pinned_at || 0).getTime();
@@ -3805,6 +4953,7 @@ async function createApp() {
         const mentionsFromText = extractMentions(`${caption} ${repostCaption || ""}`);
         const extraTags = Array.isArray(req.body?.tagged_usernames) ? req.body.tagged_usernames.filter((u) => typeof u === "string").map((u) => u.replace(/^@/, "").trim().toLowerCase()) : [];
         const taggedUsernames = Array.from(/* @__PURE__ */ new Set([...mentionsFromText, ...extraTags])).filter(Boolean);
+        const textPosition = req.body?.text_position === "top" ? "top" : "bottom";
         const insertPayload = {
           player_id: me.id,
           caption: caption || null,
@@ -3827,6 +4976,21 @@ async function createApp() {
         if (caps.postsCommentsCount) insertPayload.comments_count = 0;
         const { data: inserted, error } = await sb.from("posts").insert(insertPayload).select("*").single();
         if (error) throw error;
+        if (mediaUrls.length > 0 && caption) {
+          await sb.from("notifications").insert({
+            user_id: null,
+            to_player_id: null,
+            from_player_id: me.id,
+            type: "post_meta",
+            title: textPosition,
+            message: "post_text_pos",
+            post_id: inserted.id,
+            is_read: true
+          }).then(
+            () => null,
+            () => null
+          );
+        }
         if (taggedUsernames.length > 0) {
           const blocks2 = await getBlockedSet(sb, me.id);
           const { data: taggedPlayers } = await sb.from("players").select("id, username").in("username", taggedUsernames);
@@ -3847,7 +5011,9 @@ async function createApp() {
           }
         }
         const blocks = await getBlockedSet(sb, me.id);
-        const [hydrated] = await hydratePosts(sb, [inserted], me, blocks.anyBlocked);
+        const [hydratedRaw] = await hydratePosts(sb, [inserted], me, blocks.anyBlocked);
+        const hydrated = hydratedRaw ? { ...hydratedRaw, text_position: textPosition } : hydratedRaw;
+        invalidateFeedCache();
         broadcastToAll("post:created", hydrated);
         return res.status(201).json({ post: hydrated });
       } catch (err) {
@@ -3882,6 +5048,7 @@ async function createApp() {
           const { error } = await sb.from("posts").delete().eq("id", postId);
           if (error) throw error;
         }
+        invalidateFeedCache();
         broadcastToAll("post:deleted", { id: postId });
         return res.json({ ok: true });
       } catch (err) {
@@ -3942,6 +5109,7 @@ async function createApp() {
           pinnedAt = insertedPin?.created_at || (/* @__PURE__ */ new Date()).toISOString();
           pinnedScope = desiredScope;
         }
+        invalidateFeedCache();
         broadcastToAll("post:updated", {
           id: postId,
           is_pinned: isPinned,
@@ -4027,6 +5195,7 @@ async function createApp() {
         if (Object.keys(postLikeUpdate).length > 0) {
           await sb.from("posts").update(postLikeUpdate).eq("id", postId);
         }
+        invalidateFeedCache();
         broadcastToAll("post:updated", { id: postId, likes_count: likesCount });
         return res.json({ liked, likes_count: likesCount });
       } catch (err) {
@@ -4106,6 +5275,7 @@ async function createApp() {
         const me = await ensureOwnerAndResolvePlayer(sb, req);
         const rawIds = Array.isArray(req.body?.post_ids) ? req.body.post_ids.map(String) : [];
         const views = await recordPostViewsForViewer(sb, rawIds, me.id);
+        invalidateFeedCache();
         return res.json({ views });
       } catch (err) {
         if (err?.status === 401) return res.status(401).json({ error: err.message });
@@ -4120,6 +5290,7 @@ async function createApp() {
         const postId = req.params.id;
         if (!isUuid(postId)) return res.status(400).json({ error: "ID tidak valid" });
         const views = await recordPostViewsForViewer(sb, [postId], me.id);
+        invalidateFeedCache();
         return res.json({ ok: true, views_count: views[postId] ?? 0 });
       } catch (err) {
         if (err?.status === 401) return res.status(401).json({ error: err.message });
@@ -4319,6 +5490,7 @@ async function createApp() {
         if (sideEffects.length > 0) {
           await Promise.allSettled(sideEffects);
         }
+        invalidateFeedCache();
         broadcastToAll("post:updated", { id: postId, comments_count: commentsCount });
         return res.status(201).json({
           comment: {
@@ -4382,6 +5554,7 @@ async function createApp() {
           const { error } = await sb.from("post_comments").delete().eq("id", commentId);
           if (error) throw error;
         }
+        invalidateFeedCache();
         if (existing.post_id) {
           broadcastToAll("post:updated", { id: existing.post_id });
         }
@@ -4394,61 +5567,109 @@ async function createApp() {
       const sb = getSupabase();
       if (!sb) return res.status(503).json({ error: "SUPABASE_NOT_CONFIGURED" });
       try {
-        const caps = await detectSchemaCaps(sb);
-        const me = await resolveViewerOrGuest(sb, req);
-        const blocks = me?.id ? await getBlockedSet(sb, me.id) : {
+        const buildStoryGroupsForViewer = (baseStories2, viewersByStory2, me2, anyBlocked) => {
+          const nowMs = Date.now();
+          const groupsMap = /* @__PURE__ */ new Map();
+          for (const s of baseStories2) {
+            if (s.expires_at && new Date(s.expires_at).getTime() <= nowMs) continue;
+            if (s.player_id && anyBlocked.has(s.player_id)) continue;
+            const viewersSet = viewersByStory2.get(s.id) || /* @__PURE__ */ new Set();
+            const viewedByMe = Boolean(me2?.id && viewersSet.has(me2.id));
+            const enrichedStory = {
+              ...s,
+              viewed_by_me: viewedByMe,
+              views_count: viewersSet.size
+            };
+            const groupKey = s.player.id;
+            if (!groupsMap.has(groupKey)) {
+              groupsMap.set(groupKey, { player: s.player, stories: [], has_unseen: false });
+            }
+            const g = groupsMap.get(groupKey);
+            g.stories.push(enrichedStory);
+            if (!viewedByMe) g.has_unseen = true;
+          }
+          return Array.from(groupsMap.values()).sort((a, b) => {
+            if (me2?.id && a.player.id === me2.id) return -1;
+            if (me2?.id && b.player.id === me2.id) return 1;
+            if (a.has_unseen !== b.has_unseen) return a.has_unseen ? -1 : 1;
+            return 0;
+          });
+        };
+        if (storiesRawCache && Date.now() - storiesRawCache.ts < 15e3) {
+          const me2 = await resolveViewerOrGuest(sb, req);
+          const blocks2 = me2?.id ? await getBlockedSet(sb, me2.id) : {
+            blockedByMe: /* @__PURE__ */ new Set(),
+            blockedMe: /* @__PURE__ */ new Set(),
+            anyBlocked: /* @__PURE__ */ new Set()
+          };
+          const storyGroups2 = buildStoryGroupsForViewer(
+            storiesRawCache.stories,
+            storiesRawCache.viewersByStory,
+            me2,
+            blocks2.anyBlocked
+          );
+          return res.json({ storyGroups: storyGroups2 });
+        }
+        const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+        const [caps, me] = await Promise.all([detectSchemaCaps(sb), resolveViewerOrGuest(sb, req)]);
+        const blocksPromise = me?.id ? getBlockedSet(sb, me.id) : Promise.resolve({
           blockedByMe: /* @__PURE__ */ new Set(),
           blockedMe: /* @__PURE__ */ new Set(),
           anyBlocked: /* @__PURE__ */ new Set()
-        };
-        const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+        });
         let query = sb.from("stories").select("*").gt("expires_at", nowIso).order("created_at", { ascending: true });
         if (caps.storiesIsDeleted) {
           query = query.eq("is_deleted", false);
         }
-        const { data: rawStories, error } = await query;
-        if (error) throw error;
-        const visibleStories = (rawStories || []).filter((s) => {
+        const [blocks, storiesQueryRes] = await Promise.all([blocksPromise, query]);
+        if (storiesQueryRes.error) throw storiesQueryRes.error;
+        const rawStories = storiesQueryRes.data || [];
+        const activeStories = rawStories.filter((s) => {
           if (s.is_deleted) return false;
           if (s.expires_at && new Date(s.expires_at).getTime() <= Date.now()) return false;
-          if (s.player_id && blocks.anyBlocked.has(s.player_id)) return false;
           return true;
         });
-        if (visibleStories.length === 0) return res.json({ storyGroups: [] });
-        const storyIds = visibleStories.map((s) => s.id);
-        const playerIds = visibleStories.map((s) => s.player_id).filter(Boolean);
-        const tgIds = visibleStories.map((s) => Number(s.telegram_id)).filter((n) => Number.isFinite(n) && n > 0);
+        if (activeStories.length === 0) {
+          storiesRawCache = { ts: Date.now(), stories: [], viewersByStory: /* @__PURE__ */ new Map() };
+          return res.json({ storyGroups: [] });
+        }
+        const storyIds = activeStories.map((s) => s.id);
+        const playerIds = activeStories.map((s) => s.player_id).filter(Boolean);
+        const tgIds = activeStories.map((s) => Number(s.telegram_id)).filter((n) => Number.isFinite(n) && n > 0);
         const [playersMap, viewsRes, reactsRes] = await Promise.all([
           getPlayersMap(sb, playerIds, tgIds),
           sb.from("story_views").select("story_id, player_id").in("story_id", storyIds).then((r) => r, () => ({ data: [] })),
           sb.from("story_reacts").select("*").in("story_id", storyIds).order("created_at", { ascending: true }).then((r) => r, () => ({ data: [] }))
         ]);
-        const reactPlayerIds = (reactsRes.data || []).map((r) => r.player_id).filter(Boolean);
-        const reactPlayersMap = await getPlayersMap(sb, reactPlayerIds);
-        const viewsByStory = /* @__PURE__ */ new Map();
+        const missingReactIds = (reactsRes.data || []).map((r) => r.player_id).filter((pid) => pid && !playersMap.has(pid));
+        if (missingReactIds.length > 0) {
+          const extraReactPlayers = await getPlayersMap(sb, missingReactIds);
+          for (const [k, v] of extraReactPlayers.entries()) {
+            playersMap.set(k, v);
+          }
+        }
+        const viewersByStory = /* @__PURE__ */ new Map();
         for (const v of viewsRes.data || []) {
-          if (!viewsByStory.has(v.story_id)) viewsByStory.set(v.story_id, /* @__PURE__ */ new Set());
-          viewsByStory.get(v.story_id).add(v.player_id);
+          if (!viewersByStory.has(v.story_id)) viewersByStory.set(v.story_id, /* @__PURE__ */ new Set());
+          viewersByStory.get(v.story_id).add(v.player_id);
         }
         const reactsByStory = /* @__PURE__ */ new Map();
         for (const r of reactsRes.data || []) {
           if (!reactsByStory.has(r.story_id)) reactsByStory.set(r.story_id, []);
+          const rp = playersMap.get(r.player_id) || null;
           reactsByStory.get(r.story_id).push({
             ...r,
-            player: reactPlayersMap.get(r.player_id) || null
+            player: rp ? compactPlayerForClient(rp) : null
           });
         }
-        const groupsMap = /* @__PURE__ */ new Map();
-        for (const s of visibleStories) {
+        const baseStories = [];
+        for (const s of activeStories) {
           const rawPlayer = resolveAuthorFromRow(s, playersMap);
           if (!rawPlayer) continue;
           const player = compactPlayerForClient(rawPlayer);
-          const groupKey = player.id;
-          const viewersSet = viewsByStory.get(s.id) || /* @__PURE__ */ new Set();
-          const viewedByMe = Boolean(me?.id && viewersSet.has(me.id));
           const storyText = s.text ?? s.caption ?? null;
           const compactMediaUrl = s.id ? toCompactMediaRef(s.media_url, `/api/media/story/${s.id}`) : s.media_url;
-          const enrichedStory = {
+          baseStories.push({
             ...s,
             media_url: compactMediaUrl,
             player_id: s.player_id || player.id,
@@ -4457,26 +5678,20 @@ async function createApp() {
             bg_color: s.bg_color || null,
             duration_hours: s.duration_hours || null,
             player,
-            viewed_by_me: viewedByMe,
-            views_count: viewersSet.size,
-            reacts: (reactsByStory.get(s.id) || []).map((r) => ({
-              ...r,
-              player: r.player ? compactPlayerForClient(r.player) : null
-            }))
-          };
-          if (!groupsMap.has(groupKey)) {
-            groupsMap.set(groupKey, { player, stories: [], has_unseen: false });
-          }
-          const g = groupsMap.get(groupKey);
-          g.stories.push(enrichedStory);
-          if (!viewedByMe) g.has_unseen = true;
+            reacts: reactsByStory.get(s.id) || []
+          });
         }
-        const storyGroups = Array.from(groupsMap.values()).sort((a, b) => {
-          if (me?.id && a.player.id === me.id) return -1;
-          if (me?.id && b.player.id === me.id) return 1;
-          if (a.has_unseen !== b.has_unseen) return a.has_unseen ? -1 : 1;
-          return 0;
-        });
+        storiesRawCache = {
+          ts: Date.now(),
+          stories: baseStories,
+          viewersByStory
+        };
+        const storyGroups = buildStoryGroupsForViewer(
+          baseStories,
+          viewersByStory,
+          me,
+          blocks.anyBlocked
+        );
         return res.json({ storyGroups });
       } catch (err) {
         return res.status(500).json({ error: err?.message || "Gagal memuat story" });
@@ -4544,6 +5759,7 @@ async function createApp() {
         }
         const { data: story, error } = await sb.from("stories").insert(storyInsert).select("*").single();
         if (error) throw error;
+        invalidateStoriesCache();
         broadcastToAll("story:updated", { reason: "created", player_id: me.id });
         return res.status(201).json({
           story: {
@@ -4586,6 +5802,7 @@ async function createApp() {
           const { error } = await sb.from("stories").delete().eq("id", storyId);
           if (error) throw error;
         }
+        invalidateStoriesCache();
         broadcastToAll("story:updated", { reason: "deleted", id: storyId });
         return res.json({ ok: true });
       } catch (err) {
@@ -4605,6 +5822,7 @@ async function createApp() {
           if (insErr && !String(insErr.code || "")?.includes("23505")) {
             console.warn("[story_views insert]", insErr.message);
           }
+          invalidateStoriesCache();
         }
         return res.json({ ok: true });
       } catch (err) {
@@ -4659,6 +5877,7 @@ async function createApp() {
             broadcastToPlayer(story.player_id, "notification:new", { ...notif, from_player: me });
           }
         }
+        invalidateStoriesCache();
         return res.status(201).json({ react: { ...react, player: me } });
       } catch (err) {
         return res.status(500).json({ error: err?.message || "Gagal react story" });
@@ -4715,6 +5934,7 @@ async function createApp() {
       if (!sb) return res.status(503).json({ error: "SUPABASE_NOT_CONFIGURED" });
       try {
         const me = await ensureOwnerAndResolvePlayer(sb, req);
+        await ensurePresenceCaches(sb);
         const blocks = await getBlockedSet(sb, me.id);
         const [{ data: dmRows }, { data: myGroupRows }, { data: pinAndHiddenRows }] = await Promise.all([
           sb.from("messages").select("*").is("group_id", null).or(`sender_id.eq.${me.id},receiver_id.eq.${me.id}`).order("created_at", { ascending: false }).limit(300),
@@ -4734,6 +5954,7 @@ async function createApp() {
         }
         const dmByPeer = /* @__PURE__ */ new Map();
         for (const m of dmRows || []) {
+          if (m.is_deleted_for_all) continue;
           const deletedFor = Array.isArray(m.deleted_for_user_ids) ? m.deleted_for_user_ids : [];
           if (deletedFor.includes(me.id)) continue;
           const peerId = m.sender_id === me.id ? m.receiver_id : m.sender_id;
@@ -4778,13 +5999,19 @@ async function createApp() {
             border_id: null,
             is_owner: false,
             role: "user",
+            is_online: false,
+            last_seen_at: null,
+            online_status_hidden: true,
             has_blocked_me: true,
             is_blocked_by_me: isBlockedByMe
-          } : {
-            ...peer,
-            has_blocked_me: false,
-            is_blocked_by_me: isBlockedByMe
-          };
+          } : attachPresenceToPlayer(
+            {
+              ...peer,
+              has_blocked_me: false,
+              is_blocked_by_me: isBlockedByMe
+            },
+            me
+          );
           const pinnedAt = chatPinMap.get(`dm:${peerId}`) || null;
           conversations.push({
             type: "dm",
@@ -4792,7 +6019,6 @@ async function createApp() {
             peer: displayPeer,
             last_message: {
               ...info.lastMessage,
-              text: info.lastMessage.is_deleted_for_all ? "Pesan ini dihapus" : info.lastMessage.text,
               delivered: isPlayerOnline(peerId) || info.lastMessage.is_read
             },
             unread_count: info.unreadCount,
@@ -4801,9 +6027,10 @@ async function createApp() {
           });
         }
         for (const g of groupsData) {
-          const members = allMembersRows.filter((m) => m.group_id === g.id).map((m) => playersMap.get(m.player_id)).filter(Boolean);
+          const members = allMembersRows.filter((m) => m.group_id === g.id).map((m) => playersMap.get(m.player_id)).filter(Boolean).map((m) => attachPresenceToPlayer(m, me));
           const lastRaw = groupMsgs.find((m) => {
             if (m.group_id !== g.id) return false;
+            if (m.is_deleted_for_all) return false;
             const deletedFor = Array.isArray(m.deleted_for_user_ids) ? m.deleted_for_user_ids : [];
             return !deletedFor.includes(me.id);
           });
@@ -4820,10 +6047,7 @@ async function createApp() {
             type: "group",
             id: g.id,
             group: { ...g, members },
-            last_message: lastRaw ? {
-              ...lastRaw,
-              text: lastRaw.is_deleted_for_all ? "Pesan ini dihapus" : lastRaw.text
-            } : null,
+            last_message: lastRaw || null,
             unread_count: 0,
             is_pinned: Boolean(pinnedAt),
             pinned_at: pinnedAt
@@ -4944,26 +6168,65 @@ async function createApp() {
     });
     async function hydrateMessages(sb, rows, myId) {
       const visible = rows.filter((m) => {
+        if (m.is_deleted_for_all) return false;
         const deletedFor = Array.isArray(m.deleted_for_user_ids) ? m.deleted_for_user_ids : [];
         return !deletedFor.includes(myId);
       });
       const msgMap = /* @__PURE__ */ new Map();
       for (const m of visible) msgMap.set(m.id, m);
+      const visibleIds = visible.map((m) => m.id).filter(Boolean);
       const replyIds = visible.map((m) => m.reply_to_id).filter((id) => Boolean(id) && !msgMap.has(id));
-      if (replyIds.length > 0) {
-        const { data: extraReplies } = await sb.from("messages").select("*").in("id", replyIds);
-        for (const r of extraReplies || []) msgMap.set(r.id, r);
+      const [extraRepliesRes, reactRowsRes] = await Promise.all([
+        replyIds.length > 0 ? sb.from("messages").select("*").in("id", replyIds) : Promise.resolve({ data: [] }),
+        visibleIds.length > 0 ? sb.from("notifications").select("id, title, message, from_player_id, created_at").eq("type", "msg_react").in("title", visibleIds).order("created_at", { ascending: true }) : Promise.resolve({ data: [] })
+      ]);
+      for (const r of extraRepliesRes.data || []) {
+        if (!r.is_deleted_for_all) {
+          msgMap.set(r.id, r);
+        }
       }
-      const senderIds = Array.from(msgMap.values()).map((m) => m.sender_id);
-      const playersMap = await getPlayersMap(sb, senderIds);
+      const reactRows = reactRowsRes.data || [];
+      const personIds = [];
+      for (const m of msgMap.values()) {
+        if (m.sender_id) personIds.push(m.sender_id);
+        if (m.react_by) personIds.push(m.react_by);
+      }
+      for (const rr of reactRows) {
+        if (rr.from_player_id) personIds.push(rr.from_player_id);
+      }
+      const playersMap = await getPlayersMap(sb, personIds);
+      const reactionsByMsg = /* @__PURE__ */ new Map();
+      for (const rr of reactRows) {
+        const mid = String(rr.title || "");
+        const emoji = String(rr.message || "");
+        const pid = String(rr.from_player_id || "");
+        if (!mid || !emoji || !pid) continue;
+        if (!reactionsByMsg.has(mid)) reactionsByMsg.set(mid, []);
+        const reactor = playersMap.get(pid) || null;
+        reactionsByMsg.get(mid).push({
+          emoji,
+          player_id: pid,
+          player: reactor ? compactPlayerForClient(reactor) : null,
+          created_at: rr.created_at
+        });
+      }
       const formatMsg = (m) => {
-        const isDelAll = Boolean(m.is_deleted_for_all);
+        const msgReacts = [...reactionsByMsg.get(m.id) || []];
+        if (m.react_emoji && m.react_by) {
+          const alreadyHas = msgReacts.some((r) => r.player_id === m.react_by);
+          if (!alreadyHas) {
+            const legacyP = playersMap.get(m.react_by) || null;
+            msgReacts.push({
+              emoji: m.react_emoji,
+              player_id: m.react_by,
+              player: legacyP ? compactPlayerForClient(legacyP) : null
+            });
+          }
+        }
         return {
           ...m,
-          text: isDelAll ? "Pesan ini dihapus" : m.text,
-          media_url: isDelAll ? null : m.media_url,
-          media_type: isDelAll ? null : m.media_type,
           sender: playersMap.get(m.sender_id) || null,
+          reactions: msgReacts,
           delivered: m.is_read || (m.receiver_id ? isPlayerOnline(m.receiver_id) : true)
         };
       };
@@ -4981,12 +6244,13 @@ async function createApp() {
       if (!sb) return res.status(503).json({ error: "SUPABASE_NOT_CONFIGURED" });
       try {
         const me = await ensureOwnerAndResolvePlayer(sb, req);
+        await ensurePresenceCaches(sb);
         const peerId = req.params.peerId;
         if (!isUuid(peerId)) return res.status(400).json({ error: "ID tidak valid" });
         const blocks = await getBlockedSet(sb, me.id);
         const { data: peer } = await sb.from("players").select("*").eq("id", peerId).maybeSingle();
         if (!peer) return res.status(404).json({ error: "Pengguna tidak ditemukan" });
-        const normalizedPeer = normalizePlayer(peer);
+        const normalizedPeer = attachPresenceToPlayer(normalizePlayer(peer), me);
         if (blocks.anyBlocked.has(peerId)) {
           const hasBlockedMe = blocks.blockedMe.has(peerId);
           return res.json({
@@ -5000,6 +6264,9 @@ async function createApp() {
               border_id: null,
               is_owner: false,
               role: "user",
+              is_online: false,
+              last_seen_at: null,
+              online_status_hidden: true,
               is_blocked_by_me: blocks.blockedByMe.has(peerId),
               has_blocked_me: true
             } : {
@@ -5034,6 +6301,7 @@ async function createApp() {
       if (!sb) return res.status(503).json({ error: "SUPABASE_NOT_CONFIGURED" });
       try {
         const me = await ensureOwnerAndResolvePlayer(sb, req);
+        await ensurePresenceCaches(sb);
         const groupId = req.params.groupId;
         if (!isUuid(groupId)) return res.status(400).json({ error: "ID grup tidak valid" });
         const { data: membership } = await sb.from("group_members").select("id").eq("group_id", groupId).eq("player_id", me.id).maybeSingle();
@@ -5048,7 +6316,7 @@ async function createApp() {
           sb,
           (memberRows || []).map((m) => m.player_id)
         );
-        const members = Array.from(playersMap.values());
+        const members = Array.from(playersMap.values()).map((m) => attachPresenceToPlayer(m, me));
         const messages = await hydrateMessages(sb, rawMsgs || [], me.id);
         return res.json({ group: { ...group, members }, messages });
       } catch (err) {
@@ -5189,9 +6457,28 @@ async function createApp() {
       try {
         const me = await ensureOwnerAndResolvePlayer(sb, req);
         const msgId = req.params.id;
-        const emoji = typeof req.body?.emoji === "string" ? req.body.emoji.trim().slice(0, 12) : null;
+        const emoji = typeof req.body?.emoji === "string" ? req.body.emoji.trim().slice(0, 16) : null;
         if (!isUuid(msgId)) return res.status(400).json({ error: "ID tidak valid" });
-        const { data: updated, error } = await sb.from("messages").update({ react_emoji: emoji, react_by: emoji ? me.id : null }).eq("id", msgId).select("*").single();
+        const { data: existingReacts } = await sb.from("notifications").select("id, message").eq("type", "msg_react").eq("title", msgId).eq("from_player_id", me.id);
+        const hadSame = (existingReacts || []).some((r) => r.message === emoji);
+        await sb.from("notifications").delete().eq("type", "msg_react").eq("title", msgId).eq("from_player_id", me.id);
+        if (emoji && !hadSame) {
+          await sb.from("notifications").insert({
+            user_id: null,
+            to_player_id: null,
+            from_player_id: me.id,
+            type: "msg_react",
+            title: msgId,
+            message: emoji,
+            post_id: null,
+            is_read: true
+          });
+        }
+        const { data: latestReact } = await sb.from("notifications").select("message, from_player_id").eq("type", "msg_react").eq("title", msgId).order("created_at", { ascending: false }).limit(1).maybeSingle();
+        const { data: updated, error } = await sb.from("messages").update({
+          react_emoji: latestReact?.message || null,
+          react_by: latestReact?.from_player_id || null
+        }).eq("id", msgId).select("*").single();
         if (error) throw error;
         const [hydrated] = await hydrateMessages(sb, [updated], me.id);
         if (updated.receiver_id) {
@@ -5241,22 +6528,33 @@ async function createApp() {
         const { data: existing } = await sb.from("messages").select("*").eq("id", msgId).maybeSingle();
         if (!existing) return res.status(404).json({ error: "Pesan tidak ditemukan" });
         if (scope === "all") {
-          if (existing.sender_id !== me.id) {
+          if (existing.sender_id !== me.id && !isUnlimitedOwner(me)) {
             return res.status(403).json({ error: "Hanya pengirim yang bisa menghapus untuk semua" });
           }
-          const { data: updated, error } = await sb.from("messages").update({ is_deleted_for_all: true }).eq("id", msgId).select("*").single();
-          if (error) throw error;
-          const [hydrated] = await hydrateMessages(sb, [updated], me.id);
-          if (updated.receiver_id) {
-            broadcastToPlayer(updated.receiver_id, "message:updated", hydrated);
-            broadcastToPlayer(updated.sender_id, "message:updated", hydrated);
-          } else if (updated.group_id) {
-            const { data: memberRows } = await sb.from("group_members").select("player_id").eq("group_id", updated.group_id);
+          await Promise.all([
+            sb.from("messages").update({ reply_to_id: null }).eq("reply_to_id", msgId),
+            sb.from("notifications").delete().eq("type", "msg_react").eq("title", msgId)
+          ]);
+          const { error: delErr } = await sb.from("messages").delete().eq("id", msgId);
+          if (delErr) {
+            await sb.from("messages").update({ is_deleted_for_all: true }).eq("id", msgId);
+          }
+          const deletedPayload = {
+            id: msgId,
+            sender_id: existing.sender_id,
+            receiver_id: existing.receiver_id,
+            group_id: existing.group_id
+          };
+          if (existing.receiver_id) {
+            broadcastToPlayer(existing.receiver_id, "message:deleted", deletedPayload);
+            broadcastToPlayer(existing.sender_id, "message:deleted", deletedPayload);
+          } else if (existing.group_id) {
+            const { data: memberRows } = await sb.from("group_members").select("player_id").eq("group_id", existing.group_id);
             for (const m of memberRows || []) {
-              broadcastToPlayer(m.player_id, "message:updated", hydrated);
+              broadcastToPlayer(m.player_id, "message:deleted", deletedPayload);
             }
           }
-          return res.json({ ok: true, message: hydrated });
+          return res.json({ ok: true, deletedForAllId: msgId });
         } else {
           const currentDeleted = Array.isArray(existing.deleted_for_user_ids) ? existing.deleted_for_user_ids : [];
           if (!currentDeleted.includes(me.id)) {
@@ -5273,19 +6571,31 @@ async function createApp() {
     const INTERNAL_NOTIF_TYPES = /* @__PURE__ */ new Set([
       "post_view",
       "post_pin",
+      "post_meta",
       "chat_pin",
+      "chat_hidden",
       "border_drop_meta",
       "gift_drop_meta",
-      "gift_bag"
+      "gift_bag",
+      "gift_pin",
+      "gift_order",
+      "msg_react",
+      "presence_seen",
+      "presence_privacy",
+      "border_owned",
+      "nobar_room",
+      "nobar_msg",
+      "nobar_msg_react"
     ]);
+    const INTERNAL_NOTIF_FILTER = "type.is.null,type.not.in.(post_view,post_pin,post_meta,chat_pin,chat_hidden,border_drop_meta,gift_drop_meta,gift_bag,gift_pin,gift_order,msg_react,presence_seen,presence_privacy,border_owned,nobar_room,nobar_msg,nobar_msg_react)";
     app.get("/api/notifications", async (req, res) => {
       const sb = getSupabase();
       if (!sb) return res.status(503).json({ error: "SUPABASE_NOT_CONFIGURED" });
       try {
         const me = await ensureOwnerAndResolvePlayer(sb, req);
-        let { data: rows, error } = await sb.from("notifications").select("*").or(`user_id.eq.${me.id},to_player_id.eq.${me.id}`).or("type.is.null,type.not.in.(post_view,post_pin,chat_pin,border_drop_meta,gift_drop_meta,gift_bag)").order("created_at", { ascending: false }).limit(40);
+        let { data: rows, error } = await sb.from("notifications").select("*").or(`user_id.eq.${me.id},to_player_id.eq.${me.id}`).or(INTERNAL_NOTIF_FILTER).order("created_at", { ascending: false }).limit(40);
         if (error && /column|schema cache|PGRST204/i.test(String(error.message || ""))) {
-          const retry = await sb.from("notifications").select("*").eq("to_player_id", me.id).or("type.is.null,type.not.in.(post_view,post_pin,chat_pin,border_drop_meta,gift_drop_meta,gift_bag)").order("created_at", { ascending: false }).limit(40);
+          const retry = await sb.from("notifications").select("*").eq("to_player_id", me.id).or(INTERNAL_NOTIF_FILTER).order("created_at", { ascending: false }).limit(40);
           rows = retry.data;
           error = retry.error;
         }
@@ -5295,6 +6605,15 @@ async function createApp() {
         const pMap = await getPlayersMap(sb, fromIds);
         const notifications = visibleRows.map((n) => {
           const fromP = n.from_player_id ? pMap.get(n.from_player_id) || null : null;
+          if (n.type === "gift_received" && String(n.message || "").includes("[GIVEAWAY_SELF]")) {
+            const gid = resolveGiftIdFromRow(n);
+            const gName = gid ? SERVER_GIFT_BY_ID.get(gid)?.name || gid : "Gift";
+            return {
+              ...n,
+              message: `Selamat! Gift "${gName}" masuk ke koleksi profil kamu.`,
+              from_player: fromP ? compactPlayerForClient(fromP) : null
+            };
+          }
           const { cleanMessage, note } = parseGiftNotificationMessage(n.message);
           const formattedMessage = note ? `${cleanMessage} \u2014 Catatan: "${note}"` : cleanMessage || n.message;
           return {
@@ -5314,9 +6633,9 @@ async function createApp() {
       if (!sb) return res.status(503).json({ error: "SUPABASE_NOT_CONFIGURED" });
       try {
         const me = await ensureOwnerAndResolvePlayer(sb, req);
-        const { error } = await sb.from("notifications").update({ is_read: true }).or(`user_id.eq.${me.id},to_player_id.eq.${me.id}`).or("type.is.null,type.not.in.(post_view,post_pin,chat_pin,border_drop_meta,gift_drop_meta,gift_bag)").eq("is_read", false);
+        const { error } = await sb.from("notifications").update({ is_read: true }).or(`user_id.eq.${me.id},to_player_id.eq.${me.id}`).or(INTERNAL_NOTIF_FILTER).eq("is_read", false);
         if (error && /column|schema cache|PGRST204/i.test(String(error.message || ""))) {
-          await sb.from("notifications").update({ is_read: true }).eq("to_player_id", me.id).or("type.is.null,type.not.in.(post_view,post_pin,chat_pin,border_drop_meta,gift_drop_meta,gift_bag)").eq("is_read", false);
+          await sb.from("notifications").update({ is_read: true }).eq("to_player_id", me.id).or(INTERNAL_NOTIF_FILTER).eq("is_read", false);
         }
         return res.json({ ok: true });
       } catch (err) {
@@ -5459,6 +6778,28 @@ async function createApp() {
         secondary_color: "#6366F1",
         glow_color: "rgba(56, 189, 248, 0.44)",
         description: "Gelang rantai obsidian-biru dengan liontin mahkota"
+      },
+      {
+        id: "cincin_cewe",
+        name: "Cincin Couple Cewe",
+        price_coins: 850,
+        category: "Couple",
+        tag: "Couple",
+        accent_color: "#F472B6",
+        secondary_color: "#FBCFE8",
+        glow_color: "rgba(244, 114, 182, 0.48)",
+        description: "Cincin couple pink lucu bermahkota permata hati berkilau"
+      },
+      {
+        id: "cincin_cowo",
+        name: "Cincin Couple Cowo",
+        price_coins: 850,
+        category: "Couple",
+        tag: "Couple",
+        accent_color: "#38BDF8",
+        secondary_color: "#1D4ED8",
+        glow_color: "rgba(56, 189, 248, 0.48)",
+        description: "Cincin couple biru keren bergaya sapphire armor berkilau"
       },
       {
         id: "medali",
@@ -5620,6 +6961,270 @@ async function createApp() {
         secondary_color: "#94A3B8",
         glow_color: "rgba(250, 204, 21, 0.44)",
         description: "Lambang kelelawar Batman bersinar di langit malam"
+      },
+      {
+        id: "rockstar",
+        name: "Rockstar Guitar",
+        price_coins: 950,
+        category: "Musik",
+        tag: "Rockstar",
+        accent_color: "#EF4444",
+        secondary_color: "#FACC15",
+        glow_color: "rgba(239, 68, 68, 0.48)",
+        description: "Gitar listrik Rockstar menyala dengan efek panggung & nada musik"
+      },
+      {
+        id: "rockstar_pink",
+        name: "Pink Rockstar Guitar",
+        price_coins: 950,
+        category: "Cewe",
+        tag: "Pink Rockstar",
+        accent_color: "#F472B6",
+        secondary_color: "#FBCFE8",
+        glow_color: "rgba(244, 114, 182, 0.5)",
+        description: "Gitar listrik pink lucu dengan pita, hati berkilau & nada musik"
+      },
+      {
+        id: "pink_keycap",
+        name: "Pinky Keycap",
+        price_coins: 550,
+        category: "Cewe",
+        tag: "Cute Pink",
+        accent_color: "#F472B6",
+        secondary_color: "#FBCFE8",
+        glow_color: "rgba(244, 114, 182, 0.46)",
+        description: "Tombol keyboard mekanik pink pastel lucu dengan kilau hati"
+      },
+      {
+        id: "pastel_bouquet",
+        name: "Blossom Bouquet",
+        price_coins: 700,
+        category: "Cewe",
+        tag: "3D Cute Pink",
+        accent_color: "#EC4899",
+        secondary_color: "#FDE68A",
+        glow_color: "rgba(236, 72, 153, 0.52)",
+        description: "Buket bunga 3D rimbun pastel pink dengan pita satin & kelopak melayang"
+      },
+      {
+        id: "pink_locket",
+        name: "Sweetheart Locket",
+        price_coins: 750,
+        category: "Cewe",
+        tag: "Cute Pink",
+        accent_color: "#FB7185",
+        secondary_color: "#FDE047",
+        glow_color: "rgba(251, 113, 133, 0.48)",
+        description: "Liontin hati emas-pink keberuntungan dengan permata bercahaya"
+      },
+      {
+        id: "frost_wreath",
+        name: "Frosty Pink Wreath",
+        price_coins: 750,
+        category: "Cewe",
+        tag: "Cute Pink",
+        accent_color: "#F472B6",
+        secondary_color: "#A5F3FC",
+        glow_color: "rgba(244, 114, 182, 0.44)",
+        description: "Karangan bunga musim dingin pastel pink dengan pita lucu"
+      },
+      {
+        id: "sakura_bloom",
+        name: "Sakura Petal",
+        price_coins: 800,
+        category: "Cewe",
+        tag: "Cute Pink",
+        accent_color: "#F9A8D4",
+        secondary_color: "#FFF1F2",
+        glow_color: "rgba(249, 168, 212, 0.5)",
+        description: "Bunga sakura pink mekar dengan kelopak melayang lembut"
+      },
+      {
+        id: "starlight_diary",
+        name: "Starry Diary",
+        price_coins: 600,
+        category: "Cewe",
+        tag: "Cute Pink",
+        accent_color: "#EC4899",
+        secondary_color: "#FDE047",
+        glow_color: "rgba(236, 72, 153, 0.45)",
+        description: "Buku catatan bintang pink gemas lengkap dengan pena berkilau"
+      },
+      {
+        id: "berry_treat",
+        name: "Strawberry Box",
+        price_coins: 500,
+        category: "Cewe",
+        tag: "3D Cute Pink",
+        accent_color: "#F43F5E",
+        secondary_color: "#FBCFE8",
+        glow_color: "rgba(244, 63, 94, 0.52)",
+        description: "Kotak kado 3D pastel pink terbuka penuh stroberi gemoy memantul & kilau hati"
+      },
+      {
+        id: "pink_bells",
+        name: "Melody Bells",
+        price_coins: 650,
+        category: "Cewe",
+        tag: "3D Cute Pink",
+        accent_color: "#F472B6",
+        secondary_color: "#FACC15",
+        glow_color: "rgba(244, 114, 182, 0.52)",
+        description: "Sepasang lonceng 3D glossy pink-emas berdenting dengan pita satin & nada cinta"
+      },
+      {
+        id: "pink_heels",
+        name: "Cloud Heels",
+        price_coins: 900,
+        category: "Cewe",
+        tag: "3D Cute Pink",
+        accent_color: "#F472B6",
+        secondary_color: "#BAE6FD",
+        glow_color: "rgba(244, 114, 182, 0.54)",
+        description: "Sepatu hak tinggi kristal 3D pink pastel dengan pita manis di atas awan lembut"
+      },
+      {
+        id: "pink_elixir",
+        name: "Crush Elixir",
+        price_coins: 650,
+        category: "Cewe",
+        tag: "Cute Pink",
+        accent_color: "#EC4899",
+        secondary_color: "#F9A8D4",
+        glow_color: "rgba(236, 72, 153, 0.48)",
+        description: "Botol ramuan hati pink bergelembung cinta ajaib"
+      },
+      {
+        id: "pink_solitaire",
+        name: "Rosy Diamond Ring",
+        price_coins: 1e3,
+        category: "Cewe",
+        tag: "Cute Pink",
+        accent_color: "#F472B6",
+        secondary_color: "#E0F2FE",
+        glow_color: "rgba(244, 114, 182, 0.52)",
+        description: "Cincin berlian rose-pink mewah dengan kilau permata spektakuler"
+      },
+      {
+        id: "crystal_rose",
+        name: "Forever Rose",
+        price_coins: 850,
+        category: "Cewe",
+        tag: "3D Cute Pink",
+        accent_color: "#F43F5E",
+        secondary_color: "#FBCFE8",
+        glow_color: "rgba(244, 63, 94, 0.54)",
+        description: "Mawar pink 3D abadi bercahaya di dalam kubah kaca kristal berpita manis"
+      },
+      {
+        id: "glam_dryer",
+        name: "Glam Hairdryer",
+        price_coins: 900,
+        category: "Cewe",
+        tag: "Cute Pink",
+        accent_color: "#F472B6",
+        secondary_color: "#FDE68A",
+        glow_color: "rgba(244, 114, 182, 0.46)",
+        description: "Hairdryer kecantikan pink pearl dengan hembusan kilau manis"
+      },
+      {
+        id: "pink_parfum",
+        name: "Florette Parfum",
+        price_coins: 850,
+        category: "Cewe",
+        tag: "Cute Pink",
+        accent_color: "#EC4899",
+        secondary_color: "#FCE7F3",
+        glow_color: "rgba(236, 72, 153, 0.48)",
+        description: "Botol parfum kristal pink mewah dengan semprotan kilau bunga"
+      },
+      {
+        id: "cyber_keycap",
+        name: "Cyber Keycap",
+        price_coins: 600,
+        category: "Cowo",
+        tag: "3D Cool Men",
+        accent_color: "#38BDF8",
+        secondary_color: "#0F172A",
+        glow_color: "rgba(56, 189, 248, 0.54)",
+        description: "Tombol keyboard mekanik isometrik 3D dengan lampu RGB & hologram petir"
+      },
+      {
+        id: "executive_pen",
+        name: "Signature Fountain Pen",
+        price_coins: 800,
+        category: "Cowo",
+        tag: "3D Cool Men",
+        accent_color: "#94A3B8",
+        secondary_color: "#FACC15",
+        glow_color: "rgba(56, 189, 248, 0.5)",
+        description: "Pena tinta emas 18K & obsidian 3D dengan goresan cahaya neon biru"
+      },
+      {
+        id: "retro_cruiser",
+        name: "Chrome Cruiser",
+        price_coins: 1e3,
+        category: "Cowo",
+        tag: "3D Cool Men",
+        accent_color: "#3B82F6",
+        secondary_color: "#E2E8F0",
+        glow_color: "rgba(59, 130, 246, 0.56)",
+        description: "Mobil sport klasik 3D biru metalik, velg krom berputar & neon underglow"
+      },
+      {
+        id: "chrono_watch",
+        name: "Titanium Watch",
+        price_coins: 950,
+        category: "Cowo",
+        tag: "3D Cool Men",
+        accent_color: "#60A5FA",
+        secondary_color: "#CBD5E1",
+        glow_color: "rgba(96, 165, 250, 0.54)",
+        description: "Jam tangan mekanik titanium 3D dengan roda tourbillon & jarum berputar"
+      },
+      {
+        id: "fresh_socks_pink",
+        name: "Fresh Socks Pink Love",
+        price_coins: 650,
+        category: "Cewe",
+        tag: "3D Fresh Socks",
+        accent_color: "#F472B6",
+        secondary_color: "#FBCFE8",
+        glow_color: "rgba(244, 114, 182, 0.54)",
+        description: "Kaos kaki 3D gemas ala Fresh Socks berwarna pink pastel dengan pita & kilau love manis"
+      },
+      {
+        id: "fresh_socks_blue",
+        name: "Fresh Socks Blue Cool",
+        price_coins: 650,
+        category: "Cowo",
+        tag: "3D Fresh Socks",
+        accent_color: "#38BDF8",
+        secondary_color: "#1D4ED8",
+        glow_color: "rgba(56, 189, 248, 0.54)",
+        description: "Kaos kaki 3D keren ala Fresh Socks berwarna biru elektrik dengan garis sporty & emblem petir"
+      },
+      {
+        id: "fresh_socks_spiderman",
+        name: "Spider-Man Biru Merah",
+        price_coins: 800,
+        category: "Cowo",
+        tag: "3D Spider-Man",
+        accent_color: "#EF4444",
+        secondary_color: "#2563EB",
+        glow_color: "rgba(239, 68, 68, 0.54)",
+        description: "Fresh Socks & topeng Spider-Man 3D merah biru dengan jaring laba-laba berkilau untuk cowo"
+      },
+      {
+        id: "spidergwen",
+        name: "Fresh Socks Spider-Gwen",
+        price_coins: 800,
+        category: "Cewe",
+        tag: "3D Fresh Socks",
+        accent_color: "#EC4899",
+        secondary_color: "#67E8F9",
+        glow_color: "rgba(236, 72, 153, 0.54)",
+        description: "Kaos kaki Fresh Socks Spider-Gwen 3D putih pink pastel dengan jaring laba-laba, aksen cyan & emblem topeng Gwen"
       }
     ];
     const SERVER_GIFT_BY_ID = new Map(
@@ -5744,16 +7349,43 @@ async function createApp() {
           targetPlayer = data;
         }
         if (!targetPlayer) {
-          return res.json({ receivedCount: 0, summaryByGift: {}, recentGifts: [] });
+          return res.json({ receivedCount: 0, summaryByGift: {}, recentGifts: [], bagItems: [] });
         }
-        let { data: rows, error } = await sb.from("notifications").select("*").eq("type", "gift_received").or(`user_id.eq.${targetPlayer.id},to_player_id.eq.${targetPlayer.id}`).order("created_at", { ascending: false }).limit(200);
-        if (error && /column|schema cache|PGRST204/i.test(String(error.message || ""))) {
-          const retry = await sb.from("notifications").select("*").eq("type", "gift_received").eq("to_player_id", targetPlayer.id).order("created_at", { ascending: false }).limit(200);
-          rows = retry.data;
-          error = retry.error;
+        const [receivedRes, pinRes, orderRes, bagRows] = await Promise.all([
+          (async () => {
+            let { data: rows, error } = await sb.from("notifications").select("*").eq("type", "gift_received").or(`user_id.eq.${targetPlayer.id},to_player_id.eq.${targetPlayer.id}`).order("created_at", { ascending: false }).limit(200);
+            if (error && /column|schema cache|PGRST204/i.test(String(error.message || ""))) {
+              const retry = await sb.from("notifications").select("*").eq("type", "gift_received").eq("to_player_id", targetPlayer.id).order("created_at", { ascending: false }).limit(200);
+              rows = retry.data;
+              error = retry.error;
+            }
+            if (error) throw error;
+            return rows || [];
+          })(),
+          sb.from("notifications").select("message, created_at").eq("type", "gift_pin").eq("from_player_id", targetPlayer.id),
+          sb.from("notifications").select("message, created_at").eq("type", "gift_order").eq("from_player_id", targetPlayer.id).order("created_at", { ascending: false }).limit(1),
+          me && me.id === targetPlayer.id ? fetchPlayerGiftBagRows(sb, targetPlayer.id) : Promise.resolve([])
+        ]);
+        let giftOrder = [];
+        const orderRow = orderRes.data?.[0];
+        if (orderRow && typeof orderRow.message === "string") {
+          try {
+            const parsedOrder = JSON.parse(orderRow.message);
+            if (Array.isArray(parsedOrder)) {
+              giftOrder = parsedOrder.filter((id) => typeof id === "string" && id.trim().length > 0);
+            }
+          } catch {
+          }
         }
-        if (error) throw error;
-        const list = rows || [];
+        const orderIndexMap = new Map(giftOrder.map((id, idx) => [id, idx]));
+        const pinMap = /* @__PURE__ */ new Map();
+        for (const pRow of pinRes.data || []) {
+          if (typeof pRow.message === "string" && pRow.message) {
+            pinMap.set(pRow.message, pRow.created_at || (/* @__PURE__ */ new Date()).toISOString());
+          }
+        }
+        const selfCompact = compactPlayerForClient(normalizePlayer(targetPlayer));
+        const list = receivedRes;
         const fromIds = list.map((r) => r.from_player_id).filter(Boolean);
         const pMap = await getPlayersMap(sb, fromIds);
         const summaryByGift = {};
@@ -5764,30 +7396,207 @@ async function createApp() {
           if (!gid) continue;
           receivedCount += 1;
           summaryByGift[gid] = (summaryByGift[gid] || 0) + 1;
-          if (recentGifts.length < 40) {
-            const fromP = r.from_player_id ? pMap.get(r.from_player_id) || null : null;
-            const { cleanMessage, note } = parseGiftNotificationMessage(r.message);
-            recentGifts.push({
+          const { cleanMessage, note } = parseGiftNotificationMessage(r.message);
+          const rawMsgLower = String(r.message || "").toLowerCase();
+          const noteLower = String(note || "").toLowerCase();
+          const isSelfGiveaway = rawMsgLower.includes("[giveaway_self]") || rawMsgLower.includes("bagi-bagi gift") || noteLower.includes("hadiah bagi-bagi gift");
+          const isSelfAttributed = isSelfGiveaway || r.from_player_id === targetPlayer.id;
+          const fromP = isSelfAttributed ? null : r.from_player_id ? pMap.get(r.from_player_id) || null : null;
+          const pinnedAt = pinMap.get(r.id) || null;
+          recentGifts.push({
+            id: r.id,
+            gift_id: gid,
+            from_player_id: isSelfAttributed ? targetPlayer.id : r.from_player_id || "",
+            to_player_id: targetPlayer.id,
+            from_player: isSelfAttributed ? selfCompact : fromP ? compactPlayerForClient(fromP) : null,
+            note: isSelfAttributed ? null : note,
+            message: isSelfAttributed ? "" : cleanMessage,
+            created_at: r.created_at,
+            is_pinned: Boolean(pinnedAt),
+            pinned_at: pinnedAt,
+            item_kind: "received",
+            is_self_attributed: isSelfAttributed
+          });
+        }
+        const sortWithCustomOrder = (a, b) => {
+          const aIdx = orderIndexMap.has(a.id) ? orderIndexMap.get(a.id) : -1;
+          const bIdx = orderIndexMap.has(b.id) ? orderIndexMap.get(b.id) : -1;
+          if (aIdx !== -1 && bIdx !== -1) return aIdx - bIdx;
+          if (aIdx !== -1 && bIdx === -1) return b.is_pinned ? 1 : -1;
+          if (aIdx === -1 && bIdx !== -1) return a.is_pinned ? -1 : 1;
+          const ap = a.is_pinned ? 1 : 0;
+          const bp = b.is_pinned ? 1 : 0;
+          if (ap !== bp) return bp - ap;
+          if (ap && bp) {
+            return String(b.pinned_at || "").localeCompare(String(a.pinned_at || ""));
+          }
+          return String(b.created_at || "").localeCompare(String(a.created_at || ""));
+        };
+        recentGifts.sort(sortWithCustomOrder);
+        const isSelfViewer = Boolean(me && me.id === targetPlayer.id);
+        const bagCounts = {};
+        const bagItems = [];
+        if (isSelfViewer) {
+          for (const r of bagRows) {
+            const gid = resolveGiftIdFromRow(r);
+            if (!gid) continue;
+            bagCounts[gid] = (bagCounts[gid] || 0) + 1;
+            const pinnedAt = pinMap.get(r.id) || null;
+            bagItems.push({
               id: r.id,
               gift_id: gid,
-              from_player_id: r.from_player_id || "",
+              from_player_id: targetPlayer.id,
               to_player_id: targetPlayer.id,
-              from_player: fromP ? compactPlayerForClient(fromP) : null,
-              note,
-              message: cleanMessage,
-              created_at: r.created_at
+              from_player: selfCompact,
+              note: null,
+              message: r.message || "",
+              created_at: r.created_at,
+              is_pinned: Boolean(pinnedAt),
+              pinned_at: pinnedAt,
+              item_kind: "bag",
+              is_self_attributed: true
             });
           }
+          bagItems.sort(sortWithCustomOrder);
         }
-        const bagCounts = me && me.id === targetPlayer.id ? await fetchPlayerGiftBagCounts(sb, targetPlayer.id) : void 0;
         return res.json({
           receivedCount,
           summaryByGift,
-          recentGifts,
-          ...bagCounts !== void 0 ? { bagCounts } : {}
+          recentGifts: recentGifts.slice(0, 120),
+          giftOrder,
+          ...isSelfViewer ? { bagCounts, bagItems } : {}
         });
       } catch (err) {
         return res.status(500).json({ error: err?.message || "Gagal memuat riwayat gift" });
+      }
+    });
+    app.post("/api/gifts/reorder", async (req, res) => {
+      const sb = getSupabase();
+      if (!sb) return res.status(503).json({ error: "SUPABASE_NOT_CONFIGURED" });
+      try {
+        const me = await ensureOwnerAndResolvePlayer(sb, req);
+        const rawIds = Array.isArray(req.body?.ordered_ids) ? req.body.ordered_ids : [];
+        const orderedIds = Array.from(
+          new Set(
+            rawIds.filter((id) => typeof id === "string" && id.trim().length > 0).map((id) => id.trim())
+          )
+        ).slice(0, 250);
+        await sb.from("notifications").delete().eq("type", "gift_order").eq("from_player_id", me.id);
+        const serialized = JSON.stringify(orderedIds);
+        const payloads = [
+          {
+            user_id: me.id,
+            to_player_id: me.id,
+            from_player_id: me.id,
+            type: "gift_order",
+            title: "gift_order",
+            message: serialized,
+            is_read: true
+          },
+          {
+            to_player_id: me.id,
+            from_player_id: me.id,
+            type: "gift_order",
+            title: "gift_order",
+            message: serialized,
+            is_read: true
+          },
+          {
+            from_player_id: me.id,
+            type: "gift_order",
+            title: "gift_order",
+            message: serialized,
+            is_read: true
+          }
+        ];
+        let saved = false;
+        for (const payload of payloads) {
+          const { error } = await sb.from("notifications").insert(payload);
+          if (!error) {
+            saved = true;
+            break;
+          }
+          const msg = String(error.message || "");
+          if (!/column|schema cache|PGRST204|null value/i.test(msg)) {
+            throw error;
+          }
+        }
+        if (!saved) {
+          return res.status(500).json({ error: "Gagal menyimpan urutan gift" });
+        }
+        return res.json({ ok: true, giftOrder: orderedIds });
+      } catch (err) {
+        const status = typeof err?.status === "number" ? err.status : 500;
+        return res.status(status).json({ error: err?.message || "Gagal mengatur posisi gift" });
+      }
+    });
+    app.post("/api/gifts/pin", async (req, res) => {
+      const sb = getSupabase();
+      if (!sb) return res.status(503).json({ error: "SUPABASE_NOT_CONFIGURED" });
+      try {
+        const me = await ensureOwnerAndResolvePlayer(sb, req);
+        const giftRecordId = typeof req.body?.gift_record_id === "string" ? req.body.gift_record_id.trim() : "";
+        if (!isUuid(giftRecordId)) {
+          return res.status(400).json({ error: "ID gift tidak valid" });
+        }
+        const { data: row } = await sb.from("notifications").select("id, type, user_id, to_player_id, from_player_id").eq("id", giftRecordId).maybeSingle();
+        if (!row) return res.status(404).json({ error: "Gift tidak ditemukan" });
+        const ownsReceived = row.type === "gift_received" && (row.to_player_id === me.id || row.user_id === me.id);
+        const ownsBag = row.type === "gift_bag" && (row.from_player_id === me.id || row.to_player_id === me.id || row.user_id === me.id);
+        if (!ownsReceived && !ownsBag) {
+          return res.status(403).json({ error: "Kamu hanya bisa menyematkan gift milikmu sendiri" });
+        }
+        const { data: existingPins } = await sb.from("notifications").select("id").eq("type", "gift_pin").eq("from_player_id", me.id).eq("message", giftRecordId);
+        const forceUnpin = req.body?.unpin === true;
+        if (existingPins && existingPins.length > 0 || forceUnpin) {
+          await sb.from("notifications").delete().eq("type", "gift_pin").eq("from_player_id", me.id).eq("message", giftRecordId);
+          return res.json({ ok: true, is_pinned: false, pinned_at: null });
+        }
+        const { data: inserted, error: insErr } = await sb.from("notifications").insert({
+          user_id: null,
+          to_player_id: null,
+          from_player_id: me.id,
+          type: "gift_pin",
+          title: row.type,
+          message: giftRecordId,
+          post_id: null,
+          is_read: true
+        }).select("created_at").single();
+        if (insErr) throw insErr;
+        return res.json({
+          ok: true,
+          is_pinned: true,
+          pinned_at: inserted?.created_at || (/* @__PURE__ */ new Date()).toISOString()
+        });
+      } catch (err) {
+        const status = typeof err?.status === "number" ? err.status : 500;
+        return res.status(status).json({ error: err?.message || "Gagal menyematkan gift" });
+      }
+    });
+    app.delete("/api/gifts/:id", async (req, res) => {
+      const sb = getSupabase();
+      if (!sb) return res.status(503).json({ error: "SUPABASE_NOT_CONFIGURED" });
+      try {
+        const me = await ensureOwnerAndResolvePlayer(sb, req);
+        const giftRecordId = String(req.params.id || "").trim();
+        if (!isUuid(giftRecordId)) {
+          return res.status(400).json({ error: "ID gift tidak valid" });
+        }
+        const { data: row } = await sb.from("notifications").select("id, type, user_id, to_player_id, from_player_id").eq("id", giftRecordId).maybeSingle();
+        if (!row) return res.status(404).json({ error: "Gift tidak ditemukan" });
+        const ownsReceived = row.type === "gift_received" && (row.to_player_id === me.id || row.user_id === me.id);
+        const ownsBag = row.type === "gift_bag" && (row.from_player_id === me.id || row.to_player_id === me.id || row.user_id === me.id);
+        if (!ownsReceived && !ownsBag) {
+          return res.status(403).json({ error: "Kamu hanya bisa menghapus gift milikmu sendiri" });
+        }
+        await Promise.all([
+          sb.from("notifications").delete().eq("type", "gift_pin").eq("message", giftRecordId),
+          sb.from("notifications").delete().eq("id", giftRecordId)
+        ]);
+        return res.json({ ok: true, deletedId: giftRecordId });
+      } catch (err) {
+        const status = typeof err?.status === "number" ? err.status : 500;
+        return res.status(status).json({ error: err?.message || "Gagal menghapus gift" });
       }
     });
     app.post("/api/gifts/buy", async (req, res) => {
@@ -5950,6 +7759,20 @@ async function createApp() {
           message: baseNotifMsg,
           created_at: notif?.created_at || (/* @__PURE__ */ new Date()).toISOString()
         };
+        const nobarRoomId = typeof req.body?.nobar_room_id === "string" ? req.body.nobar_room_id.trim() : "";
+        if (nobarRoomId) {
+          try {
+            await triggerNobarSupportAnnouncement(sb, {
+              roomId: nobarRoomId,
+              kind: "gift",
+              senderRow: updatedSenderRow,
+              recipientRow,
+              gift,
+              note: cleanNote || null
+            });
+          } catch {
+          }
+        }
         return res.json({
           ok: true,
           gift,
@@ -5964,6 +7787,463 @@ async function createApp() {
         return res.status(status).json({ error: err?.message || "Gagal mengirim gift", code: err?.code });
       }
     });
+    app.get("/api/nobar/rooms", async (req, res) => {
+      const sb = getSupabase();
+      if (!sb) return res.status(503).json({ error: "SUPABASE_NOT_CONFIGURED" });
+      try {
+        await syncNobarFromDb(sb, 1500);
+        const viewer = await resolveViewerOrGuest(sb, req);
+        const publicRooms = Array.from(nobarRooms.values()).filter((r) => !r.is_closed && r.visibility === "public").sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+        const serialized = await serializeNobarRooms(sb, publicRooms, viewer, false);
+        return res.json({ rooms: serialized, server_now_ms: Date.now() });
+      } catch (err) {
+        const status = typeof err?.status === "number" ? err.status : 500;
+        return res.status(status).json({ error: err?.message || "Gagal memuat daftar room nobar" });
+      }
+    });
+    app.post("/api/nobar/rooms", async (req, res) => {
+      const sb = getSupabase();
+      if (!sb) return res.status(503).json({ error: "SUPABASE_NOT_CONFIGURED" });
+      try {
+        await ensureNobarLoaded(sb);
+        const me = await ensureOwnerAndResolvePlayer(sb, req);
+        const gate = await requireOwnerAndChannelGate(sb, me);
+        if (!gate.ok) {
+          return res.status(403).json({
+            error: "OWNER_GATE_REQUIRED",
+            message: gate.message,
+            follows_owner: gate.follows_owner,
+            joined_channel: gate.joined_channel
+          });
+        }
+        const parsedYt = parseYouTubeVideoUrl(String(req.body?.youtube_url || ""));
+        if (!parsedYt) {
+          return res.status(400).json({
+            error: "Hanya link video YouTube yang diperbolehkan untuk Nobar (contoh: youtube.com/watch?v=... atau youtu.be/...)"
+          });
+        }
+        const rawTitle = String(req.body?.title || "").replace(/[\r\n]+/g, " ").trim().slice(0, 80);
+        const title = rawTitle || `Bioskop ${me.name || me.username}`;
+        const visibility = req.body?.visibility === "private" ? "private" : "public";
+        const nowMs = Date.now();
+        const nowIso = new Date(nowMs).toISOString();
+        const room = {
+          id: crypto.randomUUID(),
+          code: generateNobarRoomCode(),
+          title,
+          host_player_id: me.id,
+          visibility,
+          video_id: parsedYt.videoId,
+          youtube_url: parsedYt.canonicalUrl,
+          playback_state: "paused",
+          anchor_position_sec: 0,
+          anchor_server_ms: nowMs,
+          playback_rate: 1,
+          created_at: nowIso,
+          updated_at: nowIso,
+          authorized_player_ids: [me.id],
+          active_viewers: { [me.id]: nowMs }
+        };
+        nobarRooms.set(room.id, room);
+        nobarCodeToRoomId.set(room.code, room.id);
+        nobarMessagesByRoom.set(room.id, []);
+        if (!nobarRoomViewers.has(room.id)) nobarRoomViewers.set(room.id, /* @__PURE__ */ new Set());
+        nobarRoomViewers.get(room.id).add(me.id);
+        if (!nobarAuthorizedPrivateAccess.has(room.id)) {
+          nobarAuthorizedPrivateAccess.set(room.id, /* @__PURE__ */ new Set());
+        }
+        nobarAuthorizedPrivateAccess.get(room.id).add(me.id);
+        await persistNobarRoom(sb, room);
+        const [serialized] = await serializeNobarRooms(sb, [room], me, true);
+        if (room.visibility === "public") {
+          broadcastToAll("nobar:lobby_updated", { room_id: room.id });
+        }
+        return res.json({ room: serialized, messages: [], server_now_ms: Date.now() });
+      } catch (err) {
+        const status = typeof err?.status === "number" ? err.status : 500;
+        return res.status(status).json({ error: err?.message || "Gagal membuat room nobar" });
+      }
+    });
+    app.post("/api/nobar/rooms/join-code", async (req, res) => {
+      const sb = getSupabase();
+      if (!sb) return res.status(503).json({ error: "SUPABASE_NOT_CONFIGURED" });
+      try {
+        await syncNobarFromDb(sb, 300);
+        const me = await ensureOwnerAndResolvePlayer(sb, req);
+        const code = String(req.body?.code || "").trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
+        if (!code || code.length < 4) {
+          return res.status(400).json({ error: "Masukkan kode room yang valid" });
+        }
+        const roomId = nobarCodeToRoomId.get(code);
+        const room = roomId ? nobarRooms.get(roomId) : void 0;
+        if (!room || room.is_closed) {
+          return res.status(404).json({ error: "Kode room tidak ditemukan atau bioskop sudah ditutup" });
+        }
+        if (!nobarAuthorizedPrivateAccess.has(room.id)) {
+          nobarAuthorizedPrivateAccess.set(room.id, /* @__PURE__ */ new Set());
+        }
+        nobarAuthorizedPrivateAccess.get(room.id).add(me.id);
+        const authSet = new Set(room.authorized_player_ids || []);
+        authSet.add(me.id);
+        room.authorized_player_ids = Array.from(authSet).slice(-250);
+        markNobarViewerActive(room, me.id);
+        await persistNobarRoom(sb, room);
+        const [[serialized], messages] = await Promise.all([
+          serializeNobarRooms(sb, [room], me, true),
+          serializeNobarMessages(sb, room.id, me)
+        ]);
+        broadcastToNobarRoom(room.id, "nobar:viewer_update", {
+          room_id: room.id,
+          viewer_count: serialized.viewer_count,
+          viewers: serialized.viewers || []
+        });
+        if (room.visibility === "public") {
+          broadcastToAll("nobar:lobby_updated", { room_id: room.id });
+        }
+        return res.json({ room: serialized, messages, server_now_ms: Date.now() });
+      } catch (err) {
+        const status = typeof err?.status === "number" ? err.status : 500;
+        return res.status(status).json({ error: err?.message || "Gagal bergabung ke room" });
+      }
+    });
+    app.get("/api/nobar/rooms/:id", async (req, res) => {
+      const sb = getSupabase();
+      if (!sb) return res.status(503).json({ error: "SUPABASE_NOT_CONFIGURED" });
+      try {
+        await syncNobarFromDb(sb, 1e3);
+        const viewer = await resolveViewerOrGuest(sb, req);
+        const roomId = String(req.params.id || "").trim();
+        const room = nobarRooms.get(roomId);
+        if (!room || room.is_closed) {
+          return res.status(404).json({ error: "Room nobar tidak ditemukan atau sudah berakhir" });
+        }
+        if (room.visibility === "private") {
+          const canEnterPrivate = Boolean(
+            viewer && (viewer.id === room.host_player_id || isUnlimitedOwner(viewer) || nobarAuthorizedPrivateAccess.get(room.id)?.has(viewer.id) || room.authorized_player_ids?.includes(viewer.id))
+          );
+          if (!canEnterPrivate) {
+            return res.status(403).json({
+              error: "Room private hanya bisa dimasuki lewat kode room"
+            });
+          }
+        }
+        if (req.query.hb === "1" && viewer?.id) {
+          const viewerChanged = markNobarViewerActive(room, viewer.id);
+          const lastVPersist = nobarHeartbeatLastPersist.get(`v:${room.id}`) || 0;
+          if (viewerChanged || Date.now() - lastVPersist > 6e3) {
+            nobarHeartbeatLastPersist.set(`v:${room.id}`, Date.now());
+            await persistNobarRoom(sb, room);
+          }
+          if (viewerChanged) {
+            const [tempSer] = await serializeNobarRooms(sb, [room], viewer, true);
+            if (tempSer) {
+              broadcastToNobarRoom(room.id, "nobar:viewer_update", {
+                room_id: room.id,
+                viewer_count: tempSer.viewer_count,
+                viewers: tempSer.viewers || []
+              });
+            }
+          }
+        }
+        const [[serialized], messages] = await Promise.all([
+          serializeNobarRooms(sb, [room], viewer, true),
+          serializeNobarMessages(sb, room.id, viewer)
+        ]);
+        return res.json({ room: serialized, messages, server_now_ms: Date.now() });
+      } catch (err) {
+        const status = typeof err?.status === "number" ? err.status : 500;
+        return res.status(status).json({ error: err?.message || "Gagal memuat room nobar" });
+      }
+    });
+    app.post("/api/nobar/rooms/:id/join", async (req, res) => {
+      const sb = getSupabase();
+      if (!sb) return res.status(503).json({ error: "SUPABASE_NOT_CONFIGURED" });
+      try {
+        await syncNobarFromDb(sb, 250);
+        const me = await ensureOwnerAndResolvePlayer(sb, req);
+        const roomId = String(req.params.id || "").trim();
+        const room = nobarRooms.get(roomId);
+        if (!room || room.is_closed) {
+          return res.status(404).json({ error: "Room nobar tidak ditemukan atau sudah ditutup" });
+        }
+        if (room.visibility === "private") {
+          const providedCode = String(req.body?.code || "").trim().toUpperCase();
+          const allowed = me.id === room.host_player_id || isUnlimitedOwner(me) || nobarAuthorizedPrivateAccess.get(room.id)?.has(me.id) || room.authorized_player_ids?.includes(me.id) || providedCode && providedCode === room.code;
+          if (!allowed) {
+            return res.status(403).json({ error: "Masukkan kode room untuk masuk ke room private" });
+          }
+          if (!nobarAuthorizedPrivateAccess.has(room.id)) {
+            nobarAuthorizedPrivateAccess.set(room.id, /* @__PURE__ */ new Set());
+          }
+          nobarAuthorizedPrivateAccess.get(room.id).add(me.id);
+          const authSet = new Set(room.authorized_player_ids || []);
+          authSet.add(me.id);
+          room.authorized_player_ids = Array.from(authSet).slice(-250);
+        }
+        markNobarViewerActive(room, me.id);
+        await persistNobarRoom(sb, room);
+        const [[serialized], messages] = await Promise.all([
+          serializeNobarRooms(sb, [room], me, true),
+          serializeNobarMessages(sb, room.id, me)
+        ]);
+        broadcastToNobarRoom(room.id, "nobar:viewer_update", {
+          room_id: room.id,
+          viewer_count: serialized.viewer_count,
+          viewers: serialized.viewers || []
+        });
+        if (room.visibility === "public") {
+          broadcastToAll("nobar:lobby_updated", { room_id: room.id });
+        }
+        return res.json({ room: serialized, messages, server_now_ms: Date.now() });
+      } catch (err) {
+        const status = typeof err?.status === "number" ? err.status : 500;
+        return res.status(status).json({ error: err?.message || "Gagal bergabung ke room nobar" });
+      }
+    });
+    app.post("/api/nobar/rooms/:id/leave", async (req, res) => {
+      const sb = getSupabase();
+      if (!sb) return res.status(503).json({ error: "SUPABASE_NOT_CONFIGURED" });
+      try {
+        await syncNobarFromDb(sb, 500);
+        const me = await ensureOwnerAndResolvePlayer(sb, req);
+        const roomId = String(req.params.id || "").trim();
+        const room = nobarRooms.get(roomId);
+        if (!room) return res.json({ ok: true });
+        removeNobarViewerActive(room, me.id);
+        await persistNobarRoom(sb, room);
+        const [serialized] = await serializeNobarRooms(sb, [room], me, true);
+        broadcastToNobarRoom(room.id, "nobar:viewer_update", {
+          room_id: room.id,
+          viewer_count: serialized.viewer_count,
+          viewers: serialized.viewers || []
+        });
+        if (room.visibility === "public") {
+          broadcastToAll("nobar:lobby_updated", { room_id: room.id });
+        }
+        return res.json({ ok: true });
+      } catch (err) {
+        const status = typeof err?.status === "number" ? err.status : 500;
+        return res.status(status).json({ error: err?.message || "Gagal keluar room nobar" });
+      }
+    });
+    app.post("/api/nobar/rooms/:id/control", async (req, res) => {
+      const sb = getSupabase();
+      if (!sb) return res.status(503).json({ error: "SUPABASE_NOT_CONFIGURED" });
+      try {
+        await syncNobarFromDb(sb, 250);
+        const me = await ensureOwnerAndResolvePlayer(sb, req);
+        const roomId = String(req.params.id || "").trim();
+        const room = nobarRooms.get(roomId);
+        if (!room || room.is_closed) {
+          return res.status(404).json({ error: "Room nobar tidak ditemukan" });
+        }
+        const result = await applyNobarControlAction(sb, room, me.id, req.body || {});
+        if (!result.ok) {
+          return res.status(result.status).json({ error: result.error });
+        }
+        return res.json({ ok: true, room: result.room, server_now_ms: result.server_now_ms });
+      } catch (err) {
+        const status = typeof err?.status === "number" ? err.status : 500;
+        return res.status(status).json({ error: err?.message || "Gagal mengontrol pemutaran" });
+      }
+    });
+    app.delete("/api/nobar/rooms/:id", async (req, res) => {
+      const sb = getSupabase();
+      if (!sb) return res.status(503).json({ error: "SUPABASE_NOT_CONFIGURED" });
+      try {
+        await syncNobarFromDb(sb, 250);
+        const me = await ensureOwnerAndResolvePlayer(sb, req);
+        const roomId = String(req.params.id || "").trim();
+        const room = nobarRooms.get(roomId);
+        if (!room || room.is_closed) {
+          return res.status(404).json({ error: "Room nobar tidak ditemukan" });
+        }
+        if (room.host_player_id !== me.id && !isUnlimitedOwner(me)) {
+          return res.status(403).json({ error: "Hanya host atau owner yang dapat menutup room" });
+        }
+        room.is_closed = true;
+        room.updated_at = (/* @__PURE__ */ new Date()).toISOString();
+        nobarRooms.delete(room.id);
+        nobarCodeToRoomId.delete(room.code.toUpperCase());
+        await persistNobarRoom(sb, room);
+        broadcastToNobarRoom(room.id, "nobar:closed", {
+          room_id: room.id,
+          closed_by: me.username
+        });
+        nobarRoomViewers.delete(room.id);
+        nobarRoomSockets.delete(room.id);
+        nobarAuthorizedPrivateAccess.delete(room.id);
+        if (room.visibility === "public") {
+          broadcastToAll("nobar:lobby_updated", { room_id: room.id });
+        }
+        return res.json({ ok: true });
+      } catch (err) {
+        const status = typeof err?.status === "number" ? err.status : 500;
+        return res.status(status).json({ error: err?.message || "Gagal menutup room nobar" });
+      }
+    });
+    app.post("/api/nobar/rooms/:id/messages", async (req, res) => {
+      const sb = getSupabase();
+      if (!sb) return res.status(503).json({ error: "SUPABASE_NOT_CONFIGURED" });
+      try {
+        await syncNobarFromDb(sb, 250);
+        const me = await ensureOwnerAndResolvePlayer(sb, req);
+        const gate = await requireOwnerAndChannelGate(sb, me);
+        if (!gate.ok) {
+          return res.status(403).json({
+            error: "OWNER_GATE_REQUIRED",
+            message: gate.message,
+            follows_owner: gate.follows_owner,
+            joined_channel: gate.joined_channel
+          });
+        }
+        const roomId = String(req.params.id || "").trim();
+        const room = nobarRooms.get(roomId);
+        if (!room || room.is_closed) {
+          return res.status(404).json({ error: "Room nobar tidak ditemukan" });
+        }
+        if (room.visibility === "private" && me.id !== room.host_player_id && !isUnlimitedOwner(me) && !nobarAuthorizedPrivateAccess.get(room.id)?.has(me.id) && !room.authorized_player_ids?.includes(me.id)) {
+          return res.status(403).json({ error: "Akses room private ditolak" });
+        }
+        const text = String(req.body?.text || "").trim().slice(0, 600);
+        if (!text) {
+          return res.status(400).json({ error: "Pesan tidak boleh kosong" });
+        }
+        const replyToId = typeof req.body?.reply_to_id === "string" && req.body.reply_to_id.trim() ? req.body.reply_to_id.trim() : null;
+        const roomMsgs = nobarMessagesByRoom.get(room.id) || [];
+        const replyOrig = replyToId ? roomMsgs.find((m) => m.id === replyToId) || null : null;
+        const msg = {
+          id: crypto.randomUUID(),
+          room_id: room.id,
+          player_id: me.id,
+          text,
+          kind: "chat",
+          reply_to_id: replyOrig ? replyOrig.id : null,
+          created_at: (/* @__PURE__ */ new Date()).toISOString()
+        };
+        roomMsgs.push(msg);
+        if (roomMsgs.length > 250) roomMsgs.shift();
+        nobarMessagesByRoom.set(room.id, roomMsgs);
+        await persistNobarMessage(sb, msg);
+        const pMap = await fetchNobarPlayerMap(
+          sb,
+          replyOrig ? [me.id, replyOrig.player_id] : [me.id],
+          me
+        );
+        const sender = pMap.get(me.id) || attachPresenceToPlayer(compactPlayerForClient(me), me);
+        const replySender = replyOrig ? pMap.get(replyOrig.player_id) : null;
+        const serializedMsg = {
+          ...msg,
+          sender,
+          reply_to: replyOrig ? {
+            id: replyOrig.id,
+            player_id: replyOrig.player_id,
+            sender_name: replySender?.name || "Pengguna",
+            sender_username: replySender?.username || "user",
+            text: replyOrig.text
+          } : null,
+          reactions: []
+        };
+        broadcastToNobarRoom(room.id, "nobar:message:new", {
+          room_id: room.id,
+          message: serializedMsg
+        });
+        return res.json({ message: serializedMsg });
+      } catch (err) {
+        const status = typeof err?.status === "number" ? err.status : 500;
+        return res.status(status).json({ error: err?.message || "Gagal mengirim pesan nobar" });
+      }
+    });
+    app.delete("/api/nobar/rooms/:id/messages/:msgId", async (req, res) => {
+      const sb = getSupabase();
+      if (!sb) return res.status(503).json({ error: "SUPABASE_NOT_CONFIGURED" });
+      try {
+        await syncNobarFromDb(sb, 250);
+        const me = await ensureOwnerAndResolvePlayer(sb, req);
+        const roomId = String(req.params.id || "").trim();
+        const msgId = String(req.params.msgId || "").trim();
+        const room = nobarRooms.get(roomId);
+        if (!room || room.is_closed) {
+          return res.status(404).json({ error: "Room nobar tidak ditemukan" });
+        }
+        const roomMsgs = nobarMessagesByRoom.get(room.id) || [];
+        const target = roomMsgs.find((m) => m.id === msgId);
+        if (!target) {
+          return res.status(404).json({ error: "Pesan tidak ditemukan" });
+        }
+        const canDelete = target.player_id === me.id || room.host_player_id === me.id || isUnlimitedOwner(me);
+        if (!canDelete) {
+          return res.status(403).json({ error: "Tidak memiliki izin menghapus pesan ini" });
+        }
+        nobarRecentlyDeletedMsgIds.set(msgId, Date.now());
+        nobarMessagesByRoom.set(
+          room.id,
+          roomMsgs.filter((m) => m.id !== msgId)
+        );
+        nobarReactionsByMsg.delete(msgId);
+        await deletePersistedNobarMessage(sb, msgId);
+        broadcastToNobarRoom(room.id, "nobar:message:deleted", {
+          room_id: room.id,
+          message_id: msgId
+        });
+        return res.json({ ok: true, message_id: msgId });
+      } catch (err) {
+        const status = typeof err?.status === "number" ? err.status : 500;
+        return res.status(status).json({ error: err?.message || "Gagal menghapus pesan nobar" });
+      }
+    });
+    app.post("/api/nobar/rooms/:id/messages/:msgId/react", async (req, res) => {
+      const sb = getSupabase();
+      if (!sb) return res.status(503).json({ error: "SUPABASE_NOT_CONFIGURED" });
+      try {
+        await syncNobarFromDb(sb, 250);
+        const me = await ensureOwnerAndResolvePlayer(sb, req);
+        const roomId = String(req.params.id || "").trim();
+        const msgId = String(req.params.msgId || "").trim();
+        const room = nobarRooms.get(roomId);
+        if (!room || room.is_closed) {
+          return res.status(404).json({ error: "Room nobar tidak ditemukan" });
+        }
+        const roomMsgs = nobarMessagesByRoom.get(room.id) || [];
+        const target = roomMsgs.find((m) => m.id === msgId);
+        if (!target) {
+          return res.status(404).json({ error: "Pesan tidak ditemukan" });
+        }
+        const rawEmoji = typeof req.body?.emoji === "string" ? req.body.emoji.trim().slice(0, 16) : "";
+        if (!rawEmoji) {
+          return res.status(400).json({ error: "Emoji reaction wajib diisi" });
+        }
+        let msgReactMap = nobarReactionsByMsg.get(msgId);
+        if (!msgReactMap) {
+          msgReactMap = /* @__PURE__ */ new Map();
+          nobarReactionsByMsg.set(msgId, msgReactMap);
+        }
+        const existingSet = msgReactMap.get(rawEmoji);
+        const alreadySame = Boolean(existingSet?.has(me.id));
+        for (const [em, pidSet] of msgReactMap.entries()) {
+          pidSet.delete(me.id);
+          if (pidSet.size === 0) msgReactMap.delete(em);
+        }
+        if (!alreadySame) {
+          if (!msgReactMap.has(rawEmoji)) msgReactMap.set(rawEmoji, /* @__PURE__ */ new Set());
+          msgReactMap.get(rawEmoji).add(me.id);
+        }
+        nobarRecentLocalReactMs.set(msgId, Date.now());
+        await persistNobarMsgReactionState(sb, msgId, room.id);
+        const allSerialized = await serializeNobarMessages(sb, room.id, me);
+        const updatedMsg = allSerialized.find((m) => m.id === msgId);
+        if (updatedMsg) {
+          broadcastToNobarRoom(room.id, "nobar:message:updated", {
+            room_id: room.id,
+            message: updatedMsg
+          });
+        }
+        return res.json({ message: updatedMsg });
+      } catch (err) {
+        const status = typeof err?.status === "number" ? err.status : 500;
+        return res.status(status).json({ error: err?.message || "Gagal memberi reaction pesan" });
+      }
+    });
     app.use((err, _req, res, _next) => {
       console.error("[express error]", err);
       if (res.headersSent) return;
@@ -5976,14 +8256,25 @@ async function createApp() {
 }
 async function startServer() {
   const app = await createApp();
-  if (process.env.NODE_ENV === "production") {
-    const distDir = path.resolve(process.cwd(), "dist");
-    app.use(express.static(distDir));
+  const isRunningUnderTsx = process.execArgv.some((arg) => arg.includes("tsx")) || process.argv.some((arg) => arg.includes("tsx")) || process.env.npm_lifecycle_event === "dev";
+  const serverDir = path.dirname(fileURLToPath(import.meta.url));
+  const cwdDistDir = path.resolve(process.cwd(), "dist");
+  const localDistDir = path.resolve(serverDir, "dist");
+  const distDir = fs.existsSync(path.join(cwdDistDir, "index.html")) ? cwdDistDir : localDistDir;
+  const distIndexPath = path.join(distDir, "index.html");
+  const isProdMode = process.env.NODE_ENV === "production" || !isRunningUnderTsx && (Boolean(process.env.K_SERVICE || process.env.K_REVISION) || fs.existsSync(distIndexPath));
+  if (isProdMode) {
+    if (fs.existsSync(distDir)) {
+      app.use(express.static(distDir));
+    }
     app.get("*", (req, res, next) => {
       if (req.path.startsWith("/api/") || req.path.startsWith("/uploads/")) {
         return next();
       }
-      return res.sendFile(path.join(distDir, "index.html"));
+      if (!fs.existsSync(distIndexPath)) {
+        return res.status(200).send("OK");
+      }
+      return res.sendFile(distIndexPath);
     });
   } else {
     const vitePkg = "vite";
@@ -5996,21 +8287,253 @@ async function startServer() {
   }
   const server = http.createServer(app);
   const wss = new WebSocketServer({ server, path: "/ws" });
+  wss.on("error", (err) => {
+    console.warn("[wss] WebSocketServer warning:", err?.message || err);
+  });
+  const sbRealtime = getSupabase();
+  const wsPlayerNameCache = /* @__PURE__ */ new Map();
   wss.on("connection", (ws, req) => {
+    ws.on("error", () => {
+    });
     const url = new URL(req.url || "/ws", `http://${req.headers.host || "localhost"}`);
     const playerId = url.searchParams.get("playerId");
     if (playerId && isUuid(playerId)) {
+      const wasOnline = isPlayerOnline(playerId);
       if (!wsClients.has(playerId)) wsClients.set(playerId, /* @__PURE__ */ new Set());
       wsClients.get(playerId).add(ws);
+      if (!wasOnline && sbRealtime) {
+        void broadcastPresenceUpdate(sbRealtime, playerId);
+      }
+      ws.on("message", async (raw) => {
+        try {
+          const parsed = JSON.parse(String(raw || ""));
+          if (!parsed || typeof parsed !== "object") return;
+          if (parsed.event === "ping") {
+            playerLastSeenMap.set(playerId, (/* @__PURE__ */ new Date()).toISOString());
+            if (ws.readyState === WebSocket.OPEN) {
+              ws.send(
+                JSON.stringify({
+                  event: "pong",
+                  payload: {
+                    server_now_ms: Date.now(),
+                    client_ts: parsed.payload && typeof parsed.payload === "object" ? parsed.payload.client_ts ?? null : null
+                  }
+                })
+              );
+            }
+            return;
+          }
+          if (parsed.event === "nobar:subscribe" && parsed.payload && typeof parsed.payload === "object") {
+            const roomId = String(parsed.payload.room_id || "").trim();
+            if (!roomId || !sbRealtime) return;
+            await syncNobarFromDb(sbRealtime, 300);
+            const room = nobarRooms.get(roomId);
+            if (!room || room.is_closed) {
+              if (ws.readyState === WebSocket.OPEN) {
+                ws.send(JSON.stringify({ event: "nobar:closed", payload: { room_id: roomId } }));
+              }
+              return;
+            }
+            if (room.visibility === "private" && room.host_player_id !== playerId && !nobarAuthorizedPrivateAccess.get(roomId)?.has(playerId) && !room.authorized_player_ids?.includes(playerId)) {
+              return;
+            }
+            if (!nobarRoomSockets.has(roomId)) nobarRoomSockets.set(roomId, /* @__PURE__ */ new Set());
+            nobarRoomSockets.get(roomId).add(ws);
+            const viewerChanged = markNobarViewerActive(room, playerId);
+            if (viewerChanged) {
+              void persistNobarRoom(sbRealtime, room);
+            }
+            const [serialized] = await serializeNobarRooms(sbRealtime, [room], { id: playerId }, true);
+            if (ws.readyState === WebSocket.OPEN) {
+              ws.send(
+                JSON.stringify({
+                  event: "nobar:sync",
+                  payload: {
+                    room: serialized,
+                    server_now_ms: Date.now(),
+                    actor_id: room.host_player_id,
+                    action: "subscribe"
+                  }
+                })
+              );
+            }
+            if (viewerChanged) {
+              broadcastToNobarRoom(roomId, "nobar:viewer_update", {
+                room_id: roomId,
+                viewer_count: serialized.viewer_count,
+                viewers: serialized.viewers || []
+              });
+              if (room.visibility === "public") {
+                broadcastToAll("nobar:lobby_updated", { room_id: roomId });
+              }
+            }
+            return;
+          }
+          if (parsed.event === "nobar:unsubscribe" && parsed.payload && typeof parsed.payload === "object") {
+            const roomId = String(parsed.payload.room_id || "").trim();
+            if (!roomId) return;
+            nobarRoomSockets.get(roomId)?.delete(ws);
+            const stillHasSocket = Array.from(nobarRoomSockets.get(roomId) || []).some(
+              (sock) => wsClients.get(playerId)?.has(sock)
+            );
+            if (!stillHasSocket) {
+              const room = nobarRooms.get(roomId);
+              if (room && sbRealtime) {
+                removeNobarViewerActive(room, playerId);
+                void persistNobarRoom(sbRealtime, room);
+                const [serialized] = await serializeNobarRooms(sbRealtime, [room], { id: playerId }, true);
+                broadcastToNobarRoom(roomId, "nobar:viewer_update", {
+                  room_id: roomId,
+                  viewer_count: serialized.viewer_count,
+                  viewers: serialized.viewers || []
+                });
+                if (room.visibility === "public") {
+                  broadcastToAll("nobar:lobby_updated", { room_id: roomId });
+                }
+              } else {
+                nobarRoomViewers.get(roomId)?.delete(playerId);
+              }
+            }
+            return;
+          }
+          if (parsed.event === "nobar:control" && parsed.payload && typeof parsed.payload === "object") {
+            const p = parsed.payload;
+            const roomId = String(p.room_id || "").trim();
+            if (!roomId || !sbRealtime) return;
+            await ensureNobarLoaded(sbRealtime);
+            const room = nobarRooms.get(roomId);
+            if (!room || room.is_closed) return;
+            await applyNobarControlAction(sbRealtime, room, playerId, p);
+            return;
+          }
+          if (parsed.event === "nobar:heartbeat" && parsed.payload && typeof parsed.payload === "object") {
+            const p = parsed.payload;
+            const roomId = String(p.room_id || "").trim();
+            if (!roomId || !sbRealtime) return;
+            await ensureNobarLoaded(sbRealtime);
+            const room = nobarRooms.get(roomId);
+            if (!room || room.is_closed || room.host_player_id !== playerId) return;
+            const reportedPos = Number(p.position_sec);
+            if (!Number.isFinite(reportedPos) || reportedPos < 0) return;
+            const reportedState = p.playback_state === "playing" || p.playback_state === "paused" ? p.playback_state : room.playback_state;
+            const nowMs = Date.now();
+            const expectedPos = computeNobarPositionSec(room, nowMs);
+            if (Math.abs(reportedPos - expectedPos) > 0.65 || reportedState !== room.playback_state) {
+              room.anchor_position_sec = Math.min(86400, Math.round(reportedPos * 1e3) / 1e3);
+              room.anchor_server_ms = nowMs;
+              room.playback_state = reportedState;
+              room.updated_at = new Date(nowMs).toISOString();
+              const lastPersist = nobarHeartbeatLastPersist.get(room.id) || 0;
+              if (nowMs - lastPersist > 5e3) {
+                nobarHeartbeatLastPersist.set(room.id, nowMs);
+                void persistNobarRoom(sbRealtime, room);
+              }
+              const [serialized] = await serializeNobarRooms(sbRealtime, [room], { id: playerId }, true);
+              broadcastToNobarRoom(room.id, "nobar:sync", {
+                room: serialized,
+                server_now_ms: nowMs,
+                actor_id: playerId,
+                action: "heartbeat"
+              });
+            }
+            return;
+          }
+          if (parsed.event === "nobar:typing" && parsed.payload && typeof parsed.payload === "object") {
+            const p = parsed.payload;
+            const roomId = String(p.room_id || "").trim();
+            if (!roomId) return;
+            const isTyping = Boolean(p.is_typing);
+            let senderName = wsPlayerNameCache.get(playerId) || "";
+            if (!senderName && sbRealtime) {
+              const { data: pr } = await sbRealtime.from("players").select("name, username").eq("id", playerId).maybeSingle();
+              senderName = pr?.name || pr?.username || "Penonton";
+              wsPlayerNameCache.set(playerId, senderName);
+            }
+            broadcastToNobarRoom(roomId, "nobar:typing", {
+              room_id: roomId,
+              sender_id: playerId,
+              sender_name: senderName || "Penonton",
+              is_typing: isTyping
+            });
+            return;
+          }
+          if (parsed.event === "chat:typing" && parsed.payload && typeof parsed.payload === "object") {
+            const p = parsed.payload;
+            const isTyping = Boolean(p.is_typing);
+            let senderName = wsPlayerNameCache.get(playerId) || "";
+            if (!senderName && sbRealtime) {
+              const { data: pr } = await sbRealtime.from("players").select("name, username").eq("id", playerId).maybeSingle();
+              senderName = pr?.name || pr?.username || "Seseorang";
+              wsPlayerNameCache.set(playerId, senderName);
+            }
+            if (isUuid(p.receiver_id)) {
+              broadcastToPlayer(String(p.receiver_id), "chat:typing", {
+                sender_id: playerId,
+                sender_name: senderName || "Seseorang",
+                receiver_id: String(p.receiver_id),
+                is_typing: isTyping
+              });
+            } else if (isUuid(p.group_id) && sbRealtime) {
+              const { data: members } = await sbRealtime.from("group_members").select("player_id").eq("group_id", String(p.group_id));
+              const isMember = (members || []).some((m) => m.player_id === playerId);
+              if (isMember) {
+                for (const m of members || []) {
+                  if (m.player_id !== playerId) {
+                    broadcastToPlayer(m.player_id, "chat:typing", {
+                      sender_id: playerId,
+                      sender_name: senderName || "Anggota",
+                      group_id: String(p.group_id),
+                      is_typing: isTyping
+                    });
+                  }
+                }
+              }
+            }
+          }
+        } catch {
+        }
+      });
       ws.on("close", () => {
+        for (const [rId, sockSet] of nobarRoomSockets.entries()) {
+          if (!sockSet.has(ws)) continue;
+          sockSet.delete(ws);
+          if (sockSet.size === 0) nobarRoomSockets.delete(rId);
+          const remainingForPlayer = Array.from(sockSet).some(
+            (s) => wsClients.get(playerId)?.has(s) && s !== ws
+          );
+          if (!remainingForPlayer) {
+            nobarRoomViewers.get(rId)?.delete(playerId);
+            const room = nobarRooms.get(rId);
+            if (room && sbRealtime) {
+              void serializeNobarRooms(sbRealtime, [room], { id: playerId }, true).then(([serialized]) => {
+                if (!serialized) return;
+                broadcastToNobarRoom(rId, "nobar:viewer_update", {
+                  room_id: rId,
+                  viewer_count: serialized.viewer_count,
+                  viewers: serialized.viewers || []
+                });
+                if (room.visibility === "public") {
+                  broadcastToAll("nobar:lobby_updated", { room_id: rId });
+                }
+              }).catch(() => {
+              });
+            }
+          }
+        }
         wsClients.get(playerId)?.delete(ws);
         if (wsClients.get(playerId)?.size === 0) {
           wsClients.delete(playerId);
+          const offlineAt = (/* @__PURE__ */ new Date()).toISOString();
+          if (sbRealtime) {
+            void persistLastSeen(sbRealtime, playerId, offlineAt).then(() => broadcastPresenceUpdate(sbRealtime, playerId)).catch(() => {
+            });
+          } else {
+            playerLastSeenMap.set(playerId, offlineAt);
+          }
         }
       });
     }
   });
-  const sbRealtime = getSupabase();
   if (sbRealtime) {
     try {
       sbRealtime.channel("nz-server-db-realtime").on("postgres_changes", { event: "*", schema: "public", table: "broadcasts" }, () => {
@@ -6019,15 +8542,51 @@ async function startServer() {
         broadcastToAll("owner_panel:updated", { reason: "supabase_realtime_giveaway" });
       }).on("postgres_changes", { event: "*", schema: "public", table: "giveaway_claims" }, () => {
         broadcastToAll("owner_panel:updated", { reason: "supabase_realtime_claim" });
-      }).subscribe();
+      }).subscribe((status, err) => {
+        if (err) {
+          console.warn("[sbRealtime] subscription warning:", status, err?.message || err);
+        }
+      });
     } catch {
     }
   }
-  server.listen(PORT, "0.0.0.0", () => {
-    console.log(`Nongkrong Zone server listening on http://0.0.0.0:${PORT}`);
+  let activeListenPort = PORT;
+  let retriedFallbackPort = false;
+  server.on("error", (err) => {
+    if (err?.code === "EADDRINUSE" && !retriedFallbackPort && CLI_PORT_ARG === null && activeListenPort === 8080) {
+      retriedFallbackPort = true;
+      activeListenPort = 3e3;
+      console.warn("[server] Port 8080 already in use (reverse proxy); falling back to port 3000");
+      setTimeout(() => {
+        server.listen(activeListenPort, "0.0.0.0", () => {
+          console.log(`Nongkrong Zone server listening on http://0.0.0.0:${activeListenPort}`);
+        });
+      }, 50);
+      return;
+    }
+    console.error("[server] Listen error:", err);
+    process.exit(1);
   });
+  server.listen(activeListenPort, "0.0.0.0", () => {
+    console.log(`Nongkrong Zone server listening on http://0.0.0.0:${activeListenPort}`);
+  });
+  const gracefulShutdown = () => {
+    try {
+      wss.close();
+    } catch {
+    }
+    server.close(() => {
+      process.exit(0);
+    });
+    setTimeout(() => process.exit(0), 2500).unref();
+  };
+  process.once("SIGTERM", gracefulShutdown);
+  process.once("SIGINT", gracefulShutdown);
 }
 if (!IS_SERVERLESS) {
+  process.on("unhandledRejection", (reason) => {
+    console.error("[server unhandledRejection]", reason);
+  });
   startServer().catch((err) => {
     console.error("Failed to start server:", err);
     process.exit(1);

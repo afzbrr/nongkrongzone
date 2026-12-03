@@ -1,5 +1,7 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
+  ArrowDown,
+  ArrowUp,
   Camera,
   Check,
   Clock,
@@ -78,6 +80,7 @@ export const CreateModal: React.FC<CreateModalProps> = ({
   // Post state
   const [postKind, setPostKind] = useState<MediaChoice>('text');
   const [caption, setCaption] = useState('');
+  const [textPosition, setTextPosition] = useState<'top' | 'bottom'>('bottom');
   const [postMediaUrl, setPostMediaUrl] = useState('');
   const [urlInput, setUrlInput] = useState('');
   const [showUrlInput, setShowUrlInput] = useState(false);
@@ -303,6 +306,7 @@ export const CreateModal: React.FC<CreateModalProps> = ({
             caption: caption.trim(),
             media_urls: [postMediaUrl.trim()],
             media_type: postKind,
+            text_position: textPosition,
           });
         }
         onCreatedPost(createdRes.post);
@@ -530,6 +534,48 @@ export const CreateModal: React.FC<CreateModalProps> = ({
                   );
                 })}
               </div>
+
+              {(postKind === 'image' || postKind === 'video') && (
+                <div
+                  className="flex items-center justify-between gap-2 px-3 py-2 rounded-[10px] border"
+                  style={{ background: 'var(--nz-elevated)', borderColor: 'var(--nz-border)' }}
+                >
+                  <span className="text-[12px] font-semibold" style={{ color: 'var(--nz-text-muted)' }}>
+                    Posisi Teks
+                  </span>
+                  <div
+                    className="inline-flex items-center gap-1 p-0.5 rounded-[8px] border"
+                    style={{ background: 'var(--nz-card)', borderColor: 'var(--nz-border)' }}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setTextPosition('top')}
+                      className="h-7 px-2.5 rounded-[6px] text-[11.5px] font-semibold inline-flex items-center gap-1 transition-colors"
+                      style={
+                        textPosition === 'top'
+                          ? { background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }
+                          : { color: 'var(--nz-text-muted)' }
+                      }
+                    >
+                      <ArrowUp className="w-3.5 h-3.5" strokeWidth={2} />
+                      <span>Di Atas</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setTextPosition('bottom')}
+                      className="h-7 px-2.5 rounded-[6px] text-[11.5px] font-semibold inline-flex items-center gap-1 transition-colors"
+                      style={
+                        textPosition === 'bottom'
+                          ? { background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }
+                          : { color: 'var(--nz-text-muted)' }
+                      }
+                    >
+                      <ArrowDown className="w-3.5 h-3.5" strokeWidth={2} />
+                      <span>Di Bawah</span>
+                    </button>
+                  </div>
+                </div>
+              )}
 
               <input
                 ref={postImageRef}

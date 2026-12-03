@@ -45,6 +45,7 @@ import { AppleEmojiPicker } from './AppleEmojiPicker';
 import { Avatar } from './Avatar';
 import { OwnerBadge } from './PlayerBadges';
 import { SendGiftModal } from './SendGiftModal';
+import { SwipeToReplyRow } from './SwipeToReplyRow';
 import { TransferCoinModal } from './TransferCoinModal';
 import type { ActiveGiftCelebration } from './GiftCelebrationOverlay';
 
@@ -247,10 +248,20 @@ export const NobarView: React.FC<NobarViewProps> = ({
   const typingTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
   const lastTypingEmitRef = useRef<number>(0);
   const chatScrollRef = useRef<HTMLDivElement | null>(null);
+  const chatInputRef = useRef<HTMLInputElement | null>(null);
   const messageRefs = useRef<Map<string, HTMLDivElement>>(new Map());
   const [viewportHeight, setViewportHeight] = useState<number>(() =>
     typeof window !== 'undefined' ? window.visualViewport?.height || window.innerHeight : 760
   );
+
+  const triggerNobarReply = (msg: NobarChatMessage) => {
+    setReplyTo(msg);
+    setReactPickerMsgId(null);
+    setComposerEmojiOpen(false);
+    setTimeout(() => {
+      chatInputRef.current?.focus();
+    }, 60);
+  };
 
   // YouTube Player & Sync state
   const theaterContainerRef = useRef<HTMLDivElement | null>(null);
@@ -2763,7 +2774,7 @@ export const NobarView: React.FC<NobarViewProps> = ({
           {/* Messages Scroll Area (scrolls independently while video stays pinned above) */}
           <div
             ref={chatScrollRef}
-            className="flex-1 min-h-0 overflow-y-auto px-3 py-2.5 flex flex-col gap-2.5"
+            className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-3 py-2.5 flex flex-col gap-2.5"
           >
             {messages.length === 0 ? (
               <div className="my-auto py-6 text-center px-4">
@@ -2838,13 +2849,19 @@ export const NobarView: React.FC<NobarViewProps> = ({
                       if (el) messageRefs.current.set(msg.id, el);
                       else messageRefs.current.delete(msg.id);
                     }}
-                    className={`flex flex-col ${isMine ? 'items-end' : 'items-start'}`}
+                    className="w-full"
                   >
-                    <div
-                      className={`flex items-end gap-2 max-w-[88%] ${
-                        isMine ? 'flex-row-reverse' : 'flex-row'
-                      }`}
+                    <SwipeToReplyRow
+                      onReply={() => triggerNobarReply(msg)}
+                      accentColor="#E5C158"
+                      className="w-full"
                     >
+                      <div className={`flex flex-col ${isMine ? 'items-end' : 'items-start'}`}>
+                        <div
+                          className={`flex items-end gap-2 max-w-[88%] ${
+                            isMine ? 'flex-row-reverse' : 'flex-row'
+                          }`}
+                        >
                       <button
                         type="button"
                         onClick={() =>
@@ -2974,7 +2991,7 @@ export const NobarView: React.FC<NobarViewProps> = ({
                     >
                       <button
                         type="button"
-                        onClick={() => setReplyTo(msg)}
+                        onClick={() => triggerNobarReply(msg)}
                         className="inline-flex items-center gap-1 hover:text-[#F5D77F] py-0.5"
                       >
                         <Reply className="w-3 h-3" />
@@ -3004,6 +3021,8 @@ export const NobarView: React.FC<NobarViewProps> = ({
                         </button>
                       )}
                     </div>
+                      </div>
+                    </SwipeToReplyRow>
                   </div>
                 );
               })
@@ -3093,6 +3112,7 @@ export const NobarView: React.FC<NobarViewProps> = ({
               </button>
 
               <input
+                ref={chatInputRef}
                 type="text"
                 maxLength={600}
                 value={chatText}

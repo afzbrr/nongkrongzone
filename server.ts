@@ -8,7 +8,25 @@ import zlib from 'zlib';
 import { WebSocketServer, WebSocket } from 'ws';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 
-const PORT = Number(process.env.PORT) || 3000;
+import { fileURLToPath } from 'url';
+
+function resolveCliPortArg(): number | null {
+  const args = process.argv.slice(2);
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (arg === '--port' && args[i + 1]) {
+      const p = Number(args[i + 1]);
+      if (Number.isFinite(p) && p > 0) return p;
+    } else if (arg.startsWith('--port=')) {
+      const p = Number(arg.slice('--port='.length));
+      if (Number.isFinite(p) && p > 0) return p;
+    }
+  }
+  return null;
+}
+
+const CLI_PORT_ARG = resolveCliPortArg();
+const PORT = CLI_PORT_ARG ?? (Number(process.env.PORT) || 3000);
 const IS_SERVERLESS = Boolean(
   process.env.VERCEL ||
     process.env.VERCEL_ENV ||
@@ -803,6 +821,7 @@ function compactPlayerForClient(player: any, opts?: { includePrivate?: boolean }
     ...(player.following_count !== undefined ? { following_count: player.following_count } : {}),
     ...(player.posts_count !== undefined ? { posts_count: player.posts_count } : {}),
     ...(player.is_following !== undefined ? { is_following: player.is_following } : {}),
+    ...(player.follows_me !== undefined ? { follows_me: player.follows_me } : {}),
     ...(player.is_blocked_by_me !== undefined ? { is_blocked_by_me: player.is_blocked_by_me } : {}),
     ...(player.has_blocked_me !== undefined ? { has_blocked_me: player.has_blocked_me } : {}),
     ...(player.follows_owner !== undefined ? { follows_owner: player.follows_owner } : {}),
@@ -1172,14 +1191,25 @@ const playerLastSeenMap = new Map<string, string>();
 const playerHideOnlineCache = new Map<string, boolean>();
 let presenceCachesLoadedAt = 0;
 
+function safeWsSend(ws: WebSocket, data: string) {
+  if (ws.readyState !== WebSocket.OPEN) return;
+  try {
+    ws.send(data, (err) => {
+      if (err) {
+        // Ignore broken pipe / closed socket write errors
+      }
+    });
+  } catch {
+    // Ignore synchronous socket send error
+  }
+}
+
 function broadcastToPlayer(playerId: string, event: string, payload: unknown) {
   const sockets = wsClients.get(playerId);
   if (!sockets) return;
   const msg = JSON.stringify({ event, payload });
   for (const ws of sockets) {
-    if (ws.readyState === WebSocket.OPEN) {
-      ws.send(msg);
-    }
+    safeWsSend(ws, msg);
   }
 }
 
@@ -1187,9 +1217,7 @@ function broadcastToAll(event: string, payload: unknown) {
   const msg = JSON.stringify({ event, payload });
   for (const sockets of wsClients.values()) {
     for (const ws of sockets) {
-      if (ws.readyState === WebSocket.OPEN) {
-        ws.send(msg);
-      }
+      safeWsSend(ws, msg);
     }
   }
 }
@@ -1626,9 +1654,7 @@ function broadcastToNobarRoom(roomId: string, event: string, payload: unknown) {
     }
   }
   for (const ws of targetSockets) {
-    if (ws.readyState === WebSocket.OPEN) {
-      ws.send(msg);
-    }
+    safeWsSend(ws, msg);
   }
 }
 
@@ -2346,7 +2372,7 @@ function resolveAuthorFromRow(row: any, playersMap: Map<string, any>) {
 
 async function enrichPlayerStats(sb: SupabaseClient, targetPlayer: any, viewerId: string | null) {
   const normalizedTarget = normalizePlayer(targetPlayer);
-  const [{ count: followersCount }, { count: followingCount }, { count: postsCount }, followRes, blocks] =
+  const [{ count: followersCount }, { count: followingCount }, { count: postsCount }, followRes, followsMeRes, blocks] =
     await Promise.all([
       sb.from('follows').select('*', { count: 'exact', head: true }).eq('following_id', normalizedTarget.id),
       sb.from('follows').select('*', { count: 'exact', head: true }).eq('follower_id', normalizedTarget.id),
@@ -2362,6 +2388,14 @@ async function enrichPlayerStats(sb: SupabaseClient, targetPlayer: any, viewerId
             .select('id')
             .eq('follower_id', viewerId)
             .eq('following_id', normalizedTarget.id)
+            .maybeSingle()
+        : Promise.resolve({ data: null }),
+      viewerId && viewerId !== normalizedTarget.id
+        ? sb
+            .from('follows')
+            .select('id')
+            .eq('follower_id', normalizedTarget.id)
+            .eq('following_id', viewerId)
             .maybeSingle()
         : Promise.resolve({ data: null }),
       viewerId
@@ -2390,6 +2424,7 @@ async function enrichPlayerStats(sb: SupabaseClient, targetPlayer: any, viewerId
       following_count: 0,
       posts_count: 0,
       is_following: false,
+      follows_me: false,
       is_blocked_by_me: blocks.blockedByMe.has(normalizedTarget.id),
       has_blocked_me: true,
     };
@@ -2401,6 +2436,7 @@ async function enrichPlayerStats(sb: SupabaseClient, targetPlayer: any, viewerId
     following_count: followingCount || 0,
     posts_count: postsCount || 0,
     is_following: Boolean(followRes?.data),
+    follows_me: Boolean(followsMeRes?.data),
     is_blocked_by_me: blocks.blockedByMe.has(normalizedTarget.id),
     has_blocked_me: blocks.blockedMe.has(normalizedTarget.id),
   };
@@ -2759,7 +2795,7 @@ export async function createApp(): Promise<express.Express> {
   cachedAppPromise = (async () => {
   const startupSb = getSupabase();
   if (startupSb) {
-    void cleanupLegacyDuplicateOwnerAccount(startupSb);
+    void cleanupLegacyDuplicateOwnerAccount(startupSb).catch(() => {});
     void Promise.allSettled([detectSchemaCaps(startupSb), getCachedBorders(startupSb), getCachedOwnerRow(startupSb)]);
   }
   const app = express();
@@ -4651,17 +4687,14 @@ export async function createApp(): Promise<express.Express> {
         }
 
         if (targetGift) {
-          const dropNote = 'Hadiah Bagi-Bagi Gift dari Owner';
-          const baseMsg = `Kamu mendapat gift "${targetGift.name}" gratis dari Bagi-Bagi Gift Owner!`;
-          const compactOwner = ownerPlayerRow
-            ? compactPlayerForClient(normalizePlayer(ownerPlayerRow))
-            : null;
+          const compactSelf = compactPlayerForClient(normalizePlayer(me));
+          const cleanSelfMsg = `Kamu mendapat gift "${targetGift.name}"!`;
           const notif = await insertNotificationSafe(sb, {
             toPlayerId: me.id,
-            fromPlayerId: ownerPlayerRow?.id || null,
+            fromPlayerId: me.id,
             type: 'gift_received',
             title: targetGift.id,
-            message: encodeGiftNotificationMessage(baseMsg, dropNote),
+            message: '[GIVEAWAY_SELF]',
           });
           await recordTransferTransaction(sb, {
             senderId: ownerPlayerRow?.id || me.id,
@@ -4676,17 +4709,17 @@ export async function createApp(): Promise<express.Express> {
           if (notif) {
             broadcastToPlayer(me.id, 'notification:new', {
               ...notif,
-              title: notif.title || targetGift.id,
-              message: `${baseMsg} — Catatan: "${dropNote}"`,
-              from_player: compactOwner,
+              title: targetGift.id,
+              message: cleanSelfMsg,
+              from_player: compactSelf,
             });
           }
           broadcastToPlayer(me.id, 'gift:received', {
             gift: targetGift,
-            from_player: compactOwner,
+            from_player: compactSelf,
             to_player_id: me.id,
             recipient_username: me.username,
-            note: dropNote,
+            note: null,
             notification_id: notif?.id || null,
           });
           if (nextCount >= giveaway.max_winners) {
@@ -5372,10 +5405,13 @@ export async function createApp(): Promise<express.Express> {
         }
       }
 
-      const [{ data: rows, error }, followsRes, blocks] = await Promise.all([
+      const [{ data: rows, error }, followsRes, followersOfMeRes, blocks] = await Promise.all([
         query,
         me?.id
           ? sb.from('follows').select('following_id').eq('follower_id', me.id)
+          : Promise.resolve({ data: [] as any[] }),
+        me?.id
+          ? sb.from('follows').select('follower_id').eq('following_id', me.id)
           : Promise.resolve({ data: [] as any[] }),
         me?.id
           ? getBlockedSet(sb, me.id)
@@ -5388,6 +5424,7 @@ export async function createApp(): Promise<express.Express> {
 
       if (error) throw error;
       const followingSet = new Set((followsRes.data || []).map((f) => f.following_id));
+      const followersOfMeSet = new Set((followersOfMeRes.data || []).map((f) => f.follower_id));
 
       const players = (rows || [])
         .filter((p) => isValidRealTelegramPlayerRow(p) && !blocks.blockedMe.has(p.id))
@@ -5397,6 +5434,7 @@ export async function createApp(): Promise<express.Express> {
               {
                 ...normalizePlayer(p),
                 is_following: followingSet.has(p.id),
+                follows_me: followersOfMeSet.has(p.id),
                 is_blocked_by_me: blocks.blockedByMe.has(p.id),
                 has_blocked_me: false,
               },
@@ -5473,13 +5511,19 @@ export async function createApp(): Promise<express.Express> {
         .eq('following_id', targetId);
       const ids = (rows || []).map((r) => r.follower_id).filter((id) => !blocks.blockedMe.has(id));
       if (ids.length === 0) return res.json({ players: [] });
-      const [{ data: players }, { data: myFollows }] = await Promise.all([
+      const [{ data: players }, { data: myFollows }, { data: followsMeRows }] = await Promise.all([
         sb.from('players').select('*').in('id', ids),
         sb.from('follows').select('following_id').eq('follower_id', me.id),
+        sb.from('follows').select('follower_id').eq('following_id', me.id),
       ]);
       const followSet = new Set((myFollows || []).map((f) => f.following_id));
+      const followsMeSet = new Set((followsMeRows || []).map((f) => f.follower_id));
       return res.json({
-        players: (players || []).map((p) => ({ ...normalizePlayer(p), is_following: followSet.has(p.id) })),
+        players: (players || []).map((p) => ({
+          ...normalizePlayer(p),
+          is_following: followSet.has(p.id),
+          follows_me: followsMeSet.has(p.id),
+        })),
       });
     } catch (err: any) {
       return res.status(500).json({ error: err?.message || 'Gagal memuat pengikut' });
@@ -5503,13 +5547,19 @@ export async function createApp(): Promise<express.Express> {
         .eq('follower_id', targetId);
       const ids = (rows || []).map((r) => r.following_id).filter((id) => !blocks.blockedMe.has(id));
       if (ids.length === 0) return res.json({ players: [] });
-      const [{ data: players }, { data: myFollows }] = await Promise.all([
+      const [{ data: players }, { data: myFollows }, { data: followsMeRows }] = await Promise.all([
         sb.from('players').select('*').in('id', ids),
         sb.from('follows').select('following_id').eq('follower_id', me.id),
+        sb.from('follows').select('follower_id').eq('following_id', me.id),
       ]);
       const followSet = new Set((myFollows || []).map((f) => f.following_id));
+      const followsMeSet = new Set((followsMeRows || []).map((f) => f.follower_id));
       return res.json({
-        players: (players || []).map((p) => ({ ...normalizePlayer(p), is_following: followSet.has(p.id) })),
+        players: (players || []).map((p) => ({
+          ...normalizePlayer(p),
+          is_following: followSet.has(p.id),
+          follows_me: followsMeSet.has(p.id),
+        })),
       });
     } catch (err: any) {
       return res.status(500).json({ error: err?.message || 'Gagal memuat mengikuti' });
@@ -5790,6 +5840,8 @@ export async function createApp(): Promise<express.Express> {
         r.type === 'gift_drop_meta' ||
         r.type === 'gift_bag' ||
         r.type === 'gift_pin' ||
+        r.type === 'gift_order' ||
+        r.type === 'post_meta' ||
         r.type === 'msg_react' ||
         r.type === 'presence_seen' ||
         r.type === 'presence_privacy' ||
@@ -5934,14 +5986,17 @@ export async function createApp(): Promise<express.Express> {
     }
 
     const pinMap = new Map<string, { pinned_at: string; pinned_scope: 'feed' | 'profile' }>();
+    const textPosMap = new Map<string, 'top' | 'bottom'>();
     const skippedViewTypes = new Set([
       'post_pin',
+      'post_meta',
       'chat_pin',
       'chat_hidden',
       'border_drop_meta',
       'gift_drop_meta',
       'gift_bag',
       'gift_pin',
+      'gift_order',
       'msg_react',
       'presence_seen',
       'presence_privacy',
@@ -5960,6 +6015,12 @@ export async function createApp(): Promise<express.Express> {
             pinned_at: r.created_at || new Date().toISOString(),
             pinned_scope: scope,
           });
+        }
+        continue;
+      }
+      if (r.type === 'post_meta') {
+        if (r.title === 'top' || r.title === 'bottom') {
+          textPosMap.set(r.post_id, r.title);
         }
         continue;
       }
@@ -6008,11 +6069,14 @@ export async function createApp(): Promise<express.Express> {
       const trackedViews = viewSet ? viewSet.size : 0;
       const colViews = Number(p.views_count ?? 0);
       const pinInfo = pinMap.get(p.id) || null;
+      const textPos: 'top' | 'bottom' =
+        textPosMap.get(p.id) || (p.text_position === 'top' ? 'top' : 'bottom');
       const { media_url: _omitMediaUrl, ...restPost } = p;
       return {
         ...restPost,
         player_id: p.player_id || author?.id || '',
         media_urls: mediaUrls,
+        text_position: textPos,
         tagged_usernames: Array.isArray(p.tagged_usernames) ? p.tagged_usernames : [],
         likes_count: Number(p.likes_count ?? p.likes ?? 0),
         comments_count: Number(p.comments_count ?? commentCountsMap.get(p.id) ?? 0),
@@ -6276,6 +6340,9 @@ export async function createApp(): Promise<express.Express> {
         : [];
       const taggedUsernames = Array.from(new Set([...mentionsFromText, ...extraTags])).filter(Boolean);
 
+      const textPosition: 'top' | 'bottom' =
+        req.body?.text_position === 'top' ? 'top' : 'bottom';
+
       const insertPayload: Record<string, any> = {
         player_id: me.id,
         caption: caption || null,
@@ -6304,6 +6371,25 @@ export async function createApp(): Promise<express.Express> {
         .single();
 
       if (error) throw error;
+
+      if (mediaUrls.length > 0 && caption) {
+        await sb
+          .from('notifications')
+          .insert({
+            user_id: null,
+            to_player_id: null,
+            from_player_id: me.id,
+            type: 'post_meta',
+            title: textPosition,
+            message: 'post_text_pos',
+            post_id: inserted.id,
+            is_read: true,
+          })
+          .then(
+            () => null,
+            () => null
+          );
+      }
 
       // Send tag notifications for @usernames
       if (taggedUsernames.length > 0) {
@@ -6334,7 +6420,8 @@ export async function createApp(): Promise<express.Express> {
       }
 
       const blocks = await getBlockedSet(sb, me.id);
-      const [hydrated] = await hydratePosts(sb, [inserted], me, blocks.anyBlocked);
+      const [hydratedRaw] = await hydratePosts(sb, [inserted], me, blocks.anyBlocked);
+      const hydrated = hydratedRaw ? { ...hydratedRaw, text_position: textPosition } : hydratedRaw;
       invalidateFeedCache();
       broadcastToAll('post:created', hydrated);
       return res.status(201).json({ post: hydrated });
@@ -8465,12 +8552,14 @@ export async function createApp(): Promise<express.Express> {
   const INTERNAL_NOTIF_TYPES = new Set([
     'post_view',
     'post_pin',
+    'post_meta',
     'chat_pin',
     'chat_hidden',
     'border_drop_meta',
     'gift_drop_meta',
     'gift_bag',
     'gift_pin',
+    'gift_order',
     'msg_react',
     'presence_seen',
     'presence_privacy',
@@ -8480,7 +8569,7 @@ export async function createApp(): Promise<express.Express> {
     'nobar_msg_react',
   ]);
   const INTERNAL_NOTIF_FILTER =
-    'type.is.null,type.not.in.(post_view,post_pin,chat_pin,chat_hidden,border_drop_meta,gift_drop_meta,gift_bag,gift_pin,msg_react,presence_seen,presence_privacy,border_owned,nobar_room,nobar_msg,nobar_msg_react)';
+    'type.is.null,type.not.in.(post_view,post_pin,post_meta,chat_pin,chat_hidden,border_drop_meta,gift_drop_meta,gift_bag,gift_pin,gift_order,msg_react,presence_seen,presence_privacy,border_owned,nobar_room,nobar_msg,nobar_msg_react)';
 
   app.get('/api/notifications', async (req: Request, res: Response) => {
     const sb = getSupabase();
@@ -8512,6 +8601,15 @@ export async function createApp(): Promise<express.Express> {
       const pMap = await getPlayersMap(sb, fromIds);
       const notifications = visibleRows.map((n: any) => {
         const fromP = n.from_player_id ? pMap.get(n.from_player_id) || null : null;
+        if (n.type === 'gift_received' && String(n.message || '').includes('[GIVEAWAY_SELF]')) {
+          const gid = resolveGiftIdFromRow(n);
+          const gName = gid ? SERVER_GIFT_BY_ID.get(gid)?.name || gid : 'Gift';
+          return {
+            ...n,
+            message: `Selamat! Gift "${gName}" masuk ke koleksi profil kamu.`,
+            from_player: fromP ? compactPlayerForClient(fromP) : null,
+          };
+        }
         const { cleanMessage, note } = parseGiftNotificationMessage(n.message);
         const formattedMessage = note
           ? `${cleanMessage} — Catatan: "${note}"`
@@ -9106,6 +9204,50 @@ export async function createApp(): Promise<express.Express> {
       glow_color: 'rgba(96, 165, 250, 0.54)',
       description: 'Jam tangan mekanik titanium 3D dengan roda tourbillon & jarum berputar',
     },
+    {
+      id: 'fresh_socks_pink',
+      name: 'Fresh Socks Pink Love',
+      price_coins: 650,
+      category: 'Cewe',
+      tag: '3D Fresh Socks',
+      accent_color: '#F472B6',
+      secondary_color: '#FBCFE8',
+      glow_color: 'rgba(244, 114, 182, 0.54)',
+      description: 'Kaos kaki 3D gemas ala Fresh Socks berwarna pink pastel dengan pita & kilau love manis',
+    },
+    {
+      id: 'fresh_socks_blue',
+      name: 'Fresh Socks Blue Cool',
+      price_coins: 650,
+      category: 'Cowo',
+      tag: '3D Fresh Socks',
+      accent_color: '#38BDF8',
+      secondary_color: '#1D4ED8',
+      glow_color: 'rgba(56, 189, 248, 0.54)',
+      description: 'Kaos kaki 3D keren ala Fresh Socks berwarna biru elektrik dengan garis sporty & emblem petir',
+    },
+    {
+      id: 'fresh_socks_spiderman',
+      name: 'Spider-Man Biru Merah',
+      price_coins: 800,
+      category: 'Cowo',
+      tag: '3D Spider-Man',
+      accent_color: '#EF4444',
+      secondary_color: '#2563EB',
+      glow_color: 'rgba(239, 68, 68, 0.54)',
+      description: 'Fresh Socks & topeng Spider-Man 3D merah biru dengan jaring laba-laba berkilau untuk cowo',
+    },
+    {
+      id: 'spidergwen',
+      name: 'Fresh Socks Spider-Gwen',
+      price_coins: 800,
+      category: 'Cewe',
+      tag: '3D Fresh Socks',
+      accent_color: '#EC4899',
+      secondary_color: '#67E8F9',
+      glow_color: 'rgba(236, 72, 153, 0.54)',
+      description: 'Kaos kaki Fresh Socks Spider-Gwen 3D putih pink pastel dengan jaring laba-laba, aksen cyan & emblem topeng Gwen',
+    },
   ] as const;
 
   const SERVER_GIFT_BY_ID = new Map<string, (typeof SERVER_GIFT_CATALOG)[number]>(
@@ -9272,7 +9414,7 @@ export async function createApp(): Promise<express.Express> {
         return res.json({ receivedCount: 0, summaryByGift: {}, recentGifts: [], bagItems: [] });
       }
 
-      const [receivedRes, pinRes, bagRows] = await Promise.all([
+      const [receivedRes, pinRes, orderRes, bagRows] = await Promise.all([
         (async () => {
           let { data: rows, error } = await sb
             .from('notifications')
@@ -9300,10 +9442,31 @@ export async function createApp(): Promise<express.Express> {
           .select('message, created_at')
           .eq('type', 'gift_pin')
           .eq('from_player_id', targetPlayer.id),
+        sb
+          .from('notifications')
+          .select('message, created_at')
+          .eq('type', 'gift_order')
+          .eq('from_player_id', targetPlayer.id)
+          .order('created_at', { ascending: false })
+          .limit(1),
         me && me.id === targetPlayer.id
           ? fetchPlayerGiftBagRows(sb, targetPlayer.id)
           : Promise.resolve([] as any[]),
       ]);
+
+      let giftOrder: string[] = [];
+      const orderRow = orderRes.data?.[0];
+      if (orderRow && typeof orderRow.message === 'string') {
+        try {
+          const parsedOrder = JSON.parse(orderRow.message);
+          if (Array.isArray(parsedOrder)) {
+            giftOrder = parsedOrder.filter((id): id is string => typeof id === 'string' && id.trim().length > 0);
+          }
+        } catch {
+          // ignore malformed giftOrder json
+        }
+      }
+      const orderIndexMap = new Map<string, number>(giftOrder.map((id, idx) => [id, idx]));
 
       const pinMap = new Map<string, string>();
       for (const pRow of pinRes.data || []) {
@@ -9312,6 +9475,7 @@ export async function createApp(): Promise<express.Express> {
         }
       }
 
+      const selfCompact = compactPlayerForClient(normalizePlayer(targetPlayer));
       const list = receivedRes;
       const fromIds = list.map((r: any) => r.from_player_id).filter(Boolean);
       const pMap = await getPlayersMap(sb, fromIds);
@@ -9325,25 +9489,46 @@ export async function createApp(): Promise<express.Express> {
         if (!gid) continue;
         receivedCount += 1;
         summaryByGift[gid] = (summaryByGift[gid] || 0) + 1;
-        const fromP = r.from_player_id ? pMap.get(r.from_player_id) || null : null;
         const { cleanMessage, note } = parseGiftNotificationMessage(r.message);
+        const rawMsgLower = String(r.message || '').toLowerCase();
+        const noteLower = String(note || '').toLowerCase();
+        const isSelfGiveaway =
+          rawMsgLower.includes('[giveaway_self]') ||
+          rawMsgLower.includes('bagi-bagi gift') ||
+          noteLower.includes('hadiah bagi-bagi gift');
+        const isSelfAttributed = isSelfGiveaway || r.from_player_id === targetPlayer.id;
+        const fromP = isSelfAttributed
+          ? null
+          : r.from_player_id
+            ? pMap.get(r.from_player_id) || null
+            : null;
         const pinnedAt = pinMap.get(r.id) || null;
         recentGifts.push({
           id: r.id,
           gift_id: gid,
-          from_player_id: r.from_player_id || '',
+          from_player_id: isSelfAttributed ? targetPlayer.id : r.from_player_id || '',
           to_player_id: targetPlayer.id,
-          from_player: fromP ? compactPlayerForClient(fromP) : null,
-          note,
-          message: cleanMessage,
+          from_player: isSelfAttributed
+            ? selfCompact
+            : fromP
+              ? compactPlayerForClient(fromP)
+              : null,
+          note: isSelfAttributed ? null : note,
+          message: isSelfAttributed ? '' : cleanMessage,
           created_at: r.created_at,
           is_pinned: Boolean(pinnedAt),
           pinned_at: pinnedAt,
           item_kind: 'received',
+          is_self_attributed: isSelfAttributed,
         });
       }
 
-      recentGifts.sort((a, b) => {
+      const sortWithCustomOrder = (a: any, b: any) => {
+        const aIdx = orderIndexMap.has(a.id) ? orderIndexMap.get(a.id)! : -1;
+        const bIdx = orderIndexMap.has(b.id) ? orderIndexMap.get(b.id)! : -1;
+        if (aIdx !== -1 && bIdx !== -1) return aIdx - bIdx;
+        if (aIdx !== -1 && bIdx === -1) return b.is_pinned ? 1 : -1;
+        if (aIdx === -1 && bIdx !== -1) return a.is_pinned ? -1 : 1;
         const ap = a.is_pinned ? 1 : 0;
         const bp = b.is_pinned ? 1 : 0;
         if (ap !== bp) return bp - ap;
@@ -9351,13 +9536,14 @@ export async function createApp(): Promise<express.Express> {
           return String(b.pinned_at || '').localeCompare(String(a.pinned_at || ''));
         }
         return String(b.created_at || '').localeCompare(String(a.created_at || ''));
-      });
+      };
+
+      recentGifts.sort(sortWithCustomOrder);
 
       const isSelfViewer = Boolean(me && me.id === targetPlayer.id);
       const bagCounts: Record<string, number> = {};
       const bagItems: any[] = [];
       if (isSelfViewer) {
-        const selfCompact = compactPlayerForClient(normalizePlayer(targetPlayer));
         for (const r of bagRows) {
           const gid = resolveGiftIdFromRow(r);
           if (!gid) continue;
@@ -9375,24 +9561,90 @@ export async function createApp(): Promise<express.Express> {
             is_pinned: Boolean(pinnedAt),
             pinned_at: pinnedAt,
             item_kind: 'bag',
+            is_self_attributed: true,
           });
         }
-        bagItems.sort((a, b) => {
-          const ap = a.is_pinned ? 1 : 0;
-          const bp = b.is_pinned ? 1 : 0;
-          if (ap !== bp) return bp - ap;
-          return String(b.created_at || '').localeCompare(String(a.created_at || ''));
-        });
+        bagItems.sort(sortWithCustomOrder);
       }
 
       return res.json({
         receivedCount,
         summaryByGift,
         recentGifts: recentGifts.slice(0, 120),
+        giftOrder,
         ...(isSelfViewer ? { bagCounts, bagItems } : {}),
       });
     } catch (err: any) {
       return res.status(500).json({ error: err?.message || 'Gagal memuat riwayat gift' });
+    }
+  });
+
+  app.post('/api/gifts/reorder', async (req: Request, res: Response) => {
+    const sb = getSupabase();
+    if (!sb) return res.status(503).json({ error: 'SUPABASE_NOT_CONFIGURED' });
+    try {
+      const me = await ensureOwnerAndResolvePlayer(sb, req);
+      const rawIds: unknown[] = Array.isArray(req.body?.ordered_ids) ? req.body.ordered_ids : [];
+      const orderedIds: string[] = Array.from(
+        new Set<string>(
+          rawIds
+            .filter((id): id is string => typeof id === 'string' && id.trim().length > 0)
+            .map((id) => id.trim())
+        )
+      ).slice(0, 250);
+
+      await sb
+        .from('notifications')
+        .delete()
+        .eq('type', 'gift_order')
+        .eq('from_player_id', me.id);
+
+      const serialized = JSON.stringify(orderedIds);
+      const payloads: Array<Record<string, any>> = [
+        {
+          user_id: me.id,
+          to_player_id: me.id,
+          from_player_id: me.id,
+          type: 'gift_order',
+          title: 'gift_order',
+          message: serialized,
+          is_read: true,
+        },
+        {
+          to_player_id: me.id,
+          from_player_id: me.id,
+          type: 'gift_order',
+          title: 'gift_order',
+          message: serialized,
+          is_read: true,
+        },
+        {
+          from_player_id: me.id,
+          type: 'gift_order',
+          title: 'gift_order',
+          message: serialized,
+          is_read: true,
+        },
+      ];
+      let saved = false;
+      for (const payload of payloads) {
+        const { error } = await sb.from('notifications').insert(payload);
+        if (!error) {
+          saved = true;
+          break;
+        }
+        const msg = String(error.message || '');
+        if (!/column|schema cache|PGRST204|null value/i.test(msg)) {
+          throw error;
+        }
+      }
+      if (!saved) {
+        return res.status(500).json({ error: 'Gagal menyimpan urutan gift' });
+      }
+      return res.json({ ok: true, giftOrder: orderedIds });
+    } catch (err: any) {
+      const status = typeof err?.status === 'number' ? err.status : 500;
+      return res.status(status).json({ error: err?.message || 'Gagal mengatur posisi gift' });
     }
   });
 
@@ -10290,19 +10542,29 @@ async function startServer() {
     process.execArgv.some((arg) => arg.includes('tsx')) ||
     process.argv.some((arg) => arg.includes('tsx')) ||
     process.env.npm_lifecycle_event === 'dev';
+  const serverDir = path.dirname(fileURLToPath(import.meta.url));
+  const cwdDistDir = path.resolve(process.cwd(), 'dist');
+  const localDistDir = path.resolve(serverDir, 'dist');
+  const distDir = fs.existsSync(path.join(cwdDistDir, 'index.html')) ? cwdDistDir : localDistDir;
+  const distIndexPath = path.join(distDir, 'index.html');
+
   const isProdMode =
     process.env.NODE_ENV === 'production' ||
-    Boolean(process.env.K_SERVICE || process.env.K_REVISION) ||
-    (!isRunningUnderTsx && fs.existsSync(path.resolve(process.cwd(), 'dist', 'index.html')));
+    (!isRunningUnderTsx &&
+      (Boolean(process.env.K_SERVICE || process.env.K_REVISION) || fs.existsSync(distIndexPath)));
 
   if (isProdMode) {
-    const distDir = path.resolve(process.cwd(), 'dist');
-    app.use(express.static(distDir));
+    if (fs.existsSync(distDir)) {
+      app.use(express.static(distDir));
+    }
     app.get('*', (req, res, next) => {
       if (req.path.startsWith('/api/') || req.path.startsWith('/uploads/')) {
         return next();
       }
-      return res.sendFile(path.join(distDir, 'index.html'));
+      if (!fs.existsSync(distIndexPath)) {
+        return res.status(200).send('OK');
+      }
+      return res.sendFile(distIndexPath);
     });
   } else {
     const vitePkg = 'vite';
@@ -10316,12 +10578,18 @@ async function startServer() {
 
   const server = http.createServer(app);
 
-  // WebSocket server on /ws attached to HTTP server (port 3000)
+  // WebSocket server on /ws attached to HTTP server
   const wss = new WebSocketServer({ server, path: '/ws' });
+  wss.on('error', (err) => {
+    console.warn('[wss] WebSocketServer warning:', err?.message || err);
+  });
   const sbRealtime = getSupabase();
   const wsPlayerNameCache = new Map<string, string>();
 
   wss.on('connection', (ws, req) => {
+    ws.on('error', () => {
+      // Prevent abrupt client disconnects or malformed frames from crashing the server
+    });
     const url = new URL(req.url || '/ws', `http://${req.headers.host || 'localhost'}`);
     const playerId = url.searchParams.get('playerId');
     if (playerId && isUuid(playerId)) {
@@ -10559,17 +10827,19 @@ async function startServer() {
             nobarRoomViewers.get(rId)?.delete(playerId);
             const room = nobarRooms.get(rId);
             if (room && sbRealtime) {
-              void serializeNobarRooms(sbRealtime, [room], { id: playerId }, true).then(([serialized]) => {
-                if (!serialized) return;
-                broadcastToNobarRoom(rId, 'nobar:viewer_update', {
-                  room_id: rId,
-                  viewer_count: serialized.viewer_count,
-                  viewers: serialized.viewers || [],
-                });
-                if (room.visibility === 'public') {
-                  broadcastToAll('nobar:lobby_updated', { room_id: rId });
-                }
-              });
+              void serializeNobarRooms(sbRealtime, [room], { id: playerId }, true)
+                .then(([serialized]) => {
+                  if (!serialized) return;
+                  broadcastToNobarRoom(rId, 'nobar:viewer_update', {
+                    room_id: rId,
+                    viewer_count: serialized.viewer_count,
+                    viewers: serialized.viewers || [],
+                  });
+                  if (room.visibility === 'public') {
+                    broadcastToAll('nobar:lobby_updated', { room_id: rId });
+                  }
+                })
+                .catch(() => {});
             }
           }
         }
@@ -10578,9 +10848,9 @@ async function startServer() {
           wsClients.delete(playerId);
           const offlineAt = new Date().toISOString();
           if (sbRealtime) {
-            void persistLastSeen(sbRealtime, playerId, offlineAt).then(() =>
-              broadcastPresenceUpdate(sbRealtime, playerId)
-            );
+            void persistLastSeen(sbRealtime, playerId, offlineAt)
+              .then(() => broadcastPresenceUpdate(sbRealtime, playerId))
+              .catch(() => {});
           } else {
             playerLastSeenMap.set(playerId, offlineAt);
           }
@@ -10601,18 +10871,58 @@ async function startServer() {
         .on('postgres_changes', { event: '*', schema: 'public', table: 'giveaway_claims' }, () => {
           broadcastToAll('owner_panel:updated', { reason: 'supabase_realtime_claim' });
         })
-        .subscribe();
+        .subscribe((status, err) => {
+          if (err) {
+            console.warn('[sbRealtime] subscription warning:', status, err?.message || err);
+          }
+        });
     } catch {
       // Non-fatal if Realtime replication isn't enabled on server client
     }
   }
 
-  server.listen(PORT, '0.0.0.0', () => {
-    console.log(`Nongkrong Zone server listening on http://0.0.0.0:${PORT}`);
+  let activeListenPort = PORT;
+  let retriedFallbackPort = false;
+
+  server.on('error', (err: NodeJS.ErrnoException) => {
+    if (err?.code === 'EADDRINUSE' && !retriedFallbackPort && CLI_PORT_ARG === null && activeListenPort === 8080) {
+      retriedFallbackPort = true;
+      activeListenPort = 3000;
+      console.warn('[server] Port 8080 already in use (reverse proxy); falling back to port 3000');
+      setTimeout(() => {
+        server.listen(activeListenPort, '0.0.0.0', () => {
+          console.log(`Nongkrong Zone server listening on http://0.0.0.0:${activeListenPort}`);
+        });
+      }, 50);
+      return;
+    }
+    console.error('[server] Listen error:', err);
+    process.exit(1);
   });
+
+  server.listen(activeListenPort, '0.0.0.0', () => {
+    console.log(`Nongkrong Zone server listening on http://0.0.0.0:${activeListenPort}`);
+  });
+
+  const gracefulShutdown = () => {
+    try {
+      wss.close();
+    } catch {
+      // ignore
+    }
+    server.close(() => {
+      process.exit(0);
+    });
+    setTimeout(() => process.exit(0), 2500).unref();
+  };
+  process.once('SIGTERM', gracefulShutdown);
+  process.once('SIGINT', gracefulShutdown);
 }
 
 if (!IS_SERVERLESS) {
+  process.on('unhandledRejection', (reason) => {
+    console.error('[server unhandledRejection]', reason);
+  });
   startServer().catch((err) => {
     console.error('Failed to start server:', err);
     process.exit(1);

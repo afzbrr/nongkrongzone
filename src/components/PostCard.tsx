@@ -505,8 +505,13 @@ const PostCardComponent: React.FC<PostCardProps> = ({
               <RichCaption text={orig.caption} onSelectUsername={onOpenProfile} />
             </div>
           )}
+          {orig.caption && orig.media_urls && orig.media_urls.length > 0 && orig.text_position === 'top' && (
+            <div className="px-4 pb-2.5">
+              <RichCaption text={orig.caption} onSelectUsername={onOpenProfile} />
+            </div>
+          )}
           <PostMedia mediaUrls={orig.media_urls} mediaType={orig.media_type} />
-          {orig.caption && orig.media_urls && orig.media_urls.length > 0 && (
+          {orig.caption && orig.media_urls && orig.media_urls.length > 0 && orig.text_position !== 'top' && (
             <div className="px-4 pt-2.5 pb-1">
               <RichCaption text={orig.caption} onSelectUsername={onOpenProfile} />
             </div>
@@ -549,8 +554,13 @@ const PostCardComponent: React.FC<PostCardProps> = ({
                     </div>
                   </div>
                 )}
+                {orig.caption && orig.media_urls && orig.media_urls.length > 0 && orig.text_position === 'top' && (
+                  <div className="px-3 py-2.5">
+                    <RichCaption text={orig.caption} onSelectUsername={onOpenProfile} />
+                  </div>
+                )}
                 <PostMedia mediaUrls={orig.media_urls} mediaType={orig.media_type} />
-                {orig.caption && (
+                {orig.caption && (!orig.media_urls || orig.media_urls.length === 0 || orig.text_position !== 'top') && (
                   <div className="px-3 py-2.5">
                     <RichCaption text={orig.caption} onSelectUsername={onOpenProfile} />
                   </div>
@@ -577,8 +587,13 @@ const PostCardComponent: React.FC<PostCardProps> = ({
               <RichCaption text={post.caption} onSelectUsername={onOpenProfile} />
             </div>
           )}
+          {post.caption && post.media_urls && post.media_urls.length > 0 && post.text_position === 'top' && (
+            <div className="px-4 pb-2.5">
+              <RichCaption text={post.caption} onSelectUsername={onOpenProfile} />
+            </div>
+          )}
           <PostMedia mediaUrls={post.media_urls} mediaType={post.media_type} />
-          {post.caption && post.media_urls && post.media_urls.length > 0 && (
+          {post.caption && post.media_urls && post.media_urls.length > 0 && post.text_position !== 'top' && (
             <div className="px-4 pt-2.5 pb-1">
               <RichCaption text={post.caption} onSelectUsername={onOpenProfile} />
             </div>

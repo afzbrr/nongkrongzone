@@ -18,6 +18,7 @@ export interface Player {
   following_count?: number;
   posts_count?: number;
   is_following?: boolean;
+  follows_me?: boolean;
   is_blocked_by_me?: boolean;
   has_blocked_me?: boolean;
   has_telegram_username?: boolean;
@@ -49,6 +50,7 @@ export interface Post {
   caption: string | null;
   media_urls: string[] | null;
   media_type: 'text' | 'image' | 'video' | 'carousel' | string;
+  text_position?: 'top' | 'bottom';
   tagged_usernames: string[] | null;
   original_post_id: string | null;
   repost_caption: string | null;
@@ -241,6 +243,7 @@ export interface GiftRecord {
   is_pinned?: boolean;
   pinned_at?: string | null;
   item_kind?: 'received' | 'bag';
+  is_self_attributed?: boolean;
   created_at: string;
 }
 
