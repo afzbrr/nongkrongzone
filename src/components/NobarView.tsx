@@ -38,6 +38,7 @@ import type {
   Player,
 } from '../types';
 import { api } from '../services/api';
+import { GIFT_CATALOG } from '../data/storeCatalog';
 import { formatNumber } from '../utils/format';
 import { AppleEmoji, AppleEmojiText } from './AppleEmoji';
 import { AppleEmojiPicker } from './AppleEmojiPicker';
@@ -259,10 +260,19 @@ export const NobarView: React.FC<NobarViewProps> = ({
   const [playerError, setPlayerError] = useState<string | null>(null);
   const [isMuted, setIsMuted] = useState(false);
   const [needsUnmuteTap, setNeedsUnmuteTap] = useState(false);
+  const [needsViewerTapToPlay, setNeedsViewerTapToPlay] = useState(false);
   const [localTimeSec, setLocalTimeSec] = useState(0);
   const [durationSec, setDurationSec] = useState(0);
   const [isScrubbing, setIsScrubbing] = useState(false);
   const [scrubValue, setScrubValue] = useState(0);
+
+  const supabaseClientRef = useRef<any>(null);
+  const realtimeChannelRef = useRef<any>(null);
+  const seenSupportIdsRef = useRef<Set<string>>(new Set());
+  const presenceViewersRef = useRef<Player[]>([]);
+  const lastHostTickPosRef = useRef<{ ts: number; pos: number } | null>(null);
+  const autoplayFallbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const tapToPlayCheckTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const activeRoomId = activeRoom?.id || null;
   const isHost = Boolean(activeRoom && activeRoom.host_player_id === currentUser.id);
@@ -341,12 +351,98 @@ export const NobarView: React.FC<NobarViewProps> = ({
     return Math.max(0, base + elapsedSec * rate);
   }, []);
 
+  const broadcastRoomRealtime = useCallback((event: string, payload: unknown) => {
+    const ch = realtimeChannelRef.current;
+    if (!ch) return;
+    try {
+      void ch.send({ type: 'broadcast', event, payload });
+    } catch {
+      // ignore realtime broadcast errors
+    }
+  }, []);
+
+  const mergeViewersWithPresence = useCallback(
+    (serverViewers?: Player[], serverCount?: number) => {
+      const map = new Map<string, Player>();
+      for (const v of serverViewers || []) {
+        if (v?.id) map.set(v.id, v);
+      }
+      for (const pv of presenceViewersRef.current) {
+        if (pv?.id && !map.has(pv.id)) map.set(pv.id, pv);
+      }
+      const viewers = Array.from(map.values());
+      const viewer_count = Math.max(serverCount || 0, viewers.length, 1);
+      return { viewers, viewer_count };
+    },
+    []
+  );
+
+  const triggerSupportCelebration = useCallback(
+    (alert: NobarSupportAlert) => {
+      if (!alert?.id) return;
+      if (seenSupportIdsRef.current.has(alert.id)) return;
+      seenSupportIdsRef.current.add(alert.id);
+      if (seenSupportIdsRef.current.size > 150) {
+        const first = seenSupportIdsRef.current.values().next().value;
+        if (first) seenSupportIdsRef.current.delete(first);
+      }
+
+      if (supportBannerTimerRef.current) clearTimeout(supportBannerTimerRef.current);
+      setSupportBanner(alert);
+      supportBannerTimerRef.current = setTimeout(() => {
+        setSupportBanner(null);
+      }, 4200);
+
+      if (alert.kind === 'gift' && alert.gift) {
+        onGiftCelebration({
+          id: `nobar-gift-${alert.id}`,
+          gift: alert.gift as GiftItem,
+          sender: alert.sender,
+          recipientName: alert.recipient?.username,
+          note: alert.note || null,
+          combo: 1,
+        });
+      }
+
+      // Sync recipient coins immediately across devices
+      if (
+        alert.recipient &&
+        (alert.recipient.id === currentUser.id ||
+          alert.recipient.username === currentUser.username) &&
+        !currentUser.is_owner
+      ) {
+        api
+          .getPlayers(currentUser.username)
+          .then((res) => {
+            const matched = (res.players || []).find((p) => p.id === currentUser.id);
+            if (matched) {
+              const nextCoins = Number(matched.balance ?? matched.coins);
+              if (Number.isFinite(nextCoins)) {
+                onCurrentUserCoinsChange(nextCoins);
+              }
+            }
+          })
+          .catch(() => {});
+      }
+    },
+    [currentUser.id, currentUser.is_owner, currentUser.username, onCurrentUserCoinsChange, onGiftCelebration]
+  );
+
   const applyRoomStateToPlayer = useCallback(
     (room: NobarRoom, forceSeek = false) => {
       const player = ytPlayerRef.current;
       if (!player || !ytReadyRef.current) return;
 
-      isApplyingRemoteSyncRef.current = Date.now() + 1100;
+      if (autoplayFallbackTimerRef.current) {
+        clearTimeout(autoplayFallbackTimerRef.current);
+        autoplayFallbackTimerRef.current = null;
+      }
+      if (tapToPlayCheckTimerRef.current) {
+        clearTimeout(tapToPlayCheckTimerRef.current);
+        tapToPlayCheckTimerRef.current = null;
+      }
+
+      isApplyingRemoteSyncRef.current = Date.now() + 1200;
 
       if (loadedVideoIdRef.current !== room.video_id) {
         loadedVideoIdRef.current = room.video_id;
@@ -354,6 +450,7 @@ export const NobarView: React.FC<NobarViewProps> = ({
         if (room.playback_state === 'playing') {
           player.loadVideoById({ videoId: room.video_id, startSeconds: target });
         } else {
+          setNeedsViewerTapToPlay(false);
           player.cueVideoById({ videoId: room.video_id, startSeconds: target });
         }
         return;
@@ -375,7 +472,7 @@ export const NobarView: React.FC<NobarViewProps> = ({
       const targetPos = getServerTargetPosition(room);
       const currentPos = Number(player.getCurrentTime?.() || 0);
       const drift = Math.abs(targetPos - currentPos);
-      if (forceSeek || drift > 1.35) {
+      if (forceSeek || drift > (room.playback_state === 'paused' ? 0.65 : 1.35)) {
         player.seekTo(targetPos, true);
         setLocalTimeSec(targetPos);
       }
@@ -386,7 +483,7 @@ export const NobarView: React.FC<NobarViewProps> = ({
         if (YTState && ytState !== YTState.PLAYING && ytState !== YTState.BUFFERING) {
           player.playVideo();
           // Mobile WebView autoplay policy fallback if unmuted play was blocked
-          setTimeout(() => {
+          autoplayFallbackTimerRef.current = setTimeout(() => {
             try {
               const p = ytPlayerRef.current;
               const st = p?.getPlayerState?.();
@@ -397,6 +494,7 @@ export const NobarView: React.FC<NobarViewProps> = ({
                 st !== YTState.PLAYING &&
                 st !== YTState.BUFFERING
               ) {
+                isApplyingRemoteSyncRef.current = Date.now() + 1000;
                 p.mute();
                 setIsMuted(true);
                 setNeedsUnmuteTap(true);
@@ -405,9 +503,31 @@ export const NobarView: React.FC<NobarViewProps> = ({
             } catch {
               // ignore
             }
-          }, 750);
+          }, 480);
+
+          tapToPlayCheckTimerRef.current = setTimeout(() => {
+            try {
+              const p = ytPlayerRef.current;
+              const st = p?.getPlayerState?.();
+              if (
+                p &&
+                !isHostRef.current &&
+                lastSyncRoomRef.current?.playback_state === 'playing' &&
+                YTState &&
+                st !== YTState.PLAYING &&
+                st !== YTState.BUFFERING
+              ) {
+                setNeedsViewerTapToPlay(true);
+              }
+            } catch {
+              // ignore
+            }
+          }, 1300);
+        } else {
+          setNeedsViewerTapToPlay(false);
         }
       } else {
+        setNeedsViewerTapToPlay(false);
         if (YTState && (ytState === YTState.PLAYING || ytState === YTState.BUFFERING)) {
           player.pauseVideo();
         }
@@ -416,10 +536,10 @@ export const NobarView: React.FC<NobarViewProps> = ({
     [getServerTargetPosition]
   );
 
-  // Load public lobby rooms
+  // Load public lobby rooms + keep refreshed every 5s when browsing lobby
   const loadLobbyRooms = useCallback(async (silent = false) => {
     if (!silent) setLoadingLobby(true);
-    setLobbyError(null);
+    if (!silent) setLobbyError(null);
     try {
       const res = await api.getNobarRooms();
       updateClockOffset(res.server_now_ms);
@@ -434,6 +554,10 @@ export const NobarView: React.FC<NobarViewProps> = ({
   useEffect(() => {
     if (!activeRoomId) {
       loadLobbyRooms(false);
+      const lobbyPoll = setInterval(() => {
+        loadLobbyRooms(true);
+      }, 5000);
+      return () => clearInterval(lobbyPoll);
     }
   }, [activeRoomId, loadLobbyRooms]);
 
@@ -441,33 +565,373 @@ export const NobarView: React.FC<NobarViewProps> = ({
   const enterRoom = useCallback(
     (room: NobarRoom, initialMessages: NobarChatMessage[], serverNowMs?: number) => {
       updateClockOffset(serverNowMs);
+      seenSupportIdsRef.current.clear();
+      for (const m of initialMessages || []) {
+        if (m.kind === 'gift' || m.kind === 'coin') {
+          seenSupportIdsRef.current.add(m.id);
+        }
+      }
       lastSyncRoomRef.current = room;
+      lastHostTickPosRef.current = null;
       setActiveRoom(room);
       setMessages(initialMessages || []);
       setRoomClosedNotice(null);
       setReplyTo(null);
       setReactPickerMsgId(null);
       setNeedsUnmuteTap(false);
+      setNeedsViewerTapToPlay(false);
       setLocalTimeSec(room.current_position_sec ?? room.anchor_position_sec ?? 0);
     },
     [updateClockOffset]
   );
 
-  // Subscribe over WebSocket while inside a room + periodic clock sync ping
+  // Subscribe over WebSocket (and re-subscribe whenever WS connects/reconnects) + periodic clock sync ping
   useEffect(() => {
     if (!activeRoomId) return;
-    sendWsEvent('nobar:subscribe', { room_id: activeRoomId });
-    sendWsEvent('ping', { client_ts: Date.now() });
+    const emitSub = () => {
+      sendWsEvent('nobar:subscribe', { room_id: activeRoomId });
+      sendWsEvent('ping', { client_ts: Date.now() });
+    };
+    emitSub();
+    window.addEventListener('nz-ws-open', emitSub);
 
     const clockSyncTimer = setInterval(() => {
       sendWsEvent('ping', { client_ts: Date.now() });
     }, 10000);
 
     return () => {
+      window.removeEventListener('nz-ws-open', emitSub);
       clearInterval(clockSyncTimer);
       sendWsEvent('nobar:unsubscribe', { room_id: activeRoomId });
     };
   }, [activeRoomId, sendWsEvent]);
+
+  // Direct Supabase Realtime Channel (Broadcast + Presence) per active Nobar room
+  useEffect(() => {
+    if (!activeRoomId) {
+      presenceViewersRef.current = [];
+      return;
+    }
+    let cancelled = false;
+    let roomChannel: any = null;
+
+    (async () => {
+      try {
+        const cfg = await api.getRealtimeConfig();
+        if (cancelled || !cfg.enabled || !cfg.url || !cfg.anonKey) return;
+        let sbClient = supabaseClientRef.current;
+        if (!sbClient) {
+          const { createClient } = await import('@supabase/supabase-js');
+          if (cancelled) return;
+          sbClient = createClient(cfg.url, cfg.anonKey, {
+            auth: { persistSession: false, autoRefreshToken: false },
+          });
+          supabaseClientRef.current = sbClient;
+        }
+
+        const ch = sbClient.channel(`nobar-room-${activeRoomId}`, {
+          config: {
+            broadcast: { self: false },
+            presence: { key: currentUser.id },
+          },
+        });
+        roomChannel = ch;
+        realtimeChannelRef.current = ch;
+
+        ch.on('broadcast', { event: 'nobar:sync' }, ({ payload }: { payload: any }) => {
+          if (cancelled || !payload?.room || payload.room.id !== activeRoomId) return;
+          updateClockOffset(payload.server_now_ms);
+          const syncedRoom = payload.room as NobarRoom;
+          lastSyncRoomRef.current = syncedRoom;
+          setActiveRoom((prev) => {
+            if (!prev) return syncedRoom;
+            const { viewers, viewer_count } = mergeViewersWithPresence(
+              syncedRoom.viewers || prev.viewers,
+              syncedRoom.viewer_count || prev.viewer_count
+            );
+            return { ...prev, ...syncedRoom, viewers, viewer_count };
+          });
+          const shouldForceSeek =
+            payload.action === 'seek' ||
+            payload.action === 'subscribe' ||
+            payload.action === 'change_video' ||
+            payload.actor_id !== currentUser.id;
+          applyRoomStateToPlayer(syncedRoom, shouldForceSeek);
+        })
+          .on('broadcast', { event: 'nobar:message:new' }, ({ payload }: { payload: any }) => {
+            if (cancelled || payload?.room_id !== activeRoomId || !payload?.message) return;
+            const incoming = payload.message as NobarChatMessage;
+            setMessages((prev) =>
+              prev.some((m) => m.id === incoming.id) ? prev : [...prev, incoming]
+            );
+          })
+          .on('broadcast', { event: 'nobar:message:updated' }, ({ payload }: { payload: any }) => {
+            if (cancelled || payload?.room_id !== activeRoomId || !payload?.message) return;
+            const updated = payload.message as NobarChatMessage;
+            setMessages((prev) => prev.map((m) => (m.id === updated.id ? updated : m)));
+          })
+          .on('broadcast', { event: 'nobar:message:deleted' }, ({ payload }: { payload: any }) => {
+            if (cancelled || payload?.room_id !== activeRoomId || !payload?.message_id) return;
+            setMessages((prev) => prev.filter((m) => m.id !== payload.message_id));
+          })
+          .on('broadcast', { event: 'nobar:typing' }, ({ payload }: { payload: any }) => {
+            if (cancelled || payload?.room_id !== activeRoomId) return;
+            const senderId = String(payload.sender_id || '');
+            if (!senderId || senderId === currentUser.id) return;
+            const senderName = String(payload.sender_name || 'Penonton');
+            const oldTimer = typingTimersRef.current.get(senderId);
+            if (oldTimer) clearTimeout(oldTimer);
+            if (payload.is_typing) {
+              setTypingUsers((prev) => {
+                const next = new Map(prev);
+                next.set(senderId, senderName);
+                return next;
+              });
+              const t = setTimeout(() => {
+                setTypingUsers((prev) => {
+                  const next = new Map(prev);
+                  next.delete(senderId);
+                  return next;
+                });
+              }, 3200);
+              typingTimersRef.current.set(senderId, t);
+            } else {
+              setTypingUsers((prev) => {
+                const next = new Map(prev);
+                next.delete(senderId);
+                return next;
+              });
+            }
+          })
+          .on('broadcast', { event: 'nobar:support_alert' }, ({ payload }: { payload: any }) => {
+            if (cancelled || payload?.room_id !== activeRoomId) return;
+            triggerSupportCelebration(payload as NobarSupportAlert);
+          })
+          .on('broadcast', { event: 'nobar:closed' }, ({ payload }: { payload: any }) => {
+            if (cancelled || payload?.room_id !== activeRoomId) return;
+            setRoomClosedNotice('Room Nobar ini telah ditutup oleh host.');
+            setTimeout(() => {
+              setActiveRoom(null);
+              setMessages([]);
+              loadLobbyRooms(false);
+            }, 1800);
+          })
+          .on('presence', { event: 'sync' }, () => {
+            if (cancelled) return;
+            const state = ch.presenceState() as Record<string, any[]>;
+            const list: Player[] = [];
+            for (const entries of Object.values(state || {})) {
+              const first = Array.isArray(entries) ? entries[0] : null;
+              if (first?.id) {
+                list.push({
+                  id: String(first.id),
+                  telegram_id: null,
+                  name: String(first.name || 'Penonton'),
+                  username: String(first.username || 'user'),
+                  avatar_url: first.avatar_url || null,
+                  bio: null,
+                  coins: 0,
+                  is_owner: Boolean(first.is_owner),
+                  is_banned: false,
+                  border_id: first.border_id || null,
+                  created_at: new Date().toISOString(),
+                });
+              }
+            }
+            presenceViewersRef.current = list;
+            setActiveRoom((prev) => {
+              if (!prev) return prev;
+              const { viewers, viewer_count } = mergeViewersWithPresence(prev.viewers, prev.viewer_count);
+              return { ...prev, viewers, viewer_count };
+            });
+          });
+
+        ch.subscribe(async (status: string) => {
+          if (status === 'SUBSCRIBED' && !cancelled) {
+            try {
+              await ch.track({
+                id: currentUser.id,
+                name: currentUser.name,
+                username: currentUser.username,
+                avatar_url: currentUser.avatar_url,
+                border_id: currentUser.border_id,
+                is_owner: currentUser.is_owner,
+              });
+            } catch {
+              // ignore presence track error
+            }
+          }
+        });
+      } catch {
+        // Non-fatal; WS + HTTP polling remain active
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      presenceViewersRef.current = [];
+      if (realtimeChannelRef.current === roomChannel) {
+        realtimeChannelRef.current = null;
+      }
+      if (roomChannel && supabaseClientRef.current) {
+        try {
+          supabaseClientRef.current.removeChannel(roomChannel);
+        } catch {
+          // ignore
+        }
+      }
+    };
+  }, [
+    activeRoomId,
+    applyRoomStateToPlayer,
+    currentUser.avatar_url,
+    currentUser.border_id,
+    currentUser.id,
+    currentUser.is_owner,
+    currentUser.name,
+    currentUser.username,
+    loadLobbyRooms,
+    mergeViewersWithPresence,
+    triggerSupportCelebration,
+    updateClockOffset,
+  ]);
+
+  // Guaranteed HTTP Fallback Sync Loop (every 2s) so chat, viewers, playback, & gifts ALWAYS sync across phones/instances
+  useEffect(() => {
+    if (!activeRoomId) return;
+    let stopped = false;
+
+    const pollRoom = async () => {
+      if (stopped) return;
+      try {
+        const res = await api.getNobarRoom(activeRoomId, true);
+        if (stopped || !res?.room) return;
+        updateClockOffset(res.server_now_ms);
+
+        const prevRoom = lastSyncRoomRef.current;
+        const serverRoom = res.room;
+        const { viewers, viewer_count } = mergeViewersWithPresence(
+          serverRoom.viewers,
+          serverRoom.viewer_count
+        );
+
+        const mergedRoom: NobarRoom = {
+          ...serverRoom,
+          viewers,
+          viewer_count,
+        };
+
+        const stateChanged =
+          !prevRoom ||
+          prevRoom.video_id !== mergedRoom.video_id ||
+          prevRoom.playback_state !== mergedRoom.playback_state ||
+          prevRoom.playback_rate !== mergedRoom.playback_rate;
+
+        const prevExpected = prevRoom ? getServerTargetPosition(prevRoom) : 0;
+        const serverExpected = getServerTargetPosition(mergedRoom);
+        const posShifted = Math.abs(serverExpected - prevExpected) > 1.85;
+
+        // Only update playback state from HTTP poll if server updated_at is >= local or state differs for viewer
+        const prevUpd = prevRoom ? new Date(prevRoom.updated_at || 0).getTime() : 0;
+        const srvUpd = new Date(mergedRoom.updated_at || 0).getTime();
+        if (!isHostRef.current || srvUpd >= prevUpd) {
+          lastSyncRoomRef.current = mergedRoom;
+          setActiveRoom((prev) =>
+            prev ? { ...prev, ...mergedRoom, viewers, viewer_count } : mergedRoom
+          );
+          if (!isHostRef.current && (stateChanged || posShifted)) {
+            applyRoomStateToPlayer(mergedRoom, stateChanged || posShifted);
+          }
+        } else {
+          // Host still updates viewer count/list & visibility from poll
+          setActiveRoom((prev) => (prev ? { ...prev, viewers, viewer_count } : prev));
+        }
+
+        // Sync messages (adds remote chat, updates reactions, propagates deletes)
+        const serverMsgs = res.messages || [];
+        setMessages((prev) => {
+          const serverIds = new Set(serverMsgs.map((m) => m.id));
+          const now = Date.now();
+          const keptRecentLocal = prev.filter(
+            (m) =>
+              !serverIds.has(m.id) &&
+              now - new Date(m.created_at || 0).getTime() < 4000
+          );
+          const next = [...serverMsgs, ...keptRecentLocal];
+          next.sort(
+            (a, b) =>
+              new Date(a.created_at || 0).getTime() - new Date(b.created_at || 0).getTime()
+          );
+          return next;
+        });
+
+        // Trigger support banner/celebration for fresh gift/coin messages missed by WS/Broadcast
+        const nowMs = Date.now();
+        for (const m of serverMsgs) {
+          if (
+            (m.kind === 'gift' || m.kind === 'coin') &&
+            !seenSupportIdsRef.current.has(m.id) &&
+            nowMs - new Date(m.created_at || 0).getTime() < 12000
+          ) {
+            const giftObj = m.gift_id
+              ? GIFT_CATALOG.find((g) => g.id === m.gift_id) || undefined
+              : undefined;
+            const recPlayer = m.recipient_username
+              ? allPlayers.find((p) => p.username === m.recipient_username)
+              : undefined;
+            if (m.sender) {
+              triggerSupportCelebration({
+                id: m.id,
+                room_id: activeRoomId,
+                kind: m.kind,
+                sender: m.sender,
+                recipient: recPlayer || {
+                  id: '',
+                  telegram_id: null,
+                  name: m.recipient_username || 'Host',
+                  username: m.recipient_username || 'host',
+                  avatar_url: null,
+                  bio: null,
+                  coins: 0,
+                  is_owner: false,
+                  is_banned: false,
+                  border_id: null,
+                  created_at: m.created_at,
+                },
+                gift: giftObj,
+                coin_amount: m.coin_amount ?? undefined,
+                created_at: m.created_at,
+              });
+            }
+          }
+        }
+      } catch (err: any) {
+        if (err?.status === 404) {
+          setRoomClosedNotice('Room Nobar ini telah ditutup oleh host.');
+          setTimeout(() => {
+            setActiveRoom(null);
+            setMessages([]);
+            loadLobbyRooms(false);
+          }, 1500);
+        }
+      }
+    };
+
+    const pollTimer = setInterval(pollRoom, 2000);
+    return () => {
+      stopped = true;
+      clearInterval(pollTimer);
+    };
+  }, [
+    activeRoomId,
+    allPlayers,
+    applyRoomStateToPlayer,
+    getServerTargetPosition,
+    loadLobbyRooms,
+    mergeViewersWithPresence,
+    triggerSupportCelebration,
+    updateClockOffset,
+  ]);
 
   // Leave cleanly on component unmount if inside room
   const activeRoomIdRef = useRef<string | null>(null);
@@ -512,7 +976,14 @@ export const NobarView: React.FC<NobarViewProps> = ({
         updateClockOffset(payload.server_now_ms);
         const syncedRoom = payload.room as NobarRoom;
         lastSyncRoomRef.current = syncedRoom;
-        setActiveRoom((prev) => (prev ? { ...prev, ...syncedRoom } : syncedRoom));
+        setActiveRoom((prev) => {
+          if (!prev) return syncedRoom;
+          const { viewers, viewer_count } = mergeViewersWithPresence(
+            syncedRoom.viewers || prev.viewers,
+            syncedRoom.viewer_count || prev.viewer_count
+          );
+          return { ...prev, ...syncedRoom, viewers, viewer_count };
+        });
         const shouldForceSeek =
           payload.action === 'seek' ||
           payload.action === 'subscribe' ||
@@ -520,15 +991,14 @@ export const NobarView: React.FC<NobarViewProps> = ({
           payload.actor_id !== currentUser.id;
         applyRoomStateToPlayer(syncedRoom, shouldForceSeek);
       } else if (event === 'nobar:viewer_update' && payload?.room_id === roomId) {
-        setActiveRoom((prev) =>
-          prev
-            ? {
-                ...prev,
-                viewer_count: payload.viewer_count ?? prev.viewer_count,
-                viewers: payload.viewers ?? prev.viewers,
-              }
-            : prev
-        );
+        setActiveRoom((prev) => {
+          if (!prev) return prev;
+          const { viewers, viewer_count } = mergeViewersWithPresence(
+            payload.viewers ?? prev.viewers,
+            payload.viewer_count ?? prev.viewer_count
+          );
+          return { ...prev, viewer_count, viewers };
+        });
       } else if (event === 'nobar:closed' && payload?.room_id === roomId) {
         setRoomClosedNotice('Room Nobar ini telah ditutup oleh host.');
         setTimeout(() => {
@@ -584,23 +1054,7 @@ export const NobarView: React.FC<NobarViewProps> = ({
           });
         }
       } else if (event === 'nobar:support_alert' && payload?.room_id === roomId) {
-        const alert = payload as NobarSupportAlert;
-        if (supportBannerTimerRef.current) clearTimeout(supportBannerTimerRef.current);
-        setSupportBanner(alert);
-        supportBannerTimerRef.current = setTimeout(() => {
-          setSupportBanner(null);
-        }, 4200);
-
-        if (alert.kind === 'gift' && alert.gift) {
-          onGiftCelebration({
-            id: `nobar-gift-${alert.id}`,
-            gift: alert.gift as GiftItem,
-            sender: alert.sender,
-            recipientName: alert.recipient?.username,
-            note: alert.note || null,
-            combo: 1,
-          });
-        }
+        triggerSupportCelebration(payload as NobarSupportAlert);
       }
     };
 
@@ -610,13 +1064,114 @@ export const NobarView: React.FC<NobarViewProps> = ({
     applyRoomStateToPlayer,
     currentUser.id,
     loadLobbyRooms,
-    onGiftCelebration,
+    mergeViewersWithPresence,
+    triggerSupportCelebration,
     updateClockOffset,
   ]);
+
+  // Host Control Actions (WS + Supabase Realtime Broadcast + HTTP so it syncs across any phone/instance)
+  const dispatchHostControl = useCallback(
+    async (payload: {
+      action: 'play' | 'pause' | 'seek' | 'rate' | 'change_video' | 'visibility';
+      position_sec?: number;
+      playback_state?: 'playing' | 'paused';
+      playback_rate?: number;
+      youtube_url?: string;
+      visibility?: NobarVisibility;
+    }) => {
+      const currentRoom = lastSyncRoomRef.current || activeRoom;
+      if (!currentRoom || !isHostRef.current) return;
+      const player = ytPlayerRef.current;
+
+      // Apply immediately on host player for instant crisp feedback
+      if (player && ytReadyRef.current) {
+        isApplyingRemoteSyncRef.current = Date.now() + 1200;
+        if (payload.action === 'play') {
+          if (typeof payload.position_sec === 'number') {
+            player.seekTo(payload.position_sec, true);
+          }
+          player.playVideo();
+        } else if (payload.action === 'pause') {
+          if (typeof payload.position_sec === 'number') {
+            player.seekTo(payload.position_sec, true);
+          }
+          player.pauseVideo();
+        } else if (payload.action === 'seek' && typeof payload.position_sec === 'number') {
+          player.seekTo(payload.position_sec, true);
+          setLocalTimeSec(payload.position_sec);
+        } else if (payload.action === 'rate' && payload.playback_rate) {
+          player.setPlaybackRate(payload.playback_rate);
+        }
+      }
+
+      // Compute optimistic synced state immediately for zero-latency broadcast
+      const nowServerMs = Date.now() + clockOffsetMsRef.current;
+      const curComputed = getServerTargetPosition(currentRoom);
+      const optimisticRoom: NobarRoom = {
+        ...currentRoom,
+        anchor_position_sec:
+          typeof payload.position_sec === 'number' ? payload.position_sec : curComputed,
+        anchor_server_ms: nowServerMs,
+        playback_state:
+          payload.action === 'play'
+            ? 'playing'
+            : payload.action === 'pause'
+            ? 'paused'
+            : payload.playback_state || currentRoom.playback_state,
+        playback_rate: payload.playback_rate || currentRoom.playback_rate,
+        visibility: payload.visibility || currentRoom.visibility,
+        updated_at: new Date().toISOString(),
+      };
+      lastSyncRoomRef.current = optimisticRoom;
+      setActiveRoom((prev) => (prev ? { ...prev, ...optimisticRoom } : optimisticRoom));
+
+      sendWsEvent('nobar:control', { room_id: currentRoom.id, ...payload });
+      broadcastRoomRealtime('nobar:sync', {
+        room: optimisticRoom,
+        server_now_ms: nowServerMs,
+        actor_id: currentUser.id,
+        action: payload.action,
+      });
+
+      try {
+        const res = await api.controlNobarRoom(currentRoom.id, payload);
+        updateClockOffset(res.server_now_ms);
+        const { viewers, viewer_count } = mergeViewersWithPresence(
+          res.room.viewers,
+          res.room.viewer_count
+        );
+        const authRoom = { ...res.room, viewers, viewer_count };
+        lastSyncRoomRef.current = authRoom;
+        setActiveRoom((prev) => (prev ? { ...prev, ...authRoom } : authRoom));
+        broadcastRoomRealtime('nobar:sync', {
+          room: authRoom,
+          server_now_ms: res.server_now_ms,
+          actor_id: currentUser.id,
+          action: payload.action,
+        });
+      } catch {
+        // WS & Realtime broadcast already sent
+      }
+    },
+    [
+      activeRoom,
+      broadcastRoomRealtime,
+      currentUser.id,
+      getServerTargetPosition,
+      mergeViewersWithPresence,
+      sendWsEvent,
+      updateClockOffset,
+    ]
+  );
+
+  const dispatchHostControlRef = useRef(dispatchHostControl);
+  dispatchHostControlRef.current = dispatchHostControl;
 
   // Initialize / teardown YouTube Player when entering or exiting a room
   useEffect(() => {
     if (!activeRoomId) {
+      if (autoplayFallbackTimerRef.current) clearTimeout(autoplayFallbackTimerRef.current);
+      if (tapToPlayCheckTimerRef.current) clearTimeout(tapToPlayCheckTimerRef.current);
       if (ytPlayerRef.current) {
         try {
           ytPlayerRef.current.destroy();
@@ -682,20 +1237,22 @@ export const NobarView: React.FC<NobarViewProps> = ({
               const d = Number(player.getDuration?.() || 0);
               if (d > 0) setDurationSec(d);
 
+              if (YTState && st === YTState.PLAYING) {
+                setNeedsViewerTapToPlay(false);
+              }
+
               // Prevent infinite loop when applying remote sync
               if (Date.now() < isApplyingRemoteSyncRef.current) return;
 
               if (isHostRef.current && YTState) {
                 const currentTime = Number(player.getCurrentTime?.() || 0);
                 if (st === YTState.PLAYING) {
-                  sendWsEvent('nobar:control', {
-                    room_id: lastSyncRoomRef.current.id,
+                  void dispatchHostControlRef.current({
                     action: 'play',
                     position_sec: currentTime,
                   });
                 } else if (st === YTState.PAUSED) {
-                  sendWsEvent('nobar:control', {
-                    room_id: lastSyncRoomRef.current.id,
+                  void dispatchHostControlRef.current({
                     action: 'pause',
                     position_sec: currentTime,
                   });
@@ -734,6 +1291,8 @@ export const NobarView: React.FC<NobarViewProps> = ({
 
     return () => {
       cancelled = true;
+      if (autoplayFallbackTimerRef.current) clearTimeout(autoplayFallbackTimerRef.current);
+      if (tapToPlayCheckTimerRef.current) clearTimeout(tapToPlayCheckTimerRef.current);
       if (ytPlayerRef.current) {
         try {
           ytPlayerRef.current.destroy();
@@ -744,9 +1303,9 @@ export const NobarView: React.FC<NobarViewProps> = ({
       }
       ytReadyRef.current = false;
     };
-  }, [activeRoomId, applyRoomStateToPlayer, sendWsEvent]);
+  }, [activeRoomId, applyRoomStateToPlayer]);
 
-  // Periodic UI progress update + Host sync heartbeat + Viewer drift correction
+  // Periodic UI progress update + Host native scrub detection & heartbeat + Viewer drift correction
   useEffect(() => {
     if (!activeRoomId) return;
     let tickCount = 0;
@@ -772,7 +1331,25 @@ export const NobarView: React.FC<NobarViewProps> = ({
           : room.playback_state;
 
       if (isHostRef.current) {
-        // Every 2.5 seconds send heartbeat if playing or if time drifted
+        // Detect if host scrubbed inside YouTube's native iframe progress bar
+        const nowMs = Date.now();
+        const prevTick = lastHostTickPosRef.current;
+        if (prevTick && nowMs > isApplyingRemoteSyncRef.current) {
+          const dtSec = Math.max(0, (nowMs - prevTick.ts) / 1000);
+          const rate = room.playback_rate || 1;
+          const expected =
+            reportedState === 'playing' ? prevTick.pos + dtSec * rate : prevTick.pos;
+          if (Math.abs(cur - expected) > 1.75) {
+            void dispatchHostControlRef.current({
+              action: 'seek',
+              position_sec: cur,
+              playback_state: reportedState,
+            });
+          }
+        }
+        lastHostTickPosRef.current = { ts: nowMs, pos: cur };
+
+        // Every 2.5 seconds send heartbeat
         if (tickCount % 5 === 0) {
           sendWsEvent('nobar:heartbeat', {
             room_id: room.id,
@@ -804,53 +1381,6 @@ export const NobarView: React.FC<NobarViewProps> = ({
     if (!activeRoomId) return;
     chatBottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
   }, [activeRoomId, messages.length]);
-
-  // Host Control Actions (WS + HTTP fallback so it never fails)
-  const dispatchHostControl = useCallback(
-    async (payload: {
-      action: 'play' | 'pause' | 'seek' | 'rate' | 'change_video' | 'visibility';
-      position_sec?: number;
-      playback_state?: 'playing' | 'paused';
-      playback_rate?: number;
-      youtube_url?: string;
-      visibility?: NobarVisibility;
-    }) => {
-      if (!activeRoom || !isHost) return;
-      const player = ytPlayerRef.current;
-
-      // Apply immediately on host player for instant crisp feedback
-      if (player && ytReadyRef.current) {
-        isApplyingRemoteSyncRef.current = Date.now() + 1100;
-        if (payload.action === 'play') {
-          if (typeof payload.position_sec === 'number') {
-            player.seekTo(payload.position_sec, true);
-          }
-          player.playVideo();
-        } else if (payload.action === 'pause') {
-          if (typeof payload.position_sec === 'number') {
-            player.seekTo(payload.position_sec, true);
-          }
-          player.pauseVideo();
-        } else if (payload.action === 'seek' && typeof payload.position_sec === 'number') {
-          player.seekTo(payload.position_sec, true);
-          setLocalTimeSec(payload.position_sec);
-        } else if (payload.action === 'rate' && payload.playback_rate) {
-          player.setPlaybackRate(payload.playback_rate);
-        }
-      }
-
-      sendWsEvent('nobar:control', { room_id: activeRoom.id, ...payload });
-      try {
-        const res = await api.controlNobarRoom(activeRoom.id, payload);
-        updateClockOffset(res.server_now_ms);
-        lastSyncRoomRef.current = res.room;
-        setActiveRoom((prev) => (prev ? { ...prev, ...res.room } : res.room));
-      } catch {
-        // WS control already sent
-      }
-    },
-    [activeRoom, isHost, sendWsEvent, updateClockOffset]
-  );
 
   // Handlers: Create & Join Rooms
   const handleCreateRoom = async (e: React.FormEvent) => {
@@ -932,6 +1462,10 @@ export const NobarView: React.FC<NobarViewProps> = ({
   const handleCloseRoom = async () => {
     if (!activeRoom) return;
     const rid = activeRoom.id;
+    broadcastRoomRealtime('nobar:closed', {
+      room_id: rid,
+      closed_by: currentUser.username,
+    });
     try {
       await api.deleteNobarRoom(rid);
     } catch {
@@ -981,11 +1515,21 @@ export const NobarView: React.FC<NobarViewProps> = ({
     setChatText('');
     setReplyTo(null);
     sendWsEvent('nobar:typing', { room_id: activeRoom.id, is_typing: false });
+    broadcastRoomRealtime('nobar:typing', {
+      room_id: activeRoom.id,
+      sender_id: currentUser.id,
+      sender_name: currentUser.name || currentUser.username,
+      is_typing: false,
+    });
     try {
       const res = await api.sendNobarMessage(activeRoom.id, clean, replyId);
       setMessages((prev) =>
         prev.some((m) => m.id === res.message.id) ? prev : [...prev, res.message]
       );
+      broadcastRoomRealtime('nobar:message:new', {
+        room_id: activeRoom.id,
+        message: res.message,
+      });
     } catch {
       setChatText(clean);
     } finally {
@@ -998,6 +1542,10 @@ export const NobarView: React.FC<NobarViewProps> = ({
     setMessages((prev) => prev.filter((m) => m.id !== msgId));
     try {
       await api.deleteNobarMessage(activeRoom.id, msgId);
+      broadcastRoomRealtime('nobar:message:deleted', {
+        room_id: activeRoom.id,
+        message_id: msgId,
+      });
     } catch {
       // refresh room if delete failed
       api
@@ -1018,6 +1566,10 @@ export const NobarView: React.FC<NobarViewProps> = ({
       const res = await api.reactNobarMessage(activeRoom.id, msgId, emoji);
       if (res.message) {
         setMessages((prev) => prev.map((m) => (m.id === res.message.id ? res.message : m)));
+        broadcastRoomRealtime('nobar:message:updated', {
+          room_id: activeRoom.id,
+          message: res.message,
+        });
       }
     } catch {
       // ignore
@@ -1788,8 +2340,49 @@ export const NobarView: React.FC<NobarViewProps> = ({
                 </div>
               )}
 
+              {/* Viewer Tap-to-Start Sync Overlay if Mobile Browser Blocked Autoplay */}
+              {!isHost && needsViewerTapToPlay && activeRoom.playback_state === 'playing' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const p = ytPlayerRef.current;
+                    if (!p) return;
+                    try {
+                      isApplyingRemoteSyncRef.current = Date.now() + 1000;
+                      p.unMute();
+                      p.setVolume?.(100);
+                      setIsMuted(false);
+                      setNeedsUnmuteTap(false);
+                      setNeedsViewerTapToPlay(false);
+                      const target = lastSyncRoomRef.current
+                        ? getServerTargetPosition(lastSyncRoomRef.current)
+                        : localTimeSec;
+                      p.seekTo(target, true);
+                      p.playVideo();
+                    } catch {
+                      // ignore
+                    }
+                  }}
+                  className="absolute inset-0 z-30 bg-black/60 backdrop-blur-[2px] flex flex-col items-center justify-center gap-2 text-center px-4"
+                >
+                  <div
+                    className="w-14 h-14 rounded-full flex items-center justify-center shadow-2xl border-2"
+                    style={{
+                      background: 'linear-gradient(135deg, #F5D77F 0%, #D4A338 100%)',
+                      borderColor: '#FFF3C4',
+                      color: '#0D0B07',
+                    }}
+                  >
+                    <Play className="w-6 h-6 fill-current ml-0.5" />
+                  </div>
+                  <span className="px-3.5 py-1.5 rounded-full bg-black/80 border border-[#E5C158]/50 text-[12px] font-bold text-[#F5D77F]">
+                    Ketuk untuk Mulai Sinkron Video
+                  </span>
+                </button>
+              )}
+
               {/* Mobile Autoplay Unmute CTA */}
-              {needsUnmuteTap && (
+              {needsUnmuteTap && !needsViewerTapToPlay && (
                 <button
                   type="button"
                   onClick={handleUnmuteTap}
@@ -2537,6 +3130,12 @@ export const NobarView: React.FC<NobarViewProps> = ({
                       room_id: activeRoom.id,
                       is_typing: val.trim().length > 0,
                     });
+                    broadcastRoomRealtime('nobar:typing', {
+                      room_id: activeRoom.id,
+                      sender_id: currentUser.id,
+                      sender_name: currentUser.name || currentUser.username,
+                      is_typing: val.trim().length > 0,
+                    });
                   }
                 }}
                 placeholder="Ketik chat sambil nobar..."
@@ -2713,6 +3312,22 @@ export const NobarView: React.FC<NobarViewProps> = ({
             if (typeof res.senderCoins === 'number') {
               onCurrentUserCoinsChange(res.senderCoins);
             }
+            const alertPayload: NobarSupportAlert = {
+              id: res.record?.id || `local-gift-${Date.now()}`,
+              room_id: activeRoom.id,
+              kind: 'gift',
+              sender: currentUser,
+              recipient: res.recipient,
+              gift: res.gift,
+              note: res.note || null,
+              created_at: new Date().toISOString(),
+            };
+            triggerSupportCelebration(alertPayload);
+            broadcastRoomRealtime('nobar:support_alert', alertPayload);
+            api
+              .getNobarRoom(activeRoom.id, true)
+              .then((r) => setMessages(r.messages || []))
+              .catch(() => {});
           }}
         />
       )}
@@ -2730,6 +3345,21 @@ export const NobarView: React.FC<NobarViewProps> = ({
             if (typeof res.senderCoins === 'number') {
               onCurrentUserCoinsChange(res.senderCoins);
             }
+            const alertPayload: NobarSupportAlert = {
+              id: `local-coin-${Date.now()}`,
+              room_id: activeRoom.id,
+              kind: 'coin',
+              sender: currentUser,
+              recipient: res.recipient,
+              coin_amount: res.amount,
+              created_at: new Date().toISOString(),
+            };
+            triggerSupportCelebration(alertPayload);
+            broadcastRoomRealtime('nobar:support_alert', alertPayload);
+            api
+              .getNobarRoom(activeRoom.id, true)
+              .then((r) => setMessages(r.messages || []))
+              .catch(() => {});
           }}
         />
       )}

@@ -1076,7 +1076,6 @@ export default function App() {
     let closedByCleanup = false;
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
     let pingTimer: ReturnType<typeof setInterval> | null = null;
-    let wsOpened = false;
     let wsFailures = 0;
 
     const patchAuthorAcrossFeed = (updatedPlayer: Player) => {
@@ -1122,8 +1121,8 @@ export default function App() {
         wsRef.current = ws;
 
         ws.onopen = () => {
-          wsOpened = true;
           wsFailures = 0;
+          window.dispatchEvent(new CustomEvent('nz-ws-open'));
           if (pingTimer) clearInterval(pingTimer);
           pingTimer = setInterval(() => {
             if (ws.readyState === WebSocket.OPEN) {
@@ -1338,8 +1337,9 @@ export default function App() {
             pingTimer = null;
           }
           wsFailures += 1;
-          if (!closedByCleanup && (wsOpened || wsFailures < 2)) {
-            reconnectTimer = setTimeout(connect, 2500);
+          if (!closedByCleanup) {
+            const delayMs = Math.min(10000, 1500 * Math.max(1, wsFailures));
+            reconnectTimer = setTimeout(connect, delayMs);
           }
         };
       } catch {

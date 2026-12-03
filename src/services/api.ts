@@ -846,9 +846,9 @@ export const api = {
       }
     ),
 
-  getNobarRoom: (roomId: string) =>
+  getNobarRoom: (roomId: string, hb = false) =>
     apiFetch<{ room: NobarRoom; messages: NobarChatMessage[]; server_now_ms: number }>(
-      `/api/nobar/rooms/${encodeURIComponent(roomId)}`,
+      `/api/nobar/rooms/${encodeURIComponent(roomId)}${hb ? '?hb=1' : ''}`,
       { cache: 'no-store' }
     ),
 

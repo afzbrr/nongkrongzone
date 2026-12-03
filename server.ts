@@ -1221,6 +1221,8 @@ interface ServerNobarRoom {
   created_at: string;
   updated_at: string;
   is_closed?: boolean;
+  authorized_player_ids?: string[];
+  active_viewers?: Record<string, number>;
 }
 
 interface ServerNobarMessage {
@@ -1245,7 +1247,11 @@ const nobarRoomViewers = new Map<string, Set<string>>();
 const nobarRoomSockets = new Map<string, Set<WebSocket>>();
 const nobarAuthorizedPrivateAccess = new Map<string, Set<string>>();
 const nobarHeartbeatLastPersist = new Map<string, number>();
+const nobarRecentlyDeletedMsgIds = new Map<string, number>();
+const nobarRecentLocalReactMs = new Map<string, number>();
+const NOBAR_VIEWER_TTL_MS = 35_000;
 let nobarHydrated = false;
+let nobarLastSyncMs = 0;
 let nobarHydratingPromise: Promise<void> | null = null;
 
 function parseYouTubeVideoUrl(rawUrl: string): { videoId: string; canonicalUrl: string } | null {
@@ -1320,8 +1326,55 @@ function computeNobarPositionSec(room: ServerNobarRoom, nowMs = Date.now()): num
   return Math.max(0, Math.round((base + elapsedSec * rate) * 1000) / 1000);
 }
 
-async function ensureNobarLoaded(sb: SupabaseClient): Promise<void> {
-  if (nobarHydrated) return;
+function getEffectiveNobarViewerIds(room: ServerNobarRoom, nowMs = Date.now()): string[] {
+  const merged = new Set<string>();
+  const wsSet = nobarRoomViewers.get(room.id);
+  if (wsSet) {
+    for (const vid of wsSet) {
+      if (isUuid(vid)) merged.add(vid);
+    }
+  }
+  if (room.active_viewers && typeof room.active_viewers === 'object') {
+    for (const [vid, ts] of Object.entries(room.active_viewers)) {
+      if (!isUuid(vid) || typeof ts !== 'number') continue;
+      if (nowMs - ts <= NOBAR_VIEWER_TTL_MS) {
+        merged.add(vid);
+      } else {
+        delete room.active_viewers[vid];
+      }
+    }
+  }
+  if (merged.size === 0 && isUuid(room.host_player_id)) {
+    merged.add(room.host_player_id);
+  }
+  return Array.from(merged);
+}
+
+function markNobarViewerActive(room: ServerNobarRoom, playerId: string, nowMs = Date.now()): boolean {
+  if (!isUuid(playerId)) return false;
+  const before = getEffectiveNobarViewerIds(room, nowMs);
+  if (!nobarRoomViewers.has(room.id)) nobarRoomViewers.set(room.id, new Set());
+  nobarRoomViewers.get(room.id)!.add(playerId);
+  if (!room.active_viewers || typeof room.active_viewers !== 'object') {
+    room.active_viewers = {};
+  }
+  room.active_viewers[playerId] = nowMs;
+  const after = getEffectiveNobarViewerIds(room, nowMs);
+  return before.length !== after.length || !before.includes(playerId);
+}
+
+function removeNobarViewerActive(room: ServerNobarRoom, playerId: string): boolean {
+  let changed = false;
+  if (nobarRoomViewers.get(room.id)?.delete(playerId)) changed = true;
+  if (room.active_viewers && playerId in room.active_viewers) {
+    delete room.active_viewers[playerId];
+    changed = true;
+  }
+  return changed;
+}
+
+async function syncNobarFromDb(sb: SupabaseClient, maxAgeMs = 1500): Promise<void> {
+  if (nobarHydrated && Date.now() - nobarLastSyncMs < maxAgeMs) return;
   if (nobarHydratingPromise) return nobarHydratingPromise;
   nobarHydratingPromise = (async () => {
     try {
@@ -1332,6 +1385,14 @@ async function ensureNobarLoaded(sb: SupabaseClient): Promise<void> {
         .order('created_at', { ascending: true })
         .limit(2500);
       if (error) return;
+
+      const nowMs = Date.now();
+      for (const [delId, delTs] of nobarRecentlyDeletedMsgIds.entries()) {
+        if (nowMs - delTs > 20_000) nobarRecentlyDeletedMsgIds.delete(delId);
+      }
+
+      const dbMsgsByRoom = new Map<string, ServerNobarMessage[]>();
+      const dbReactsByMsg = new Map<string, Map<string, Set<string>>>();
 
       for (const r of rows || []) {
         const type = String(r.type || '');
@@ -1344,8 +1405,43 @@ async function ensureNobarLoaded(sb: SupabaseClient): Promise<void> {
               if (parsed.code) nobarCodeToRoomId.delete(parsed.code.toUpperCase());
               continue;
             }
-            nobarRooms.set(parsed.id, parsed);
-            if (parsed.code) nobarCodeToRoomId.set(parsed.code.toUpperCase(), parsed.id);
+            const existing = nobarRooms.get(parsed.id);
+            let mergedRoom: ServerNobarRoom = parsed;
+            if (existing) {
+              const existingUpd = new Date(existing.updated_at || 0).getTime();
+              const parsedUpd = new Date(parsed.updated_at || 0).getTime();
+              mergedRoom = existingUpd > parsedUpd ? { ...existing } : { ...parsed };
+              const authUnion = new Set<string>([
+                ...(Array.isArray(existing.authorized_player_ids) ? existing.authorized_player_ids : []),
+                ...(Array.isArray(parsed.authorized_player_ids) ? parsed.authorized_player_ids : []),
+              ]);
+              if (authUnion.size > 0) {
+                mergedRoom.authorized_player_ids = Array.from(authUnion).slice(-250);
+              }
+              const mergedViewers: Record<string, number> = {};
+              for (const [vid, ts] of Object.entries(existing.active_viewers || {})) {
+                if (typeof ts === 'number' && nowMs - ts <= NOBAR_VIEWER_TTL_MS) {
+                  mergedViewers[vid] = ts;
+                }
+              }
+              for (const [vid, ts] of Object.entries(parsed.active_viewers || {})) {
+                if (typeof ts === 'number' && nowMs - ts <= NOBAR_VIEWER_TTL_MS) {
+                  mergedViewers[vid] = Math.max(mergedViewers[vid] || 0, ts);
+                }
+              }
+              mergedRoom.active_viewers = mergedViewers;
+            }
+            if (Array.isArray(mergedRoom.authorized_player_ids)) {
+              if (!nobarAuthorizedPrivateAccess.has(mergedRoom.id)) {
+                nobarAuthorizedPrivateAccess.set(mergedRoom.id, new Set());
+              }
+              const authSet = nobarAuthorizedPrivateAccess.get(mergedRoom.id)!;
+              for (const pid of mergedRoom.authorized_player_ids) {
+                if (pid) authSet.add(pid);
+              }
+            }
+            nobarRooms.set(mergedRoom.id, mergedRoom);
+            if (mergedRoom.code) nobarCodeToRoomId.set(mergedRoom.code.toUpperCase(), mergedRoom.id);
           } catch {
             // ignore malformed row
           }
@@ -1355,11 +1451,12 @@ async function ensureNobarLoaded(sb: SupabaseClient): Promise<void> {
               is_deleted?: boolean;
             };
             if (!parsed || !parsed.id || !parsed.room_id || parsed.is_deleted) continue;
-            const arr = nobarMessagesByRoom.get(parsed.room_id) || [];
+            if (nobarRecentlyDeletedMsgIds.has(parsed.id)) continue;
+            const arr = dbMsgsByRoom.get(parsed.room_id) || [];
             if (!arr.some((m) => m.id === parsed.id)) {
               arr.push(parsed);
               if (arr.length > 250) arr.shift();
-              nobarMessagesByRoom.set(parsed.room_id, arr);
+              dbMsgsByRoom.set(parsed.room_id, arr);
             }
           } catch {
             // ignore malformed msg row
@@ -1378,21 +1475,57 @@ async function ensureNobarLoaded(sb: SupabaseClient): Promise<void> {
               }
             }
             if (emojiMap.size > 0) {
-              nobarReactionsByMsg.set(msgId, emojiMap);
-            } else {
-              nobarReactionsByMsg.delete(msgId);
+              dbReactsByMsg.set(msgId, emojiMap);
             }
           } catch {
             // ignore malformed react row
           }
         }
       }
+
+      // Merge messages per active room (preserves brand-new local messages <5s while propagating remote additions & deletions)
+      for (const roomId of nobarRooms.keys()) {
+        const dbList = dbMsgsByRoom.get(roomId) || [];
+        const localList = nobarMessagesByRoom.get(roomId) || [];
+        const dbIds = new Set(dbList.map((m) => m.id));
+        const merged = [...dbList];
+        for (const lm of localList) {
+          if (!dbIds.has(lm.id)) {
+            const age = nowMs - new Date(lm.created_at || 0).getTime();
+            if (age < 6000) merged.push(lm);
+          }
+        }
+        merged.sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
+        nobarMessagesByRoom.set(roomId, merged.slice(-250));
+      }
+
+      // Sync reactions (preserve very recent local reaction <4s)
+      for (const [msgId, reactMap] of dbReactsByMsg.entries()) {
+        const recentTs = nobarRecentLocalReactMs.get(msgId) || 0;
+        if (nowMs - recentTs > 4000) {
+          nobarReactionsByMsg.set(msgId, reactMap);
+        }
+      }
+      for (const msgId of Array.from(nobarReactionsByMsg.keys())) {
+        if (!dbReactsByMsg.has(msgId)) {
+          const recentTs = nobarRecentLocalReactMs.get(msgId) || 0;
+          if (nowMs - recentTs > 4000) {
+            nobarReactionsByMsg.delete(msgId);
+          }
+        }
+      }
+
+      nobarLastSyncMs = Date.now();
       nobarHydrated = true;
     } finally {
       nobarHydratingPromise = null;
     }
   })();
   return nobarHydratingPromise;
+}
+
+async function ensureNobarLoaded(sb: SupabaseClient): Promise<void> {
+  return syncNobarFromDb(sb, Infinity);
 }
 
 async function persistNobarRoom(sb: SupabaseClient, room: ServerNobarRoom) {
@@ -1528,24 +1661,22 @@ async function serializeNobarRooms(
   viewer?: { id?: string | null; is_owner?: boolean | null; telegram_id?: unknown; username?: string | null } | null,
   includeViewerList = false
 ) {
+  const nowMs = Date.now();
   const ids: string[] = [];
+  const effectiveMap = new Map<string, string[]>();
   for (const room of rooms) {
     ids.push(room.host_player_id);
+    const effIds = getEffectiveNobarViewerIds(room, nowMs);
+    effectiveMap.set(room.id, effIds);
     if (includeViewerList) {
-      const viewers = nobarRoomViewers.get(room.id);
-      if (viewers) {
-        for (const vid of viewers) ids.push(vid);
-      }
+      for (const vid of effIds) ids.push(vid);
     }
   }
   const playerMap = await fetchNobarPlayerMap(sb, ids, viewer);
-  const nowMs = Date.now();
   return rooms.map((room) => {
-    const viewerSet = nobarRoomViewers.get(room.id);
+    const effIds = effectiveMap.get(room.id) || [];
     const viewerList = includeViewerList
-      ? Array.from(viewerSet || [])
-          .map((vid) => playerMap.get(vid))
-          .filter(Boolean)
+      ? effIds.map((vid) => playerMap.get(vid)).filter(Boolean)
       : undefined;
     const isHostOrOwner = Boolean(
       viewer && (viewer.id === room.host_player_id || viewer.is_owner)
@@ -1553,7 +1684,8 @@ async function serializeNobarRooms(
     const exposeCode =
       room.visibility === 'public' ||
       isHostOrOwner ||
-      Boolean(viewer?.id && nobarAuthorizedPrivateAccess.get(room.id)?.has(String(viewer.id)));
+      Boolean(viewer?.id && nobarAuthorizedPrivateAccess.get(room.id)?.has(String(viewer.id))) ||
+      Boolean(viewer?.id && room.authorized_player_ids?.includes(String(viewer.id)));
     return {
       id: room.id,
       code: exposeCode ? room.code : '',
@@ -1568,7 +1700,7 @@ async function serializeNobarRooms(
       anchor_server_ms: room.anchor_server_ms,
       current_position_sec: computeNobarPositionSec(room, nowMs),
       playback_rate: room.playback_rate,
-      viewer_count: Math.max(viewerSet?.size || 0, 1),
+      viewer_count: Math.max(effIds.length, 1),
       ...(includeViewerList ? { viewers: viewerList } : {}),
       created_at: room.created_at,
       updated_at: room.updated_at,
@@ -1701,7 +1833,7 @@ async function applyNobarControlAction(
   }
 
   room.updated_at = new Date(nowMs).toISOString();
-  void persistNobarRoom(sb, room);
+  await persistNobarRoom(sb, room);
 
   const [serializedRoom] = await serializeNobarRooms(sb, [room], { id: callerId }, true);
   broadcastToNobarRoom(room.id, 'nobar:sync', {
@@ -1766,7 +1898,7 @@ async function triggerNobarSupportAnnouncement(
   arr.push(msg);
   if (arr.length > 250) arr.shift();
   nobarMessagesByRoom.set(room.id, arr);
-  void persistNobarMessage(sb, msg);
+  await persistNobarMessage(sb, msg);
 
   broadcastToNobarRoom(room.id, 'nobar:message:new', {
     room_id: room.id,
@@ -3370,13 +3502,17 @@ export async function createApp(): Promise<express.Express> {
       const nobarRoomId =
         typeof req.body?.nobar_room_id === 'string' ? req.body.nobar_room_id.trim() : '';
       if (nobarRoomId) {
-        void triggerNobarSupportAnnouncement(sb, {
-          roomId: nobarRoomId,
-          kind: 'coin',
-          senderRow: updatedSenderRow,
-          recipientRow: updatedRecipientRow,
-          coinAmount: amount,
-        }).catch(() => {});
+        try {
+          await triggerNobarSupportAnnouncement(sb, {
+            roomId: nobarRoomId,
+            kind: 'coin',
+            senderRow: updatedSenderRow,
+            recipientRow: updatedRecipientRow,
+            coinAmount: amount,
+          });
+        } catch {
+          // non-fatal
+        }
       }
 
       return res.json({
@@ -9579,14 +9715,18 @@ export async function createApp(): Promise<express.Express> {
       const nobarRoomId =
         typeof req.body?.nobar_room_id === 'string' ? req.body.nobar_room_id.trim() : '';
       if (nobarRoomId) {
-        void triggerNobarSupportAnnouncement(sb, {
-          roomId: nobarRoomId,
-          kind: 'gift',
-          senderRow: updatedSenderRow,
-          recipientRow,
-          gift,
-          note: cleanNote || null,
-        }).catch(() => {});
+        try {
+          await triggerNobarSupportAnnouncement(sb, {
+            roomId: nobarRoomId,
+            kind: 'gift',
+            senderRow: updatedSenderRow,
+            recipientRow,
+            gift,
+            note: cleanNote || null,
+          });
+        } catch {
+          // non-fatal
+        }
       }
 
       return res.json({
@@ -9611,7 +9751,7 @@ export async function createApp(): Promise<express.Express> {
     const sb = getSupabase();
     if (!sb) return res.status(503).json({ error: 'SUPABASE_NOT_CONFIGURED' });
     try {
-      await ensureNobarLoaded(sb);
+      await syncNobarFromDb(sb, 1500);
       const viewer = await resolveViewerOrGuest(sb, req);
       const publicRooms = Array.from(nobarRooms.values())
         .filter((r) => !r.is_closed && r.visibility === 'public')
@@ -9671,6 +9811,8 @@ export async function createApp(): Promise<express.Express> {
         playback_rate: 1,
         created_at: nowIso,
         updated_at: nowIso,
+        authorized_player_ids: [me.id],
+        active_viewers: { [me.id]: nowMs },
       };
 
       nobarRooms.set(room.id, room);
@@ -9700,7 +9842,7 @@ export async function createApp(): Promise<express.Express> {
     const sb = getSupabase();
     if (!sb) return res.status(503).json({ error: 'SUPABASE_NOT_CONFIGURED' });
     try {
-      await ensureNobarLoaded(sb);
+      await syncNobarFromDb(sb, 300);
       const me = await ensureOwnerAndResolvePlayer(sb, req);
       const code = String(req.body?.code || '')
         .trim()
@@ -9719,9 +9861,11 @@ export async function createApp(): Promise<express.Express> {
         nobarAuthorizedPrivateAccess.set(room.id, new Set());
       }
       nobarAuthorizedPrivateAccess.get(room.id)!.add(me.id);
-
-      if (!nobarRoomViewers.has(room.id)) nobarRoomViewers.set(room.id, new Set());
-      nobarRoomViewers.get(room.id)!.add(me.id);
+      const authSet = new Set(room.authorized_player_ids || []);
+      authSet.add(me.id);
+      room.authorized_player_ids = Array.from(authSet).slice(-250);
+      markNobarViewerActive(room, me.id);
+      await persistNobarRoom(sb, room);
 
       const [[serialized], messages] = await Promise.all([
         serializeNobarRooms(sb, [room], me, true),
@@ -9746,7 +9890,7 @@ export async function createApp(): Promise<express.Express> {
     const sb = getSupabase();
     if (!sb) return res.status(503).json({ error: 'SUPABASE_NOT_CONFIGURED' });
     try {
-      await ensureNobarLoaded(sb);
+      await syncNobarFromDb(sb, 1000);
       const viewer = await resolveViewerOrGuest(sb, req);
       const roomId = String(req.params.id || '').trim();
       const room = nobarRooms.get(roomId);
@@ -9758,12 +9902,31 @@ export async function createApp(): Promise<express.Express> {
           viewer &&
             (viewer.id === room.host_player_id ||
               isUnlimitedOwner(viewer) ||
-              nobarAuthorizedPrivateAccess.get(room.id)?.has(viewer.id))
+              nobarAuthorizedPrivateAccess.get(room.id)?.has(viewer.id) ||
+              room.authorized_player_ids?.includes(viewer.id))
         );
         if (!canEnterPrivate) {
           return res.status(403).json({
             error: 'Room private hanya bisa dimasuki lewat kode room',
           });
+        }
+      }
+      if (req.query.hb === '1' && viewer?.id) {
+        const viewerChanged = markNobarViewerActive(room, viewer.id);
+        const lastVPersist = nobarHeartbeatLastPersist.get(`v:${room.id}`) || 0;
+        if (viewerChanged || Date.now() - lastVPersist > 6000) {
+          nobarHeartbeatLastPersist.set(`v:${room.id}`, Date.now());
+          await persistNobarRoom(sb, room);
+        }
+        if (viewerChanged) {
+          const [tempSer] = await serializeNobarRooms(sb, [room], viewer, true);
+          if (tempSer) {
+            broadcastToNobarRoom(room.id, 'nobar:viewer_update', {
+              room_id: room.id,
+              viewer_count: tempSer.viewer_count,
+              viewers: tempSer.viewers || [],
+            });
+          }
         }
       }
       const [[serialized], messages] = await Promise.all([
@@ -9781,7 +9944,7 @@ export async function createApp(): Promise<express.Express> {
     const sb = getSupabase();
     if (!sb) return res.status(503).json({ error: 'SUPABASE_NOT_CONFIGURED' });
     try {
-      await ensureNobarLoaded(sb);
+      await syncNobarFromDb(sb, 250);
       const me = await ensureOwnerAndResolvePlayer(sb, req);
       const roomId = String(req.params.id || '').trim();
       const room = nobarRooms.get(roomId);
@@ -9794,6 +9957,7 @@ export async function createApp(): Promise<express.Express> {
           me.id === room.host_player_id ||
           isUnlimitedOwner(me) ||
           nobarAuthorizedPrivateAccess.get(room.id)?.has(me.id) ||
+          room.authorized_player_ids?.includes(me.id) ||
           (providedCode && providedCode === room.code);
         if (!allowed) {
           return res.status(403).json({ error: 'Masukkan kode room untuk masuk ke room private' });
@@ -9802,10 +9966,13 @@ export async function createApp(): Promise<express.Express> {
           nobarAuthorizedPrivateAccess.set(room.id, new Set());
         }
         nobarAuthorizedPrivateAccess.get(room.id)!.add(me.id);
+        const authSet = new Set(room.authorized_player_ids || []);
+        authSet.add(me.id);
+        room.authorized_player_ids = Array.from(authSet).slice(-250);
       }
 
-      if (!nobarRoomViewers.has(room.id)) nobarRoomViewers.set(room.id, new Set());
-      nobarRoomViewers.get(room.id)!.add(me.id);
+      markNobarViewerActive(room, me.id);
+      await persistNobarRoom(sb, room);
 
       const [[serialized], messages] = await Promise.all([
         serializeNobarRooms(sb, [room], me, true),
@@ -9830,13 +9997,14 @@ export async function createApp(): Promise<express.Express> {
     const sb = getSupabase();
     if (!sb) return res.status(503).json({ error: 'SUPABASE_NOT_CONFIGURED' });
     try {
-      await ensureNobarLoaded(sb);
+      await syncNobarFromDb(sb, 500);
       const me = await ensureOwnerAndResolvePlayer(sb, req);
       const roomId = String(req.params.id || '').trim();
       const room = nobarRooms.get(roomId);
       if (!room) return res.json({ ok: true });
 
-      nobarRoomViewers.get(room.id)?.delete(me.id);
+      removeNobarViewerActive(room, me.id);
+      await persistNobarRoom(sb, room);
       const [serialized] = await serializeNobarRooms(sb, [room], me, true);
       broadcastToNobarRoom(room.id, 'nobar:viewer_update', {
         room_id: room.id,
@@ -9857,7 +10025,7 @@ export async function createApp(): Promise<express.Express> {
     const sb = getSupabase();
     if (!sb) return res.status(503).json({ error: 'SUPABASE_NOT_CONFIGURED' });
     try {
-      await ensureNobarLoaded(sb);
+      await syncNobarFromDb(sb, 250);
       const me = await ensureOwnerAndResolvePlayer(sb, req);
       const roomId = String(req.params.id || '').trim();
       const room = nobarRooms.get(roomId);
@@ -9879,7 +10047,7 @@ export async function createApp(): Promise<express.Express> {
     const sb = getSupabase();
     if (!sb) return res.status(503).json({ error: 'SUPABASE_NOT_CONFIGURED' });
     try {
-      await ensureNobarLoaded(sb);
+      await syncNobarFromDb(sb, 250);
       const me = await ensureOwnerAndResolvePlayer(sb, req);
       const roomId = String(req.params.id || '').trim();
       const room = nobarRooms.get(roomId);
@@ -9916,7 +10084,7 @@ export async function createApp(): Promise<express.Express> {
     const sb = getSupabase();
     if (!sb) return res.status(503).json({ error: 'SUPABASE_NOT_CONFIGURED' });
     try {
-      await ensureNobarLoaded(sb);
+      await syncNobarFromDb(sb, 250);
       const me = await ensureOwnerAndResolvePlayer(sb, req);
       const gate = await requireOwnerAndChannelGate(sb, me);
       if (!gate.ok) {
@@ -9937,7 +10105,8 @@ export async function createApp(): Promise<express.Express> {
         room.visibility === 'private' &&
         me.id !== room.host_player_id &&
         !isUnlimitedOwner(me) &&
-        !nobarAuthorizedPrivateAccess.get(room.id)?.has(me.id)
+        !nobarAuthorizedPrivateAccess.get(room.id)?.has(me.id) &&
+        !room.authorized_player_ids?.includes(me.id)
       ) {
         return res.status(403).json({ error: 'Akses room private ditolak' });
       }
@@ -9966,7 +10135,7 @@ export async function createApp(): Promise<express.Express> {
       roomMsgs.push(msg);
       if (roomMsgs.length > 250) roomMsgs.shift();
       nobarMessagesByRoom.set(room.id, roomMsgs);
-      void persistNobarMessage(sb, msg);
+      await persistNobarMessage(sb, msg);
 
       const pMap = await fetchNobarPlayerMap(
         sb,
@@ -10005,7 +10174,7 @@ export async function createApp(): Promise<express.Express> {
     const sb = getSupabase();
     if (!sb) return res.status(503).json({ error: 'SUPABASE_NOT_CONFIGURED' });
     try {
-      await ensureNobarLoaded(sb);
+      await syncNobarFromDb(sb, 250);
       const me = await ensureOwnerAndResolvePlayer(sb, req);
       const roomId = String(req.params.id || '').trim();
       const msgId = String(req.params.msgId || '').trim();
@@ -10024,12 +10193,13 @@ export async function createApp(): Promise<express.Express> {
         return res.status(403).json({ error: 'Tidak memiliki izin menghapus pesan ini' });
       }
 
+      nobarRecentlyDeletedMsgIds.set(msgId, Date.now());
       nobarMessagesByRoom.set(
         room.id,
         roomMsgs.filter((m) => m.id !== msgId)
       );
       nobarReactionsByMsg.delete(msgId);
-      void deletePersistedNobarMessage(sb, msgId);
+      await deletePersistedNobarMessage(sb, msgId);
 
       broadcastToNobarRoom(room.id, 'nobar:message:deleted', {
         room_id: room.id,
@@ -10046,7 +10216,7 @@ export async function createApp(): Promise<express.Express> {
     const sb = getSupabase();
     if (!sb) return res.status(503).json({ error: 'SUPABASE_NOT_CONFIGURED' });
     try {
-      await ensureNobarLoaded(sb);
+      await syncNobarFromDb(sb, 250);
       const me = await ensureOwnerAndResolvePlayer(sb, req);
       const roomId = String(req.params.id || '').trim();
       const msgId = String(req.params.msgId || '').trim();
@@ -10082,7 +10252,8 @@ export async function createApp(): Promise<express.Express> {
         msgReactMap.get(rawEmoji)!.add(me.id);
       }
 
-      void persistNobarMsgReactionState(sb, msgId, room.id);
+      nobarRecentLocalReactMs.set(msgId, Date.now());
+      await persistNobarMsgReactionState(sb, msgId, room.id);
 
       const allSerialized = await serializeNobarMessages(sb, room.id, me);
       const updatedMsg = allSerialized.find((m) => m.id === msgId);
@@ -10186,7 +10357,7 @@ async function startServer() {
           if (parsed.event === 'nobar:subscribe' && parsed.payload && typeof parsed.payload === 'object') {
             const roomId = String((parsed.payload as Record<string, any>).room_id || '').trim();
             if (!roomId || !sbRealtime) return;
-            await ensureNobarLoaded(sbRealtime);
+            await syncNobarFromDb(sbRealtime, 300);
             const room = nobarRooms.get(roomId);
             if (!room || room.is_closed) {
               if (ws.readyState === WebSocket.OPEN) {
@@ -10197,15 +10368,17 @@ async function startServer() {
             if (
               room.visibility === 'private' &&
               room.host_player_id !== playerId &&
-              !nobarAuthorizedPrivateAccess.get(roomId)?.has(playerId)
+              !nobarAuthorizedPrivateAccess.get(roomId)?.has(playerId) &&
+              !room.authorized_player_ids?.includes(playerId)
             ) {
               return;
             }
             if (!nobarRoomSockets.has(roomId)) nobarRoomSockets.set(roomId, new Set());
             nobarRoomSockets.get(roomId)!.add(ws);
-            if (!nobarRoomViewers.has(roomId)) nobarRoomViewers.set(roomId, new Set());
-            const prevCount = nobarRoomViewers.get(roomId)!.size;
-            nobarRoomViewers.get(roomId)!.add(playerId);
+            const viewerChanged = markNobarViewerActive(room, playerId);
+            if (viewerChanged) {
+              void persistNobarRoom(sbRealtime, room);
+            }
 
             const [serialized] = await serializeNobarRooms(sbRealtime, [room], { id: playerId }, true);
             if (ws.readyState === WebSocket.OPEN) {
@@ -10221,7 +10394,7 @@ async function startServer() {
                 })
               );
             }
-            if (nobarRoomViewers.get(roomId)!.size !== prevCount) {
+            if (viewerChanged) {
               broadcastToNobarRoom(roomId, 'nobar:viewer_update', {
                 room_id: roomId,
                 viewer_count: serialized.viewer_count,
@@ -10241,9 +10414,10 @@ async function startServer() {
               (sock) => wsClients.get(playerId)?.has(sock)
             );
             if (!stillHasSocket) {
-              nobarRoomViewers.get(roomId)?.delete(playerId);
               const room = nobarRooms.get(roomId);
               if (room && sbRealtime) {
+                removeNobarViewerActive(room, playerId);
+                void persistNobarRoom(sbRealtime, room);
                 const [serialized] = await serializeNobarRooms(sbRealtime, [room], { id: playerId }, true);
                 broadcastToNobarRoom(roomId, 'nobar:viewer_update', {
                   room_id: roomId,
@@ -10253,6 +10427,8 @@ async function startServer() {
                 if (room.visibility === 'public') {
                   broadcastToAll('nobar:lobby_updated', { room_id: roomId });
                 }
+              } else {
+                nobarRoomViewers.get(roomId)?.delete(playerId);
               }
             }
             return;
