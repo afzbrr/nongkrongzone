@@ -1203,6 +1203,594 @@ function isPlayerOnline(playerId: string): boolean {
   return false;
 }
 
+// =========================================================================
+// NOBAR (SYNCHRONIZED YOUTUBE WATCH-PARTY) ENGINE
+// =========================================================================
+interface ServerNobarRoom {
+  id: string;
+  code: string;
+  title: string;
+  host_player_id: string;
+  visibility: 'public' | 'private';
+  video_id: string;
+  youtube_url: string;
+  playback_state: 'playing' | 'paused';
+  anchor_position_sec: number;
+  anchor_server_ms: number;
+  playback_rate: number;
+  created_at: string;
+  updated_at: string;
+  is_closed?: boolean;
+}
+
+interface ServerNobarMessage {
+  id: string;
+  room_id: string;
+  player_id: string;
+  text: string;
+  kind: 'chat' | 'gift' | 'coin' | 'system';
+  gift_id?: string | null;
+  gift_name?: string | null;
+  coin_amount?: number | null;
+  recipient_username?: string | null;
+  reply_to_id?: string | null;
+  created_at: string;
+}
+
+const nobarRooms = new Map<string, ServerNobarRoom>();
+const nobarCodeToRoomId = new Map<string, string>();
+const nobarMessagesByRoom = new Map<string, ServerNobarMessage[]>();
+const nobarReactionsByMsg = new Map<string, Map<string, Set<string>>>();
+const nobarRoomViewers = new Map<string, Set<string>>();
+const nobarRoomSockets = new Map<string, Set<WebSocket>>();
+const nobarAuthorizedPrivateAccess = new Map<string, Set<string>>();
+const nobarHeartbeatLastPersist = new Map<string, number>();
+let nobarHydrated = false;
+let nobarHydratingPromise: Promise<void> | null = null;
+
+function parseYouTubeVideoUrl(rawUrl: string): { videoId: string; canonicalUrl: string } | null {
+  const trimmed = String(rawUrl || '').trim();
+  if (!trimmed || trimmed.length > 500) return null;
+  let candidate = trimmed;
+  if (/^(?:www\.|m\.|music\.)?(?:youtube\.com|youtu\.be)\//i.test(candidate)) {
+    candidate = `https://${candidate}`;
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(candidate);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
+  const host = parsed.hostname.toLowerCase();
+  const allowedHosts = new Set([
+    'youtube.com',
+    'www.youtube.com',
+    'm.youtube.com',
+    'music.youtube.com',
+    'youtu.be',
+    'www.youtu.be',
+  ]);
+  if (!allowedHosts.has(host)) return null;
+
+  const idRegex = /^[a-zA-Z0-9_-]{11}$/;
+  let videoId = '';
+  if (host === 'youtu.be' || host === 'www.youtu.be') {
+    const seg = parsed.pathname.split('/').filter(Boolean)[0] || '';
+    if (idRegex.test(seg)) videoId = seg;
+  } else {
+    const vParam = parsed.searchParams.get('v') || '';
+    if (idRegex.test(vParam)) {
+      videoId = vParam;
+    } else {
+      const parts = parsed.pathname.split('/').filter(Boolean);
+      if (
+        parts.length >= 2 &&
+        ['shorts', 'live', 'embed', 'v'].includes(parts[0].toLowerCase()) &&
+        idRegex.test(parts[1])
+      ) {
+        videoId = parts[1];
+      }
+    }
+  }
+  if (!videoId) return null;
+  return {
+    videoId,
+    canonicalUrl: `https://www.youtube.com/watch?v=${videoId}`,
+  };
+}
+
+function generateNobarRoomCode(): string {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  for (let attempt = 0; attempt < 25; attempt++) {
+    let code = '';
+    for (let i = 0; i < 6; i++) {
+      code += alphabet[crypto.randomInt(0, alphabet.length)];
+    }
+    if (!nobarCodeToRoomId.has(code)) return code;
+  }
+  return `NZ${Date.now().toString(36).slice(-4).toUpperCase()}`;
+}
+
+function computeNobarPositionSec(room: ServerNobarRoom, nowMs = Date.now()): number {
+  const base = Number.isFinite(room.anchor_position_sec) ? room.anchor_position_sec : 0;
+  if (room.playback_state !== 'playing') return Math.max(0, Math.round(base * 1000) / 1000);
+  const elapsedSec = Math.max(0, (nowMs - room.anchor_server_ms) / 1000);
+  const rate = Number.isFinite(room.playback_rate) && room.playback_rate > 0 ? room.playback_rate : 1;
+  return Math.max(0, Math.round((base + elapsedSec * rate) * 1000) / 1000);
+}
+
+async function ensureNobarLoaded(sb: SupabaseClient): Promise<void> {
+  if (nobarHydrated) return;
+  if (nobarHydratingPromise) return nobarHydratingPromise;
+  nobarHydratingPromise = (async () => {
+    try {
+      const { data: rows, error } = await sb
+        .from('notifications')
+        .select('id, type, title, message, from_player_id, created_at')
+        .in('type', ['nobar_room', 'nobar_msg', 'nobar_msg_react'])
+        .order('created_at', { ascending: true })
+        .limit(2500);
+      if (error) return;
+
+      for (const r of rows || []) {
+        const type = String(r.type || '');
+        if (type === 'nobar_room') {
+          try {
+            const parsed = JSON.parse(String(r.message || '{}')) as ServerNobarRoom;
+            if (!parsed || !parsed.id || !parsed.video_id) continue;
+            if (parsed.is_closed) {
+              nobarRooms.delete(parsed.id);
+              if (parsed.code) nobarCodeToRoomId.delete(parsed.code.toUpperCase());
+              continue;
+            }
+            nobarRooms.set(parsed.id, parsed);
+            if (parsed.code) nobarCodeToRoomId.set(parsed.code.toUpperCase(), parsed.id);
+          } catch {
+            // ignore malformed row
+          }
+        } else if (type === 'nobar_msg') {
+          try {
+            const parsed = JSON.parse(String(r.message || '{}')) as ServerNobarMessage & {
+              is_deleted?: boolean;
+            };
+            if (!parsed || !parsed.id || !parsed.room_id || parsed.is_deleted) continue;
+            const arr = nobarMessagesByRoom.get(parsed.room_id) || [];
+            if (!arr.some((m) => m.id === parsed.id)) {
+              arr.push(parsed);
+              if (arr.length > 250) arr.shift();
+              nobarMessagesByRoom.set(parsed.room_id, arr);
+            }
+          } catch {
+            // ignore malformed msg row
+          }
+        } else if (type === 'nobar_msg_react') {
+          try {
+            const msgId = String(r.title || '').trim();
+            const parsed = JSON.parse(String(r.message || '{}')) as {
+              reactions?: Record<string, string[]>;
+            };
+            if (!msgId || !parsed?.reactions) continue;
+            const emojiMap = new Map<string, Set<string>>();
+            for (const [emoji, pids] of Object.entries(parsed.reactions)) {
+              if (Array.isArray(pids) && pids.length > 0) {
+                emojiMap.set(emoji, new Set(pids.map(String)));
+              }
+            }
+            if (emojiMap.size > 0) {
+              nobarReactionsByMsg.set(msgId, emojiMap);
+            } else {
+              nobarReactionsByMsg.delete(msgId);
+            }
+          } catch {
+            // ignore malformed react row
+          }
+        }
+      }
+      nobarHydrated = true;
+    } finally {
+      nobarHydratingPromise = null;
+    }
+  })();
+  return nobarHydratingPromise;
+}
+
+async function persistNobarRoom(sb: SupabaseClient, room: ServerNobarRoom) {
+  try {
+    const serialized = JSON.stringify(room);
+    const { data: updated } = await sb
+      .from('notifications')
+      .update({ message: serialized })
+      .eq('type', 'nobar_room')
+      .eq('title', room.id)
+      .select('id');
+    if (!updated || updated.length === 0) {
+      await sb.from('notifications').insert({
+        user_id: null,
+        to_player_id: null,
+        from_player_id: isUuid(room.host_player_id) ? room.host_player_id : null,
+        type: 'nobar_room',
+        title: room.id,
+        message: serialized,
+        post_id: null,
+        is_read: true,
+      });
+    }
+  } catch {
+    // Non-fatal
+  }
+}
+
+async function persistNobarMessage(sb: SupabaseClient, msg: ServerNobarMessage) {
+  try {
+    await sb.from('notifications').insert({
+      user_id: null,
+      to_player_id: null,
+      from_player_id: isUuid(msg.player_id) ? msg.player_id : null,
+      type: 'nobar_msg',
+      title: msg.id,
+      message: JSON.stringify(msg),
+      post_id: null,
+      is_read: true,
+    });
+  } catch {
+    // Non-fatal
+  }
+}
+
+async function deletePersistedNobarMessage(sb: SupabaseClient, msgId: string) {
+  try {
+    await Promise.all([
+      sb.from('notifications').delete().eq('type', 'nobar_msg').eq('title', msgId),
+      sb.from('notifications').delete().eq('type', 'nobar_msg_react').eq('title', msgId),
+    ]);
+  } catch {
+    // Non-fatal
+  }
+}
+
+async function persistNobarMsgReactionState(sb: SupabaseClient, msgId: string, roomId: string) {
+  try {
+    const map = nobarReactionsByMsg.get(msgId);
+    const reactionsObj: Record<string, string[]> = {};
+    if (map) {
+      for (const [emoji, set] of map.entries()) {
+        if (set.size > 0) reactionsObj[emoji] = Array.from(set);
+      }
+    }
+    await sb.from('notifications').delete().eq('type', 'nobar_msg_react').eq('title', msgId);
+    if (Object.keys(reactionsObj).length > 0) {
+      await sb.from('notifications').insert({
+        user_id: null,
+        to_player_id: null,
+        from_player_id: null,
+        type: 'nobar_msg_react',
+        title: msgId,
+        message: JSON.stringify({ room_id: roomId, reactions: reactionsObj }),
+        post_id: null,
+        is_read: true,
+      });
+    }
+  } catch {
+    // Non-fatal
+  }
+}
+
+function broadcastToNobarRoom(roomId: string, event: string, payload: unknown) {
+  const msg = JSON.stringify({ event, payload });
+  const targetSockets = new Set<WebSocket>();
+  const roomSockets = nobarRoomSockets.get(roomId);
+  if (roomSockets) {
+    for (const ws of roomSockets) targetSockets.add(ws);
+  }
+  const viewers = nobarRoomViewers.get(roomId);
+  if (viewers) {
+    for (const pid of viewers) {
+      const pSockets = wsClients.get(pid);
+      if (pSockets) {
+        for (const ws of pSockets) targetSockets.add(ws);
+      }
+    }
+  }
+  for (const ws of targetSockets) {
+    if (ws.readyState === WebSocket.OPEN) {
+      ws.send(msg);
+    }
+  }
+}
+
+async function fetchNobarPlayerMap(
+  sb: SupabaseClient,
+  playerIds: string[],
+  viewer?: { id?: string | null; is_owner?: boolean | null; telegram_id?: unknown; username?: string | null } | null
+): Promise<Map<string, any>> {
+  const uniqueIds = Array.from(new Set(playerIds.filter((id) => isUuid(id))));
+  const map = new Map<string, any>();
+  if (uniqueIds.length === 0) return map;
+  try {
+    const [{ data: rows }] = await Promise.all([
+      sb.from('players').select('*').in('id', uniqueIds),
+      ensurePresenceCaches(sb),
+    ]);
+    for (const row of rows || []) {
+      const compact = compactPlayerForClient(normalizePlayer(row));
+      map.set(row.id, attachPresenceToPlayer(compact, viewer));
+    }
+  } catch {
+    // Non-fatal
+  }
+  return map;
+}
+
+async function serializeNobarRooms(
+  sb: SupabaseClient,
+  rooms: ServerNobarRoom[],
+  viewer?: { id?: string | null; is_owner?: boolean | null; telegram_id?: unknown; username?: string | null } | null,
+  includeViewerList = false
+) {
+  const ids: string[] = [];
+  for (const room of rooms) {
+    ids.push(room.host_player_id);
+    if (includeViewerList) {
+      const viewers = nobarRoomViewers.get(room.id);
+      if (viewers) {
+        for (const vid of viewers) ids.push(vid);
+      }
+    }
+  }
+  const playerMap = await fetchNobarPlayerMap(sb, ids, viewer);
+  const nowMs = Date.now();
+  return rooms.map((room) => {
+    const viewerSet = nobarRoomViewers.get(room.id);
+    const viewerList = includeViewerList
+      ? Array.from(viewerSet || [])
+          .map((vid) => playerMap.get(vid))
+          .filter(Boolean)
+      : undefined;
+    const isHostOrOwner = Boolean(
+      viewer && (viewer.id === room.host_player_id || viewer.is_owner)
+    );
+    const exposeCode =
+      room.visibility === 'public' ||
+      isHostOrOwner ||
+      Boolean(viewer?.id && nobarAuthorizedPrivateAccess.get(room.id)?.has(String(viewer.id)));
+    return {
+      id: room.id,
+      code: exposeCode ? room.code : '',
+      title: room.title,
+      host_player_id: room.host_player_id,
+      host: playerMap.get(room.host_player_id) || null,
+      visibility: room.visibility,
+      video_id: room.video_id,
+      youtube_url: room.youtube_url,
+      playback_state: room.playback_state,
+      anchor_position_sec: room.anchor_position_sec,
+      anchor_server_ms: room.anchor_server_ms,
+      current_position_sec: computeNobarPositionSec(room, nowMs),
+      playback_rate: room.playback_rate,
+      viewer_count: Math.max(viewerSet?.size || 0, 1),
+      ...(includeViewerList ? { viewers: viewerList } : {}),
+      created_at: room.created_at,
+      updated_at: room.updated_at,
+    };
+  });
+}
+
+async function serializeNobarMessages(
+  sb: SupabaseClient,
+  roomId: string,
+  viewer?: { id?: string | null; is_owner?: boolean | null; telegram_id?: unknown; username?: string | null } | null
+) {
+  const rawMsgs = nobarMessagesByRoom.get(roomId) || [];
+  const pIds: string[] = [];
+  for (const m of rawMsgs) {
+    pIds.push(m.player_id);
+    const reacts = nobarReactionsByMsg.get(m.id);
+    if (reacts) {
+      for (const pidSet of reacts.values()) {
+        for (const pid of pidSet) pIds.push(pid);
+      }
+    }
+  }
+  const playerMap = await fetchNobarPlayerMap(sb, pIds, viewer);
+  const byId = new Map(rawMsgs.map((m) => [m.id, m]));
+
+  return rawMsgs.map((m) => {
+    const sender = playerMap.get(m.player_id) || null;
+    const replyOrig = m.reply_to_id ? byId.get(m.reply_to_id) : null;
+    const replySender = replyOrig ? playerMap.get(replyOrig.player_id) : null;
+    const reactMap = nobarReactionsByMsg.get(m.id);
+    const reactions: Array<{ emoji: string; player_id: string; player?: any }> = [];
+    if (reactMap) {
+      for (const [emoji, pidSet] of reactMap.entries()) {
+        for (const pid of pidSet) {
+          reactions.push({
+            emoji,
+            player_id: pid,
+            player: playerMap.get(pid) || null,
+          });
+        }
+      }
+    }
+    return {
+      id: m.id,
+      room_id: m.room_id,
+      player_id: m.player_id,
+      sender,
+      text: m.text,
+      kind: m.kind || 'chat',
+      gift_id: m.gift_id || null,
+      gift_name: m.gift_name || null,
+      coin_amount: m.coin_amount ?? null,
+      recipient_username: m.recipient_username || null,
+      reply_to_id: m.reply_to_id || null,
+      reply_to: replyOrig
+        ? {
+            id: replyOrig.id,
+            player_id: replyOrig.player_id,
+            sender_name: replySender?.name || 'Pengguna',
+            sender_username: replySender?.username || 'user',
+            text: replyOrig.text,
+          }
+        : null,
+      reactions,
+      created_at: m.created_at,
+    };
+  });
+}
+
+async function applyNobarControlAction(
+  sb: SupabaseClient,
+  room: ServerNobarRoom,
+  callerId: string,
+  body: Record<string, any>
+): Promise<{ ok: true; room: any; server_now_ms: number } | { ok: false; status: number; error: string }> {
+  if (room.host_player_id !== callerId) {
+    return { ok: false, status: 403, error: 'Hanya host room yang dapat mengontrol pemutaran' };
+  }
+  const action = String(body?.action || '').trim().toLowerCase();
+  const nowMs = Date.now();
+  const currentComputed = computeNobarPositionSec(room, nowMs);
+  const sanitizePos = (val: unknown, fallback: number) => {
+    const n = Number(val);
+    if (!Number.isFinite(n) || n < 0) return fallback;
+    return Math.min(86400, Math.round(n * 1000) / 1000);
+  };
+
+  if (action === 'play') {
+    room.anchor_position_sec = sanitizePos(body?.position_sec, currentComputed);
+    room.anchor_server_ms = nowMs;
+    room.playback_state = 'playing';
+  } else if (action === 'pause') {
+    room.anchor_position_sec = sanitizePos(body?.position_sec, currentComputed);
+    room.anchor_server_ms = nowMs;
+    room.playback_state = 'paused';
+  } else if (action === 'seek') {
+    room.anchor_position_sec = sanitizePos(body?.position_sec, currentComputed);
+    room.anchor_server_ms = nowMs;
+    if (body?.playback_state === 'playing' || body?.playback_state === 'paused') {
+      room.playback_state = body.playback_state;
+    }
+  } else if (action === 'rate') {
+    const rate = Number(body?.playback_rate);
+    const allowedRates = [0.5, 0.75, 1, 1.25, 1.5, 2];
+    if (!allowedRates.includes(rate)) {
+      return { ok: false, status: 400, error: 'Kecepatan putar tidak valid' };
+    }
+    room.anchor_position_sec = currentComputed;
+    room.anchor_server_ms = nowMs;
+    room.playback_rate = rate;
+  } else if (action === 'change_video') {
+    const parsedYt = parseYouTubeVideoUrl(String(body?.youtube_url || ''));
+    if (!parsedYt) {
+      return { ok: false, status: 400, error: 'Hanya link YouTube yang didukung untuk Nobar' };
+    }
+    room.video_id = parsedYt.videoId;
+    room.youtube_url = parsedYt.canonicalUrl;
+    room.anchor_position_sec = 0;
+    room.anchor_server_ms = nowMs;
+    room.playback_state = body?.playback_state === 'paused' ? 'paused' : 'playing';
+    if (typeof body?.title === 'string' && body.title.trim().length > 0) {
+      room.title = body.title.trim().slice(0, 80);
+    }
+  } else if (action === 'visibility') {
+    const nextVis = body?.visibility === 'private' ? 'private' : 'public';
+    room.visibility = nextVis;
+  } else {
+    return { ok: false, status: 400, error: 'Aksi kontrol tidak dikenal' };
+  }
+
+  room.updated_at = new Date(nowMs).toISOString();
+  void persistNobarRoom(sb, room);
+
+  const [serializedRoom] = await serializeNobarRooms(sb, [room], { id: callerId }, true);
+  broadcastToNobarRoom(room.id, 'nobar:sync', {
+    room: serializedRoom,
+    server_now_ms: nowMs,
+    actor_id: callerId,
+    action,
+  });
+  if (room.visibility === 'public' || action === 'visibility') {
+    broadcastToAll('nobar:lobby_updated', { room_id: room.id });
+  }
+  return { ok: true, room: serializedRoom, server_now_ms: nowMs };
+}
+
+async function triggerNobarSupportAnnouncement(
+  sb: SupabaseClient,
+  opts: {
+    roomId: string;
+    kind: 'gift' | 'coin';
+    senderRow: any;
+    recipientRow: any;
+    gift?: any;
+    coinAmount?: number;
+    note?: string | null;
+  }
+) {
+  await ensureNobarLoaded(sb);
+  const room = nobarRooms.get(opts.roomId);
+  if (!room || room.is_closed) return;
+
+  const senderCompact = attachPresenceToPlayer(
+    compactPlayerForClient(normalizePlayer(opts.senderRow)),
+    null
+  );
+  const recipientCompact = attachPresenceToPlayer(
+    compactPlayerForClient(normalizePlayer(opts.recipientRow)),
+    null
+  );
+  const nowIso = new Date().toISOString();
+
+  const text =
+    opts.kind === 'gift'
+      ? `Mengirim gift ${opts.gift?.name || 'Hadiah'} ke @${recipientCompact.username}${
+          opts.note ? ` — "${opts.note}"` : ''
+        }`
+      : `Mengirim ${formatCoinsId(Number(opts.coinAmount || 0))} Coin ke @${recipientCompact.username}`;
+
+  const msg: ServerNobarMessage = {
+    id: crypto.randomUUID(),
+    room_id: room.id,
+    player_id: senderCompact.id,
+    text,
+    kind: opts.kind,
+    gift_id: opts.gift?.id || null,
+    gift_name: opts.gift?.name || null,
+    coin_amount: opts.kind === 'coin' ? Number(opts.coinAmount || 0) : null,
+    recipient_username: recipientCompact.username,
+    reply_to_id: null,
+    created_at: nowIso,
+  };
+  const arr = nobarMessagesByRoom.get(room.id) || [];
+  arr.push(msg);
+  if (arr.length > 250) arr.shift();
+  nobarMessagesByRoom.set(room.id, arr);
+  void persistNobarMessage(sb, msg);
+
+  broadcastToNobarRoom(room.id, 'nobar:message:new', {
+    room_id: room.id,
+    message: {
+      ...msg,
+      sender: senderCompact,
+      reply_to: null,
+      reactions: [],
+    },
+  });
+
+  broadcastToNobarRoom(room.id, 'nobar:support_alert', {
+    id: msg.id,
+    room_id: room.id,
+    kind: opts.kind,
+    sender: senderCompact,
+    recipient: recipientCompact,
+    gift: opts.gift || null,
+    coin_amount: opts.kind === 'coin' ? Number(opts.coinAmount || 0) : undefined,
+    note: opts.note || null,
+    created_at: nowIso,
+  });
+}
+
 async function ensurePresenceCaches(sb: SupabaseClient, force = false) {
   if (!force && presenceCachesLoadedAt && Date.now() - presenceCachesLoadedAt < 30_000) {
     return;
@@ -2778,6 +3366,18 @@ export async function createApp(): Promise<express.Express> {
         title: 'Terima Coin',
         message: notifMessage,
       });
+
+      const nobarRoomId =
+        typeof req.body?.nobar_room_id === 'string' ? req.body.nobar_room_id.trim() : '';
+      if (nobarRoomId) {
+        void triggerNobarSupportAnnouncement(sb, {
+          roomId: nobarRoomId,
+          kind: 'coin',
+          senderRow: updatedSenderRow,
+          recipientRow: updatedRecipientRow,
+          coinAmount: amount,
+        }).catch(() => {});
+      }
 
       return res.json({
         ok: true,
@@ -5057,7 +5657,10 @@ export async function createApp(): Promise<express.Express> {
         r.type === 'msg_react' ||
         r.type === 'presence_seen' ||
         r.type === 'presence_privacy' ||
-        r.type === 'border_owned'
+        r.type === 'border_owned' ||
+        r.type === 'nobar_room' ||
+        r.type === 'nobar_msg' ||
+        r.type === 'nobar_msg_react'
       ) {
         continue;
       }
@@ -5207,6 +5810,9 @@ export async function createApp(): Promise<express.Express> {
       'presence_seen',
       'presence_privacy',
       'border_owned',
+      'nobar_room',
+      'nobar_msg',
+      'nobar_msg_react',
     ]);
     for (const r of notifRes?.data || []) {
       if (!r.post_id) continue;
@@ -7733,9 +8339,12 @@ export async function createApp(): Promise<express.Express> {
     'presence_seen',
     'presence_privacy',
     'border_owned',
+    'nobar_room',
+    'nobar_msg',
+    'nobar_msg_react',
   ]);
   const INTERNAL_NOTIF_FILTER =
-    'type.is.null,type.not.in.(post_view,post_pin,chat_pin,chat_hidden,border_drop_meta,gift_drop_meta,gift_bag,gift_pin,msg_react,presence_seen,presence_privacy,border_owned)';
+    'type.is.null,type.not.in.(post_view,post_pin,chat_pin,chat_hidden,border_drop_meta,gift_drop_meta,gift_bag,gift_pin,msg_react,presence_seen,presence_privacy,border_owned,nobar_room,nobar_msg,nobar_msg_react)';
 
   app.get('/api/notifications', async (req: Request, res: Response) => {
     const sb = getSupabase();
@@ -8967,6 +9576,19 @@ export async function createApp(): Promise<express.Express> {
         created_at: notif?.created_at || new Date().toISOString(),
       };
 
+      const nobarRoomId =
+        typeof req.body?.nobar_room_id === 'string' ? req.body.nobar_room_id.trim() : '';
+      if (nobarRoomId) {
+        void triggerNobarSupportAnnouncement(sb, {
+          roomId: nobarRoomId,
+          kind: 'gift',
+          senderRow: updatedSenderRow,
+          recipientRow,
+          gift,
+          note: cleanNote || null,
+        }).catch(() => {});
+      }
+
       return res.json({
         ok: true,
         gift,
@@ -8979,6 +9601,501 @@ export async function createApp(): Promise<express.Express> {
     } catch (err: any) {
       const status = typeof err?.status === 'number' ? err.status : 500;
       return res.status(status).json({ error: err?.message || 'Gagal mengirim gift', code: err?.code });
+    }
+  });
+
+  // =========================================================================
+  // NOBAR (YOUTUBE WATCH-PARTY) REST API
+  // =========================================================================
+  app.get('/api/nobar/rooms', async (req: Request, res: Response) => {
+    const sb = getSupabase();
+    if (!sb) return res.status(503).json({ error: 'SUPABASE_NOT_CONFIGURED' });
+    try {
+      await ensureNobarLoaded(sb);
+      const viewer = await resolveViewerOrGuest(sb, req);
+      const publicRooms = Array.from(nobarRooms.values())
+        .filter((r) => !r.is_closed && r.visibility === 'public')
+        .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+      const serialized = await serializeNobarRooms(sb, publicRooms, viewer, false);
+      return res.json({ rooms: serialized, server_now_ms: Date.now() });
+    } catch (err: any) {
+      const status = typeof err?.status === 'number' ? err.status : 500;
+      return res.status(status).json({ error: err?.message || 'Gagal memuat daftar room nobar' });
+    }
+  });
+
+  app.post('/api/nobar/rooms', async (req: Request, res: Response) => {
+    const sb = getSupabase();
+    if (!sb) return res.status(503).json({ error: 'SUPABASE_NOT_CONFIGURED' });
+    try {
+      await ensureNobarLoaded(sb);
+      const me = await ensureOwnerAndResolvePlayer(sb, req);
+      const gate = await requireOwnerAndChannelGate(sb, me);
+      if (!gate.ok) {
+        return res.status(403).json({
+          error: 'OWNER_GATE_REQUIRED',
+          message: gate.message,
+          follows_owner: gate.follows_owner,
+          joined_channel: gate.joined_channel,
+        });
+      }
+
+      const parsedYt = parseYouTubeVideoUrl(String(req.body?.youtube_url || ''));
+      if (!parsedYt) {
+        return res.status(400).json({
+          error: 'Hanya link video YouTube yang diperbolehkan untuk Nobar (contoh: youtube.com/watch?v=... atau youtu.be/...)',
+        });
+      }
+
+      const rawTitle = String(req.body?.title || '')
+        .replace(/[\r\n]+/g, ' ')
+        .trim()
+        .slice(0, 80);
+      const title = rawTitle || `Bioskop ${me.name || me.username}`;
+      const visibility: 'public' | 'private' =
+        req.body?.visibility === 'private' ? 'private' : 'public';
+
+      const nowMs = Date.now();
+      const nowIso = new Date(nowMs).toISOString();
+      const room: ServerNobarRoom = {
+        id: crypto.randomUUID(),
+        code: generateNobarRoomCode(),
+        title,
+        host_player_id: me.id,
+        visibility,
+        video_id: parsedYt.videoId,
+        youtube_url: parsedYt.canonicalUrl,
+        playback_state: 'paused',
+        anchor_position_sec: 0,
+        anchor_server_ms: nowMs,
+        playback_rate: 1,
+        created_at: nowIso,
+        updated_at: nowIso,
+      };
+
+      nobarRooms.set(room.id, room);
+      nobarCodeToRoomId.set(room.code, room.id);
+      nobarMessagesByRoom.set(room.id, []);
+      if (!nobarRoomViewers.has(room.id)) nobarRoomViewers.set(room.id, new Set());
+      nobarRoomViewers.get(room.id)!.add(me.id);
+      if (!nobarAuthorizedPrivateAccess.has(room.id)) {
+        nobarAuthorizedPrivateAccess.set(room.id, new Set());
+      }
+      nobarAuthorizedPrivateAccess.get(room.id)!.add(me.id);
+
+      await persistNobarRoom(sb, room);
+
+      const [serialized] = await serializeNobarRooms(sb, [room], me, true);
+      if (room.visibility === 'public') {
+        broadcastToAll('nobar:lobby_updated', { room_id: room.id });
+      }
+      return res.json({ room: serialized, messages: [], server_now_ms: Date.now() });
+    } catch (err: any) {
+      const status = typeof err?.status === 'number' ? err.status : 500;
+      return res.status(status).json({ error: err?.message || 'Gagal membuat room nobar' });
+    }
+  });
+
+  app.post('/api/nobar/rooms/join-code', async (req: Request, res: Response) => {
+    const sb = getSupabase();
+    if (!sb) return res.status(503).json({ error: 'SUPABASE_NOT_CONFIGURED' });
+    try {
+      await ensureNobarLoaded(sb);
+      const me = await ensureOwnerAndResolvePlayer(sb, req);
+      const code = String(req.body?.code || '')
+        .trim()
+        .toUpperCase()
+        .replace(/[^A-Z0-9]/g, '');
+      if (!code || code.length < 4) {
+        return res.status(400).json({ error: 'Masukkan kode room yang valid' });
+      }
+      const roomId = nobarCodeToRoomId.get(code);
+      const room = roomId ? nobarRooms.get(roomId) : undefined;
+      if (!room || room.is_closed) {
+        return res.status(404).json({ error: 'Kode room tidak ditemukan atau bioskop sudah ditutup' });
+      }
+
+      if (!nobarAuthorizedPrivateAccess.has(room.id)) {
+        nobarAuthorizedPrivateAccess.set(room.id, new Set());
+      }
+      nobarAuthorizedPrivateAccess.get(room.id)!.add(me.id);
+
+      if (!nobarRoomViewers.has(room.id)) nobarRoomViewers.set(room.id, new Set());
+      nobarRoomViewers.get(room.id)!.add(me.id);
+
+      const [[serialized], messages] = await Promise.all([
+        serializeNobarRooms(sb, [room], me, true),
+        serializeNobarMessages(sb, room.id, me),
+      ]);
+      broadcastToNobarRoom(room.id, 'nobar:viewer_update', {
+        room_id: room.id,
+        viewer_count: serialized.viewer_count,
+        viewers: serialized.viewers || [],
+      });
+      if (room.visibility === 'public') {
+        broadcastToAll('nobar:lobby_updated', { room_id: room.id });
+      }
+      return res.json({ room: serialized, messages, server_now_ms: Date.now() });
+    } catch (err: any) {
+      const status = typeof err?.status === 'number' ? err.status : 500;
+      return res.status(status).json({ error: err?.message || 'Gagal bergabung ke room' });
+    }
+  });
+
+  app.get('/api/nobar/rooms/:id', async (req: Request, res: Response) => {
+    const sb = getSupabase();
+    if (!sb) return res.status(503).json({ error: 'SUPABASE_NOT_CONFIGURED' });
+    try {
+      await ensureNobarLoaded(sb);
+      const viewer = await resolveViewerOrGuest(sb, req);
+      const roomId = String(req.params.id || '').trim();
+      const room = nobarRooms.get(roomId);
+      if (!room || room.is_closed) {
+        return res.status(404).json({ error: 'Room nobar tidak ditemukan atau sudah berakhir' });
+      }
+      if (room.visibility === 'private') {
+        const canEnterPrivate = Boolean(
+          viewer &&
+            (viewer.id === room.host_player_id ||
+              isUnlimitedOwner(viewer) ||
+              nobarAuthorizedPrivateAccess.get(room.id)?.has(viewer.id))
+        );
+        if (!canEnterPrivate) {
+          return res.status(403).json({
+            error: 'Room private hanya bisa dimasuki lewat kode room',
+          });
+        }
+      }
+      const [[serialized], messages] = await Promise.all([
+        serializeNobarRooms(sb, [room], viewer, true),
+        serializeNobarMessages(sb, room.id, viewer),
+      ]);
+      return res.json({ room: serialized, messages, server_now_ms: Date.now() });
+    } catch (err: any) {
+      const status = typeof err?.status === 'number' ? err.status : 500;
+      return res.status(status).json({ error: err?.message || 'Gagal memuat room nobar' });
+    }
+  });
+
+  app.post('/api/nobar/rooms/:id/join', async (req: Request, res: Response) => {
+    const sb = getSupabase();
+    if (!sb) return res.status(503).json({ error: 'SUPABASE_NOT_CONFIGURED' });
+    try {
+      await ensureNobarLoaded(sb);
+      const me = await ensureOwnerAndResolvePlayer(sb, req);
+      const roomId = String(req.params.id || '').trim();
+      const room = nobarRooms.get(roomId);
+      if (!room || room.is_closed) {
+        return res.status(404).json({ error: 'Room nobar tidak ditemukan atau sudah ditutup' });
+      }
+      if (room.visibility === 'private') {
+        const providedCode = String(req.body?.code || '').trim().toUpperCase();
+        const allowed =
+          me.id === room.host_player_id ||
+          isUnlimitedOwner(me) ||
+          nobarAuthorizedPrivateAccess.get(room.id)?.has(me.id) ||
+          (providedCode && providedCode === room.code);
+        if (!allowed) {
+          return res.status(403).json({ error: 'Masukkan kode room untuk masuk ke room private' });
+        }
+        if (!nobarAuthorizedPrivateAccess.has(room.id)) {
+          nobarAuthorizedPrivateAccess.set(room.id, new Set());
+        }
+        nobarAuthorizedPrivateAccess.get(room.id)!.add(me.id);
+      }
+
+      if (!nobarRoomViewers.has(room.id)) nobarRoomViewers.set(room.id, new Set());
+      nobarRoomViewers.get(room.id)!.add(me.id);
+
+      const [[serialized], messages] = await Promise.all([
+        serializeNobarRooms(sb, [room], me, true),
+        serializeNobarMessages(sb, room.id, me),
+      ]);
+      broadcastToNobarRoom(room.id, 'nobar:viewer_update', {
+        room_id: room.id,
+        viewer_count: serialized.viewer_count,
+        viewers: serialized.viewers || [],
+      });
+      if (room.visibility === 'public') {
+        broadcastToAll('nobar:lobby_updated', { room_id: room.id });
+      }
+      return res.json({ room: serialized, messages, server_now_ms: Date.now() });
+    } catch (err: any) {
+      const status = typeof err?.status === 'number' ? err.status : 500;
+      return res.status(status).json({ error: err?.message || 'Gagal bergabung ke room nobar' });
+    }
+  });
+
+  app.post('/api/nobar/rooms/:id/leave', async (req: Request, res: Response) => {
+    const sb = getSupabase();
+    if (!sb) return res.status(503).json({ error: 'SUPABASE_NOT_CONFIGURED' });
+    try {
+      await ensureNobarLoaded(sb);
+      const me = await ensureOwnerAndResolvePlayer(sb, req);
+      const roomId = String(req.params.id || '').trim();
+      const room = nobarRooms.get(roomId);
+      if (!room) return res.json({ ok: true });
+
+      nobarRoomViewers.get(room.id)?.delete(me.id);
+      const [serialized] = await serializeNobarRooms(sb, [room], me, true);
+      broadcastToNobarRoom(room.id, 'nobar:viewer_update', {
+        room_id: room.id,
+        viewer_count: serialized.viewer_count,
+        viewers: serialized.viewers || [],
+      });
+      if (room.visibility === 'public') {
+        broadcastToAll('nobar:lobby_updated', { room_id: room.id });
+      }
+      return res.json({ ok: true });
+    } catch (err: any) {
+      const status = typeof err?.status === 'number' ? err.status : 500;
+      return res.status(status).json({ error: err?.message || 'Gagal keluar room nobar' });
+    }
+  });
+
+  app.post('/api/nobar/rooms/:id/control', async (req: Request, res: Response) => {
+    const sb = getSupabase();
+    if (!sb) return res.status(503).json({ error: 'SUPABASE_NOT_CONFIGURED' });
+    try {
+      await ensureNobarLoaded(sb);
+      const me = await ensureOwnerAndResolvePlayer(sb, req);
+      const roomId = String(req.params.id || '').trim();
+      const room = nobarRooms.get(roomId);
+      if (!room || room.is_closed) {
+        return res.status(404).json({ error: 'Room nobar tidak ditemukan' });
+      }
+      const result = await applyNobarControlAction(sb, room, me.id, req.body || {});
+      if (!result.ok) {
+        return res.status(result.status).json({ error: result.error });
+      }
+      return res.json({ ok: true, room: result.room, server_now_ms: result.server_now_ms });
+    } catch (err: any) {
+      const status = typeof err?.status === 'number' ? err.status : 500;
+      return res.status(status).json({ error: err?.message || 'Gagal mengontrol pemutaran' });
+    }
+  });
+
+  app.delete('/api/nobar/rooms/:id', async (req: Request, res: Response) => {
+    const sb = getSupabase();
+    if (!sb) return res.status(503).json({ error: 'SUPABASE_NOT_CONFIGURED' });
+    try {
+      await ensureNobarLoaded(sb);
+      const me = await ensureOwnerAndResolvePlayer(sb, req);
+      const roomId = String(req.params.id || '').trim();
+      const room = nobarRooms.get(roomId);
+      if (!room || room.is_closed) {
+        return res.status(404).json({ error: 'Room nobar tidak ditemukan' });
+      }
+      if (room.host_player_id !== me.id && !isUnlimitedOwner(me)) {
+        return res.status(403).json({ error: 'Hanya host atau owner yang dapat menutup room' });
+      }
+      room.is_closed = true;
+      room.updated_at = new Date().toISOString();
+      nobarRooms.delete(room.id);
+      nobarCodeToRoomId.delete(room.code.toUpperCase());
+      await persistNobarRoom(sb, room);
+
+      broadcastToNobarRoom(room.id, 'nobar:closed', {
+        room_id: room.id,
+        closed_by: me.username,
+      });
+      nobarRoomViewers.delete(room.id);
+      nobarRoomSockets.delete(room.id);
+      nobarAuthorizedPrivateAccess.delete(room.id);
+      if (room.visibility === 'public') {
+        broadcastToAll('nobar:lobby_updated', { room_id: room.id });
+      }
+      return res.json({ ok: true });
+    } catch (err: any) {
+      const status = typeof err?.status === 'number' ? err.status : 500;
+      return res.status(status).json({ error: err?.message || 'Gagal menutup room nobar' });
+    }
+  });
+
+  app.post('/api/nobar/rooms/:id/messages', async (req: Request, res: Response) => {
+    const sb = getSupabase();
+    if (!sb) return res.status(503).json({ error: 'SUPABASE_NOT_CONFIGURED' });
+    try {
+      await ensureNobarLoaded(sb);
+      const me = await ensureOwnerAndResolvePlayer(sb, req);
+      const gate = await requireOwnerAndChannelGate(sb, me);
+      if (!gate.ok) {
+        return res.status(403).json({
+          error: 'OWNER_GATE_REQUIRED',
+          message: gate.message,
+          follows_owner: gate.follows_owner,
+          joined_channel: gate.joined_channel,
+        });
+      }
+
+      const roomId = String(req.params.id || '').trim();
+      const room = nobarRooms.get(roomId);
+      if (!room || room.is_closed) {
+        return res.status(404).json({ error: 'Room nobar tidak ditemukan' });
+      }
+      if (
+        room.visibility === 'private' &&
+        me.id !== room.host_player_id &&
+        !isUnlimitedOwner(me) &&
+        !nobarAuthorizedPrivateAccess.get(room.id)?.has(me.id)
+      ) {
+        return res.status(403).json({ error: 'Akses room private ditolak' });
+      }
+
+      const text = String(req.body?.text || '').trim().slice(0, 600);
+      if (!text) {
+        return res.status(400).json({ error: 'Pesan tidak boleh kosong' });
+      }
+      const replyToId =
+        typeof req.body?.reply_to_id === 'string' && req.body.reply_to_id.trim()
+          ? req.body.reply_to_id.trim()
+          : null;
+
+      const roomMsgs = nobarMessagesByRoom.get(room.id) || [];
+      const replyOrig = replyToId ? roomMsgs.find((m) => m.id === replyToId) || null : null;
+
+      const msg: ServerNobarMessage = {
+        id: crypto.randomUUID(),
+        room_id: room.id,
+        player_id: me.id,
+        text,
+        kind: 'chat',
+        reply_to_id: replyOrig ? replyOrig.id : null,
+        created_at: new Date().toISOString(),
+      };
+      roomMsgs.push(msg);
+      if (roomMsgs.length > 250) roomMsgs.shift();
+      nobarMessagesByRoom.set(room.id, roomMsgs);
+      void persistNobarMessage(sb, msg);
+
+      const pMap = await fetchNobarPlayerMap(
+        sb,
+        replyOrig ? [me.id, replyOrig.player_id] : [me.id],
+        me
+      );
+      const sender = pMap.get(me.id) || attachPresenceToPlayer(compactPlayerForClient(me), me);
+      const replySender = replyOrig ? pMap.get(replyOrig.player_id) : null;
+      const serializedMsg = {
+        ...msg,
+        sender,
+        reply_to: replyOrig
+          ? {
+              id: replyOrig.id,
+              player_id: replyOrig.player_id,
+              sender_name: replySender?.name || 'Pengguna',
+              sender_username: replySender?.username || 'user',
+              text: replyOrig.text,
+            }
+          : null,
+        reactions: [],
+      };
+
+      broadcastToNobarRoom(room.id, 'nobar:message:new', {
+        room_id: room.id,
+        message: serializedMsg,
+      });
+      return res.json({ message: serializedMsg });
+    } catch (err: any) {
+      const status = typeof err?.status === 'number' ? err.status : 500;
+      return res.status(status).json({ error: err?.message || 'Gagal mengirim pesan nobar' });
+    }
+  });
+
+  app.delete('/api/nobar/rooms/:id/messages/:msgId', async (req: Request, res: Response) => {
+    const sb = getSupabase();
+    if (!sb) return res.status(503).json({ error: 'SUPABASE_NOT_CONFIGURED' });
+    try {
+      await ensureNobarLoaded(sb);
+      const me = await ensureOwnerAndResolvePlayer(sb, req);
+      const roomId = String(req.params.id || '').trim();
+      const msgId = String(req.params.msgId || '').trim();
+      const room = nobarRooms.get(roomId);
+      if (!room || room.is_closed) {
+        return res.status(404).json({ error: 'Room nobar tidak ditemukan' });
+      }
+      const roomMsgs = nobarMessagesByRoom.get(room.id) || [];
+      const target = roomMsgs.find((m) => m.id === msgId);
+      if (!target) {
+        return res.status(404).json({ error: 'Pesan tidak ditemukan' });
+      }
+      const canDelete =
+        target.player_id === me.id || room.host_player_id === me.id || isUnlimitedOwner(me);
+      if (!canDelete) {
+        return res.status(403).json({ error: 'Tidak memiliki izin menghapus pesan ini' });
+      }
+
+      nobarMessagesByRoom.set(
+        room.id,
+        roomMsgs.filter((m) => m.id !== msgId)
+      );
+      nobarReactionsByMsg.delete(msgId);
+      void deletePersistedNobarMessage(sb, msgId);
+
+      broadcastToNobarRoom(room.id, 'nobar:message:deleted', {
+        room_id: room.id,
+        message_id: msgId,
+      });
+      return res.json({ ok: true, message_id: msgId });
+    } catch (err: any) {
+      const status = typeof err?.status === 'number' ? err.status : 500;
+      return res.status(status).json({ error: err?.message || 'Gagal menghapus pesan nobar' });
+    }
+  });
+
+  app.post('/api/nobar/rooms/:id/messages/:msgId/react', async (req: Request, res: Response) => {
+    const sb = getSupabase();
+    if (!sb) return res.status(503).json({ error: 'SUPABASE_NOT_CONFIGURED' });
+    try {
+      await ensureNobarLoaded(sb);
+      const me = await ensureOwnerAndResolvePlayer(sb, req);
+      const roomId = String(req.params.id || '').trim();
+      const msgId = String(req.params.msgId || '').trim();
+      const room = nobarRooms.get(roomId);
+      if (!room || room.is_closed) {
+        return res.status(404).json({ error: 'Room nobar tidak ditemukan' });
+      }
+      const roomMsgs = nobarMessagesByRoom.get(room.id) || [];
+      const target = roomMsgs.find((m) => m.id === msgId);
+      if (!target) {
+        return res.status(404).json({ error: 'Pesan tidak ditemukan' });
+      }
+
+      const rawEmoji = typeof req.body?.emoji === 'string' ? req.body.emoji.trim().slice(0, 16) : '';
+      if (!rawEmoji) {
+        return res.status(400).json({ error: 'Emoji reaction wajib diisi' });
+      }
+
+      let msgReactMap = nobarReactionsByMsg.get(msgId);
+      if (!msgReactMap) {
+        msgReactMap = new Map<string, Set<string>>();
+        nobarReactionsByMsg.set(msgId, msgReactMap);
+      }
+
+      const existingSet = msgReactMap.get(rawEmoji);
+      const alreadySame = Boolean(existingSet?.has(me.id));
+      for (const [em, pidSet] of msgReactMap.entries()) {
+        pidSet.delete(me.id);
+        if (pidSet.size === 0) msgReactMap.delete(em);
+      }
+      if (!alreadySame) {
+        if (!msgReactMap.has(rawEmoji)) msgReactMap.set(rawEmoji, new Set());
+        msgReactMap.get(rawEmoji)!.add(me.id);
+      }
+
+      void persistNobarMsgReactionState(sb, msgId, room.id);
+
+      const allSerialized = await serializeNobarMessages(sb, room.id, me);
+      const updatedMsg = allSerialized.find((m) => m.id === msgId);
+      if (updatedMsg) {
+        broadcastToNobarRoom(room.id, 'nobar:message:updated', {
+          room_id: room.id,
+          message: updatedMsg,
+        });
+      }
+      return res.json({ message: updatedMsg });
+    } catch (err: any) {
+      const status = typeof err?.status === 'number' ? err.status : 500;
+      return res.status(status).json({ error: err?.message || 'Gagal memberi reaction pesan' });
     }
   });
 
@@ -9050,6 +10167,162 @@ async function startServer() {
           if (!parsed || typeof parsed !== 'object') return;
           if (parsed.event === 'ping') {
             playerLastSeenMap.set(playerId, new Date().toISOString());
+            if (ws.readyState === WebSocket.OPEN) {
+              ws.send(
+                JSON.stringify({
+                  event: 'pong',
+                  payload: {
+                    server_now_ms: Date.now(),
+                    client_ts:
+                      parsed.payload && typeof parsed.payload === 'object'
+                        ? parsed.payload.client_ts ?? null
+                        : null,
+                  },
+                })
+              );
+            }
+            return;
+          }
+          if (parsed.event === 'nobar:subscribe' && parsed.payload && typeof parsed.payload === 'object') {
+            const roomId = String((parsed.payload as Record<string, any>).room_id || '').trim();
+            if (!roomId || !sbRealtime) return;
+            await ensureNobarLoaded(sbRealtime);
+            const room = nobarRooms.get(roomId);
+            if (!room || room.is_closed) {
+              if (ws.readyState === WebSocket.OPEN) {
+                ws.send(JSON.stringify({ event: 'nobar:closed', payload: { room_id: roomId } }));
+              }
+              return;
+            }
+            if (
+              room.visibility === 'private' &&
+              room.host_player_id !== playerId &&
+              !nobarAuthorizedPrivateAccess.get(roomId)?.has(playerId)
+            ) {
+              return;
+            }
+            if (!nobarRoomSockets.has(roomId)) nobarRoomSockets.set(roomId, new Set());
+            nobarRoomSockets.get(roomId)!.add(ws);
+            if (!nobarRoomViewers.has(roomId)) nobarRoomViewers.set(roomId, new Set());
+            const prevCount = nobarRoomViewers.get(roomId)!.size;
+            nobarRoomViewers.get(roomId)!.add(playerId);
+
+            const [serialized] = await serializeNobarRooms(sbRealtime, [room], { id: playerId }, true);
+            if (ws.readyState === WebSocket.OPEN) {
+              ws.send(
+                JSON.stringify({
+                  event: 'nobar:sync',
+                  payload: {
+                    room: serialized,
+                    server_now_ms: Date.now(),
+                    actor_id: room.host_player_id,
+                    action: 'subscribe',
+                  },
+                })
+              );
+            }
+            if (nobarRoomViewers.get(roomId)!.size !== prevCount) {
+              broadcastToNobarRoom(roomId, 'nobar:viewer_update', {
+                room_id: roomId,
+                viewer_count: serialized.viewer_count,
+                viewers: serialized.viewers || [],
+              });
+              if (room.visibility === 'public') {
+                broadcastToAll('nobar:lobby_updated', { room_id: roomId });
+              }
+            }
+            return;
+          }
+          if (parsed.event === 'nobar:unsubscribe' && parsed.payload && typeof parsed.payload === 'object') {
+            const roomId = String((parsed.payload as Record<string, any>).room_id || '').trim();
+            if (!roomId) return;
+            nobarRoomSockets.get(roomId)?.delete(ws);
+            const stillHasSocket = Array.from(nobarRoomSockets.get(roomId) || []).some(
+              (sock) => wsClients.get(playerId)?.has(sock)
+            );
+            if (!stillHasSocket) {
+              nobarRoomViewers.get(roomId)?.delete(playerId);
+              const room = nobarRooms.get(roomId);
+              if (room && sbRealtime) {
+                const [serialized] = await serializeNobarRooms(sbRealtime, [room], { id: playerId }, true);
+                broadcastToNobarRoom(roomId, 'nobar:viewer_update', {
+                  room_id: roomId,
+                  viewer_count: serialized.viewer_count,
+                  viewers: serialized.viewers || [],
+                });
+                if (room.visibility === 'public') {
+                  broadcastToAll('nobar:lobby_updated', { room_id: roomId });
+                }
+              }
+            }
+            return;
+          }
+          if (parsed.event === 'nobar:control' && parsed.payload && typeof parsed.payload === 'object') {
+            const p = parsed.payload as Record<string, any>;
+            const roomId = String(p.room_id || '').trim();
+            if (!roomId || !sbRealtime) return;
+            await ensureNobarLoaded(sbRealtime);
+            const room = nobarRooms.get(roomId);
+            if (!room || room.is_closed) return;
+            await applyNobarControlAction(sbRealtime, room, playerId, p);
+            return;
+          }
+          if (parsed.event === 'nobar:heartbeat' && parsed.payload && typeof parsed.payload === 'object') {
+            const p = parsed.payload as Record<string, any>;
+            const roomId = String(p.room_id || '').trim();
+            if (!roomId || !sbRealtime) return;
+            await ensureNobarLoaded(sbRealtime);
+            const room = nobarRooms.get(roomId);
+            if (!room || room.is_closed || room.host_player_id !== playerId) return;
+            const reportedPos = Number(p.position_sec);
+            if (!Number.isFinite(reportedPos) || reportedPos < 0) return;
+            const reportedState =
+              p.playback_state === 'playing' || p.playback_state === 'paused'
+                ? p.playback_state
+                : room.playback_state;
+            const nowMs = Date.now();
+            const expectedPos = computeNobarPositionSec(room, nowMs);
+            if (Math.abs(reportedPos - expectedPos) > 0.65 || reportedState !== room.playback_state) {
+              room.anchor_position_sec = Math.min(86400, Math.round(reportedPos * 1000) / 1000);
+              room.anchor_server_ms = nowMs;
+              room.playback_state = reportedState;
+              room.updated_at = new Date(nowMs).toISOString();
+              const lastPersist = nobarHeartbeatLastPersist.get(room.id) || 0;
+              if (nowMs - lastPersist > 5000) {
+                nobarHeartbeatLastPersist.set(room.id, nowMs);
+                void persistNobarRoom(sbRealtime, room);
+              }
+              const [serialized] = await serializeNobarRooms(sbRealtime, [room], { id: playerId }, true);
+              broadcastToNobarRoom(room.id, 'nobar:sync', {
+                room: serialized,
+                server_now_ms: nowMs,
+                actor_id: playerId,
+                action: 'heartbeat',
+              });
+            }
+            return;
+          }
+          if (parsed.event === 'nobar:typing' && parsed.payload && typeof parsed.payload === 'object') {
+            const p = parsed.payload as Record<string, any>;
+            const roomId = String(p.room_id || '').trim();
+            if (!roomId) return;
+            const isTyping = Boolean(p.is_typing);
+            let senderName = wsPlayerNameCache.get(playerId) || '';
+            if (!senderName && sbRealtime) {
+              const { data: pr } = await sbRealtime
+                .from('players')
+                .select('name, username')
+                .eq('id', playerId)
+                .maybeSingle();
+              senderName = pr?.name || pr?.username || 'Penonton';
+              wsPlayerNameCache.set(playerId, senderName);
+            }
+            broadcastToNobarRoom(roomId, 'nobar:typing', {
+              room_id: roomId,
+              sender_id: playerId,
+              sender_name: senderName || 'Penonton',
+              is_typing: isTyping,
+            });
             return;
           }
           if (parsed.event === 'chat:typing' && parsed.payload && typeof parsed.payload === 'object') {
@@ -9098,6 +10371,32 @@ async function startServer() {
       });
 
       ws.on('close', () => {
+        // Clean up any Nobar room subscriptions held by this socket
+        for (const [rId, sockSet] of nobarRoomSockets.entries()) {
+          if (!sockSet.has(ws)) continue;
+          sockSet.delete(ws);
+          if (sockSet.size === 0) nobarRoomSockets.delete(rId);
+          const remainingForPlayer = Array.from(sockSet).some((s) =>
+            wsClients.get(playerId)?.has(s) && s !== ws
+          );
+          if (!remainingForPlayer) {
+            nobarRoomViewers.get(rId)?.delete(playerId);
+            const room = nobarRooms.get(rId);
+            if (room && sbRealtime) {
+              void serializeNobarRooms(sbRealtime, [room], { id: playerId }, true).then(([serialized]) => {
+                if (!serialized) return;
+                broadcastToNobarRoom(rId, 'nobar:viewer_update', {
+                  room_id: rId,
+                  viewer_count: serialized.viewer_count,
+                  viewers: serialized.viewers || [],
+                });
+                if (room.visibility === 'public') {
+                  broadcastToAll('nobar:lobby_updated', { room_id: rId });
+                }
+              });
+            }
+          }
+        }
         wsClients.get(playerId)?.delete(ws);
         if (wsClients.get(playerId)?.size === 0) {
           wsClients.delete(playerId);

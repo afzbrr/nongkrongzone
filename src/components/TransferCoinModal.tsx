@@ -11,6 +11,7 @@ interface TransferCoinModalProps {
   currentUser: Player;
   allPlayers: Player[];
   initialRecipient?: Player | null;
+  nobarRoomId?: string | null;
   onClose: () => void;
   onTransferSuccess: (result: {
     senderCoins: number;
@@ -25,6 +26,7 @@ export const TransferCoinModal: React.FC<TransferCoinModalProps> = ({
   currentUser,
   allPlayers,
   initialRecipient = null,
+  nobarRoomId = null,
   onClose,
   onTransferSuccess,
 }) => {
@@ -141,6 +143,7 @@ export const TransferCoinModal: React.FC<TransferCoinModalProps> = ({
       const res = await api.transferCoins({
         to_player_id: selectedRecipient.id,
         amount: parsedAmount,
+        ...(nobarRoomId ? { nobar_room_id: nobarRoomId } : {}),
       });
       onTransferSuccess({
         senderCoins: res.senderCoins,
@@ -342,19 +345,21 @@ export const TransferCoinModal: React.FC<TransferCoinModalProps> = ({
                   <span className="text-[12px] font-semibold" style={{ color: 'var(--nz-text-muted)' }}>
                     Penerima Dipilih
                   </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedRecipient(null);
-                      setConfirmOpen(false);
-                      setErrorMsg(null);
-                    }}
-                    className="text-[11.5px] font-semibold flex items-center gap-1 hover:opacity-80"
-                    style={{ color: 'var(--nz-accent-text)' }}
-                  >
-                    <ArrowRightLeft className="w-3 h-3" />
-                    <span>Ganti</span>
-                  </button>
+                  {!initialRecipient && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedRecipient(null);
+                        setConfirmOpen(false);
+                        setErrorMsg(null);
+                      }}
+                      className="text-[11.5px] font-semibold flex items-center gap-1 hover:opacity-80"
+                      style={{ color: 'var(--nz-accent-text)' }}
+                    >
+                      <ArrowRightLeft className="w-3 h-3" />
+                      <span>Ganti</span>
+                    </button>
+                  )}
                 </div>
 
                 <div

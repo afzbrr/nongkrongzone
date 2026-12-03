@@ -306,3 +306,68 @@ export interface OwnerPanelStats {
   todayTransfersCount: number;
   todayTransfersVolume: number;
 }
+
+export type NobarVisibility = 'public' | 'private';
+export type NobarPlaybackState = 'playing' | 'paused';
+
+export interface NobarRoom {
+  id: string;
+  code: string;
+  title: string;
+  host_player_id: string;
+  host?: Player | null;
+  visibility: NobarVisibility;
+  video_id: string;
+  youtube_url: string;
+  playback_state: NobarPlaybackState;
+  anchor_position_sec: number;
+  anchor_server_ms: number;
+  current_position_sec?: number;
+  playback_rate: number;
+  viewer_count: number;
+  viewers?: Player[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface NobarChatReaction {
+  emoji: string;
+  player_id: string;
+  player?: Player | null;
+}
+
+export interface NobarChatMessage {
+  id: string;
+  room_id: string;
+  player_id: string;
+  sender?: Player | null;
+  text: string;
+  kind?: 'chat' | 'gift' | 'coin' | 'system';
+  gift_id?: string | null;
+  gift_name?: string | null;
+  coin_amount?: number | null;
+  recipient_username?: string | null;
+  reply_to_id?: string | null;
+  reply_to?: {
+    id: string;
+    player_id: string;
+    sender_name: string;
+    sender_username: string;
+    text: string;
+  } | null;
+  reactions?: NobarChatReaction[];
+  created_at: string;
+}
+
+export interface NobarSupportAlert {
+  id: string;
+  room_id: string;
+  kind: 'gift' | 'coin';
+  sender: Player;
+  recipient: Player;
+  gift?: GiftItem | null;
+  coin_amount?: number;
+  note?: string | null;
+  created_at: string;
+}
+

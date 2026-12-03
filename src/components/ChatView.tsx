@@ -11,7 +11,6 @@ import {
   Mic,
   MoreVertical,
   Pin,
-  Plus,
   Reply,
   Send,
   Smile,
@@ -42,8 +41,6 @@ interface ChatViewProps {
   onClose: () => void;
   onOpenProfile: (username: string) => void;
 }
-
-const CHAT_REACTION_EMOJIS = ['❤️', '👍', '😂', '😮', '😢', '🙏'];
 
 function sortConversations(list: ConversationItem[]): ConversationItem[] {
   return [...list].sort((a, b) => {
@@ -1229,8 +1226,9 @@ export const ChatView: React.FC<ChatViewProps> = ({
                     <div className="relative max-w-[80%] flex flex-col">
                       <div
                         onClick={() => {
-                          setSelectedMsgId(isSelected ? null : msg.id);
-                          setReactEmojiPickerMsgId(null);
+                          const next = isSelected ? null : msg.id;
+                          setSelectedMsgId(next);
+                          setReactEmojiPickerMsgId(next);
                         }}
                         className="px-3.5 py-2 rounded-[16px] cursor-pointer transition-opacity border"
                         style={
@@ -1348,29 +1346,25 @@ export const ChatView: React.FC<ChatViewProps> = ({
                           className="p-1.5 rounded-[12px] border flex items-center gap-1 flex-wrap shadow-md"
                           style={{ background: 'var(--nz-modal-bg)', borderColor: 'var(--nz-border)' }}
                         >
-                          {CHAT_REACTION_EMOJIS.map((emoji) => (
-                            <button
-                              key={emoji}
-                              type="button"
-                              onClick={() => handleReact(msg.id, emoji)}
-                              className="w-8 h-8 rounded-full hover:bg-white/10 flex items-center justify-center"
-                            >
-                              <AppleEmoji emoji={emoji} size={19} />
-                            </button>
-                          ))}
                           <button
                             type="button"
                             onClick={() =>
                               setReactEmojiPickerMsgId((curr) => (curr === msg.id ? null : msg.id))
                             }
-                            className="w-7 h-7 rounded-full border flex items-center justify-center hover:opacity-80"
+                            className="px-2.5 h-7 rounded-[8px] text-[11.5px] flex items-center gap-1 font-medium"
                             style={{
-                              borderColor: 'var(--nz-border)',
-                              color: 'var(--nz-text-muted)',
+                              color:
+                                reactEmojiPickerMsgId === msg.id
+                                  ? 'var(--nz-accent-text)'
+                                  : 'var(--nz-text)',
+                              background:
+                                reactEmojiPickerMsgId === msg.id
+                                  ? 'var(--nz-elevated)'
+                                  : 'transparent',
                             }}
-                            aria-label="Pilih emoji reaksi lain"
                           >
-                            <Plus className="w-3.5 h-3.5" strokeWidth={2} />
+                            <Smile className="w-3.5 h-3.5" strokeWidth={1.5} />
+                            <span>Reaksi</span>
                           </button>
                           <button
                             type="button"
@@ -1404,9 +1398,11 @@ export const ChatView: React.FC<ChatViewProps> = ({
                           )}
                         </div>
                         {reactEmojiPickerMsgId === msg.id && (
-                          <div className="w-[290px]">
+                          <div className="w-[300px] max-w-full">
                             <AppleEmojiPicker
                               compact
+                              defaultCategory="all"
+                              title="Semua Emoji Reaksi iPhone"
                               onSelect={(em) => handleReact(msg.id, em)}
                               onClose={() => setReactEmojiPickerMsgId(null)}
                             />

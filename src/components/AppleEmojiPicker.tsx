@@ -11,7 +11,7 @@ interface EmojiCategory {
   emojis: string[];
 }
 
-export const APPLE_EMOJI_CATEGORIES: EmojiCategory[] = [
+const RAW_APPLE_EMOJI_CATEGORIES: EmojiCategory[] = [
   {
     id: 'popular',
     label: 'Populer',
@@ -79,6 +79,20 @@ export const APPLE_EMOJI_CATEGORIES: EmojiCategory[] = [
   },
 ];
 
+const ALL_APPLE_EMOJIS: string[] = Array.from(
+  new Set(RAW_APPLE_EMOJI_CATEGORIES.flatMap((c) => c.emojis))
+);
+
+export const APPLE_EMOJI_CATEGORIES: EmojiCategory[] = [
+  {
+    id: 'all',
+    label: 'Semua',
+    icon: '😀',
+    emojis: ALL_APPLE_EMOJIS,
+  },
+  ...RAW_APPLE_EMOJI_CATEGORIES,
+];
+
 function readRecentEmojis(): string[] {
   try {
     const raw = localStorage.getItem(RECENT_EMOJIS_KEY);
@@ -105,6 +119,7 @@ interface AppleEmojiPickerProps {
   title?: string;
   className?: string;
   compact?: boolean;
+  defaultCategory?: string;
 }
 
 export const AppleEmojiPicker: React.FC<AppleEmojiPickerProps> = ({
@@ -113,15 +128,16 @@ export const AppleEmojiPicker: React.FC<AppleEmojiPickerProps> = ({
   title = 'Emoji iPhone',
   className = '',
   compact = false,
+  defaultCategory = 'all',
 }) => {
-  const [activeCatId, setActiveCatId] = useState<string>('popular');
+  const [activeCatId, setActiveCatId] = useState<string>(defaultCategory);
   const [recentVersion, setRecentVersion] = useState(0);
 
   const recentEmojis = useMemo(() => readRecentEmojis(), [recentVersion]);
 
   const activeCategory = useMemo(() => {
     const found = APPLE_EMOJI_CATEGORIES.find((c) => c.id === activeCatId) || APPLE_EMOJI_CATEGORIES[0];
-    if (found.id === 'popular' && recentEmojis.length > 0) {
+    if ((found.id === 'popular' || found.id === 'all') && recentEmojis.length > 0) {
       const merged = Array.from(new Set([...recentEmojis, ...found.emojis]));
       return { ...found, emojis: merged };
     }

@@ -64,6 +64,7 @@ const NotificationsView = lazy(() =>
   import('./components/NotificationsView').then((m) => ({ default: m.NotificationsView }))
 );
 const StoreView = lazy(() => import('./components/StoreView').then((m) => ({ default: m.StoreView })));
+const NobarView = lazy(() => import('./components/NobarView').then((m) => ({ default: m.NobarView })));
 const ComingSoonView = lazy(() => import('./components/ComingSoonView').then((m) => ({ default: m.ComingSoonView })));
 const FollowOwnerGate = lazy(() =>
   import('./components/FollowOwnerGate').then((m) => ({ default: m.FollowOwnerGate }))
@@ -1135,7 +1136,9 @@ export default function App() {
           try {
             const parsed = JSON.parse(e.data);
             wsSeqRef.current += 1;
-            setWsEvent({ event: parsed.event, payload: parsed.payload, seq: wsSeqRef.current });
+            const wsDetail = { event: parsed.event, payload: parsed.payload, seq: wsSeqRef.current };
+            setWsEvent(wsDetail);
+            window.dispatchEvent(new CustomEvent('nz-ws-event', { detail: wsDetail }));
 
             if (parsed.event === 'presence:updated' && parsed.payload?.player_id) {
               const pr = parsed.payload as {
@@ -1189,6 +1192,9 @@ export default function App() {
                 'presence_seen',
                 'presence_privacy',
                 'border_owned',
+                'nobar_room',
+                'nobar_msg',
+                'nobar_msg_react',
               ]);
               if (internalTypes.has(String(notif.type || ''))) return;
               if (!seenWsNotifIdsRef.current.has(notif.id)) {
@@ -2310,10 +2316,26 @@ export default function App() {
                 ))
               )}
             </div>
-          ) : activeTab === 'nobar' ? (
-            <Suspense fallback={null}>
-              <ComingSoonView
-                mode="nobar"
+          ) : activeTab === 'nobar' && currentUser ? (
+            <Suspense
+              fallback={
+                <div className="py-16 text-center text-[13px]" style={{ color: 'var(--nz-text-muted)' }}>
+                  Menyiapkan bioskop nobar...
+                </div>
+              }
+            >
+              <NobarView
+                currentUser={currentUser}
+                allPlayers={allPlayers}
+                sendWsEvent={sendWsEvent}
+                onOpenProfile={handleOpenProfile}
+                onRequireTelegram={requireTelegramToast}
+                onGiftCelebration={(cel) => setActiveGiftCelebration(cel)}
+                onCurrentUserCoinsChange={(coins) =>
+                  setCurrentUser((prev) =>
+                    prev && !prev.is_owner ? { ...prev, coins, balance: coins } : prev
+                  )
+                }
                 onBack={() => {
                   setViewingUsername(null);
                   setActiveTab('feed');

@@ -4,6 +4,9 @@ import type {
   ConversationItem,
   Giveaway,
   Message,
+  NobarChatMessage,
+  NobarRoom,
+  NobarVisibility,
   NotificationItem,
   OwnerBroadcast,
   OwnerPanelStats,
@@ -634,7 +637,12 @@ export const api = {
       body: JSON.stringify({ border_id }),
     }),
 
-  transferCoins: (payload: { to_player_id?: string; to_username?: string; amount: number }) =>
+  transferCoins: (payload: {
+    to_player_id?: string;
+    to_username?: string;
+    amount: number;
+    nobar_room_id?: string;
+  }) =>
     apiFetch<{
       ok: boolean;
       amount: number;
@@ -796,6 +804,7 @@ export const api = {
     gift_id: string;
     buy_for_friend?: boolean;
     note?: string;
+    nobar_room_id?: string;
   }) =>
     apiFetch<{
       ok: boolean;
@@ -809,4 +818,100 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+
+  getNobarRooms: () =>
+    apiFetch<{ rooms: NobarRoom[]; server_now_ms: number }>('/api/nobar/rooms', {
+      cache: 'no-store',
+    }),
+
+  createNobarRoom: (payload: {
+    title: string;
+    youtube_url: string;
+    visibility: NobarVisibility;
+  }) =>
+    apiFetch<{ room: NobarRoom; messages: NobarChatMessage[]; server_now_ms: number }>(
+      '/api/nobar/rooms',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
+    ),
+
+  joinNobarRoomByCode: (code: string) =>
+    apiFetch<{ room: NobarRoom; messages: NobarChatMessage[]; server_now_ms: number }>(
+      '/api/nobar/rooms/join-code',
+      {
+        method: 'POST',
+        body: JSON.stringify({ code }),
+      }
+    ),
+
+  getNobarRoom: (roomId: string) =>
+    apiFetch<{ room: NobarRoom; messages: NobarChatMessage[]; server_now_ms: number }>(
+      `/api/nobar/rooms/${encodeURIComponent(roomId)}`,
+      { cache: 'no-store' }
+    ),
+
+  joinNobarRoom: (roomId: string, code?: string) =>
+    apiFetch<{ room: NobarRoom; messages: NobarChatMessage[]; server_now_ms: number }>(
+      `/api/nobar/rooms/${encodeURIComponent(roomId)}/join`,
+      {
+        method: 'POST',
+        body: JSON.stringify(code ? { code } : {}),
+      }
+    ),
+
+  leaveNobarRoom: (roomId: string) =>
+    apiFetch<{ ok: boolean }>(`/api/nobar/rooms/${encodeURIComponent(roomId)}/leave`, {
+      method: 'POST',
+    }),
+
+  controlNobarRoom: (
+    roomId: string,
+    payload: {
+      action: 'play' | 'pause' | 'seek' | 'rate' | 'change_video' | 'visibility';
+      position_sec?: number;
+      playback_state?: 'playing' | 'paused';
+      playback_rate?: number;
+      youtube_url?: string;
+      title?: string;
+      visibility?: NobarVisibility;
+    }
+  ) =>
+    apiFetch<{ ok: boolean; room: NobarRoom; server_now_ms: number }>(
+      `/api/nobar/rooms/${encodeURIComponent(roomId)}/control`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
+    ),
+
+  deleteNobarRoom: (roomId: string) =>
+    apiFetch<{ ok: boolean }>(`/api/nobar/rooms/${encodeURIComponent(roomId)}`, {
+      method: 'DELETE',
+    }),
+
+  sendNobarMessage: (roomId: string, text: string, reply_to_id?: string | null) =>
+    apiFetch<{ message: NobarChatMessage }>(
+      `/api/nobar/rooms/${encodeURIComponent(roomId)}/messages`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ text, reply_to_id: reply_to_id || null }),
+      }
+    ),
+
+  deleteNobarMessage: (roomId: string, msgId: string) =>
+    apiFetch<{ ok: boolean; message_id: string }>(
+      `/api/nobar/rooms/${encodeURIComponent(roomId)}/messages/${encodeURIComponent(msgId)}`,
+      { method: 'DELETE' }
+    ),
+
+  reactNobarMessage: (roomId: string, msgId: string, emoji: string) =>
+    apiFetch<{ message: NobarChatMessage }>(
+      `/api/nobar/rooms/${encodeURIComponent(roomId)}/messages/${encodeURIComponent(msgId)}/react`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ emoji }),
+      }
+    ),
 };

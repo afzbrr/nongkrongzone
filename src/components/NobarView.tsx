@@ -1,0 +1,2738 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ArrowLeft,
+  Check,
+  Clapperboard,
+  Coins,
+  Copy,
+  Film,
+  Gift,
+  Globe,
+  Link2,
+  Lock,
+  Maximize2,
+  MessageCircle,
+  Pause,
+  Play,
+  Plus,
+  RefreshCw,
+  Reply,
+  RotateCcw,
+  RotateCw,
+  Send,
+  Smile,
+  Sparkles,
+  Trash2,
+  Tv,
+  Users,
+  Volume2,
+  VolumeX,
+  X,
+} from 'lucide-react';
+import type {
+  GiftItem,
+  NobarChatMessage,
+  NobarRoom,
+  NobarSupportAlert,
+  NobarVisibility,
+  Player,
+} from '../types';
+import { api } from '../services/api';
+import { formatNumber } from '../utils/format';
+import { AppleEmoji, AppleEmojiText } from './AppleEmoji';
+import { AppleEmojiPicker } from './AppleEmojiPicker';
+import { Avatar } from './Avatar';
+import { OwnerBadge } from './PlayerBadges';
+import { SendGiftModal } from './SendGiftModal';
+import { TransferCoinModal } from './TransferCoinModal';
+import type { ActiveGiftCelebration } from './GiftCelebrationOverlay';
+
+declare global {
+  interface Window {
+    YT?: any;
+    onYouTubeIframeAPIReady?: () => void;
+  }
+}
+
+interface NobarViewProps {
+  currentUser: Player;
+  allPlayers: Player[];
+  sendWsEvent: (event: string, payload: unknown) => void;
+  onOpenProfile: (username: string) => void;
+  onRequireTelegram: () => void;
+  onGiftCelebration: (celebration: ActiveGiftCelebration) => void;
+  onCurrentUserCoinsChange: (coins: number) => void;
+  onBack: () => void;
+}
+
+const PLAYBACK_RATES = [0.75, 1, 1.25, 1.5, 2];
+
+let ytApiPromise: Promise<any> | null = null;
+function loadYouTubeIframeApi(): Promise<any> {
+  if (typeof window === 'undefined') return Promise.reject(new Error('No window'));
+  if (window.YT && window.YT.Player) return Promise.resolve(window.YT);
+  if (ytApiPromise) return ytApiPromise;
+
+  ytApiPromise = new Promise((resolve, reject) => {
+    const prevReady = window.onYouTubeIframeAPIReady;
+    window.onYouTubeIframeAPIReady = () => {
+      if (typeof prevReady === 'function') {
+        try {
+          prevReady();
+        } catch {
+          // ignore
+        }
+      }
+      resolve(window.YT);
+    };
+
+    const existingScript = document.querySelector('script[src*="youtube.com/iframe_api"]');
+    if (!existingScript) {
+      const tag = document.createElement('script');
+      tag.src = 'https://www.youtube.com/iframe_api';
+      tag.async = true;
+      tag.onerror = () => {
+        ytApiPromise = null;
+        reject(new Error('Gagal memuat pemutar YouTube'));
+      };
+      document.head.appendChild(tag);
+    } else {
+      const checkTimer = setInterval(() => {
+        if (window.YT && window.YT.Player) {
+          clearInterval(checkTimer);
+          resolve(window.YT);
+        }
+      }, 100);
+      setTimeout(() => {
+        clearInterval(checkTimer);
+        if (window.YT && window.YT.Player) resolve(window.YT);
+      }, 8000);
+    }
+  });
+  return ytApiPromise;
+}
+
+function parseYouTubeUrlClient(rawUrl: string): { videoId: string; canonicalUrl: string } | null {
+  const trimmed = String(rawUrl || '').trim();
+  if (!trimmed || trimmed.length > 500) return null;
+  let candidate = trimmed;
+  if (/^(?:www\.|m\.|music\.)?(?:youtube\.com|youtu\.be)\//i.test(candidate)) {
+    candidate = `https://${candidate}`;
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(candidate);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
+  const host = parsed.hostname.toLowerCase();
+  const allowedHosts = new Set([
+    'youtube.com',
+    'www.youtube.com',
+    'm.youtube.com',
+    'music.youtube.com',
+    'youtu.be',
+    'www.youtu.be',
+  ]);
+  if (!allowedHosts.has(host)) return null;
+
+  const idRegex = /^[a-zA-Z0-9_-]{11}$/;
+  let videoId = '';
+  if (host === 'youtu.be' || host === 'www.youtu.be') {
+    const seg = parsed.pathname.split('/').filter(Boolean)[0] || '';
+    if (idRegex.test(seg)) videoId = seg;
+  } else {
+    const vParam = parsed.searchParams.get('v') || '';
+    if (idRegex.test(vParam)) {
+      videoId = vParam;
+    } else {
+      const parts = parsed.pathname.split('/').filter(Boolean);
+      if (
+        parts.length >= 2 &&
+        ['shorts', 'live', 'embed', 'v'].includes(parts[0].toLowerCase()) &&
+        idRegex.test(parts[1])
+      ) {
+        videoId = parts[1];
+      }
+    }
+  }
+  if (!videoId) return null;
+  return {
+    videoId,
+    canonicalUrl: `https://www.youtube.com/watch?v=${videoId}`,
+  };
+}
+
+function formatDurationSec(sec: number): string {
+  const s = Math.max(0, Math.floor(Number.isFinite(sec) ? sec : 0));
+  const hrs = Math.floor(s / 3600);
+  const mins = Math.floor((s % 3600) / 60);
+  const secs = s % 60;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  if (hrs > 0) return `${hrs}:${pad(mins)}:${pad(secs)}`;
+  return `${pad(mins)}:${pad(secs)}`;
+}
+
+function formatWibClock(iso?: string | null): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return (
+    new Intl.DateTimeFormat('id-ID', {
+      timeZone: 'Asia/Jakarta',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    })
+      .format(d)
+      .replace(/\./g, ':') + ' WIB'
+  );
+}
+
+export const NobarView: React.FC<NobarViewProps> = ({
+  currentUser,
+  allPlayers,
+  sendWsEvent,
+  onOpenProfile,
+  onRequireTelegram,
+  onGiftCelebration,
+  onCurrentUserCoinsChange,
+  onBack,
+}) => {
+  // Lobby state
+  const [publicRooms, setPublicRooms] = useState<NobarRoom[]>([]);
+  const [loadingLobby, setLoadingLobby] = useState(true);
+  const [lobbyError, setLobbyError] = useState<string | null>(null);
+  const [codeInput, setCodeInput] = useState('');
+  const [joiningByCode, setJoiningByCode] = useState(false);
+
+  // Create room modal
+  const [createOpen, setCreateOpen] = useState(false);
+  const [createTitle, setCreateTitle] = useState('');
+  const [createYtUrl, setCreateYtUrl] = useState('');
+  const [createVisibility, setCreateVisibility] = useState<NobarVisibility>('public');
+  const [creatingRoom, setCreatingRoom] = useState(false);
+  const [createError, setCreateError] = useState<string | null>(null);
+
+  // Active room state
+  const [activeRoom, setActiveRoom] = useState<NobarRoom | null>(null);
+  const [messages, setMessages] = useState<NobarChatMessage[]>([]);
+  const [viewersOpen, setViewersOpen] = useState(false);
+  const [copiedCode, setCopiedCode] = useState(false);
+  const [roomClosedNotice, setRoomClosedNotice] = useState<string | null>(null);
+
+  // Change video modal (Host)
+  const [changeVideoOpen, setChangeVideoOpen] = useState(false);
+  const [changeYtUrl, setChangeYtUrl] = useState('');
+  const [changingVideo, setChangingVideo] = useState(false);
+  const [changeVideoError, setChangeVideoError] = useState<string | null>(null);
+
+  // Gift / Coin modals to host
+  const [sendGiftOpen, setSendGiftOpen] = useState(false);
+  const [transferCoinOpen, setTransferCoinOpen] = useState(false);
+  const [supportBanner, setSupportBanner] = useState<NobarSupportAlert | null>(null);
+  const supportBannerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Chat state
+  const [chatText, setChatText] = useState('');
+  const [sendingChat, setSendingChat] = useState(false);
+  const [replyTo, setReplyTo] = useState<NobarChatMessage | null>(null);
+  const [composerEmojiOpen, setComposerEmojiOpen] = useState(false);
+  const [reactPickerMsgId, setReactPickerMsgId] = useState<string | null>(null);
+  const [typingUsers, setTypingUsers] = useState<Map<string, string>>(new Map());
+  const typingTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+  const lastTypingEmitRef = useRef<number>(0);
+  const chatBottomRef = useRef<HTMLDivElement | null>(null);
+  const messageRefs = useRef<Map<string, HTMLDivElement>>(new Map());
+
+  // YouTube Player & Sync state
+  const theaterContainerRef = useRef<HTMLDivElement | null>(null);
+  const ytMountRef = useRef<HTMLDivElement | null>(null);
+  const ytPlayerRef = useRef<any>(null);
+  const ytReadyRef = useRef<boolean>(false);
+  const loadedVideoIdRef = useRef<string | null>(null);
+  const clockOffsetMsRef = useRef<number>(0);
+  const isApplyingRemoteSyncRef = useRef<number>(0);
+  const lastSyncRoomRef = useRef<NobarRoom | null>(null);
+  const [playerReady, setPlayerReady] = useState(false);
+  const [playerError, setPlayerError] = useState<string | null>(null);
+  const [isMuted, setIsMuted] = useState(false);
+  const [needsUnmuteTap, setNeedsUnmuteTap] = useState(false);
+  const [localTimeSec, setLocalTimeSec] = useState(0);
+  const [durationSec, setDurationSec] = useState(0);
+  const [isScrubbing, setIsScrubbing] = useState(false);
+  const [scrubValue, setScrubValue] = useState(0);
+
+  const activeRoomId = activeRoom?.id || null;
+  const isHost = Boolean(activeRoom && activeRoom.host_player_id === currentUser.id);
+  const isHostRef = useRef(isHost);
+  isHostRef.current = isHost;
+
+  const hostPlayer = useMemo<Player | null>(() => {
+    if (!activeRoom) return null;
+    return (
+      activeRoom.host ||
+      allPlayers.find((p) => p.id === activeRoom.host_player_id) || {
+        id: activeRoom.host_player_id,
+        telegram_id: null,
+        name: 'Host',
+        username: 'host',
+        avatar_url: null,
+        bio: null,
+        coins: 0,
+        is_owner: false,
+        is_banned: false,
+        border_id: null,
+        created_at: activeRoom.created_at,
+      }
+    );
+  }, [activeRoom, allPlayers]);
+
+  const modalPlayers = useMemo<Player[]>(() => {
+    const map = new Map<string, Player>();
+    for (const v of activeRoom?.viewers || []) {
+      if (v?.id) map.set(v.id, v);
+    }
+    if (hostPlayer?.id) {
+      map.set(hostPlayer.id, hostPlayer);
+    }
+    for (const p of allPlayers) {
+      if (p?.id && !map.has(p.id)) map.set(p.id, p);
+    }
+    return Array.from(map.values());
+  }, [activeRoom?.viewers, allPlayers, hostPlayer]);
+
+  const openNobarGiftModal = () => {
+    if (currentUser.is_guest) {
+      onRequireTelegram();
+      return;
+    }
+    setSendGiftOpen(true);
+  };
+
+  const openNobarCoinModal = () => {
+    if (currentUser.is_guest) {
+      onRequireTelegram();
+      return;
+    }
+    setTransferCoinOpen(true);
+  };
+
+  const parsedCreateYt = useMemo(() => parseYouTubeUrlClient(createYtUrl), [createYtUrl]);
+  const parsedChangeYt = useMemo(() => parseYouTubeUrlClient(changeYtUrl), [changeYtUrl]);
+
+  const updateClockOffset = useCallback((serverNowMs?: number | null) => {
+    if (typeof serverNowMs === 'number' && Number.isFinite(serverNowMs)) {
+      const sampleOffset = serverNowMs - Date.now();
+      clockOffsetMsRef.current =
+        clockOffsetMsRef.current === 0
+          ? sampleOffset
+          : Math.round(clockOffsetMsRef.current * 0.4 + sampleOffset * 0.6);
+    }
+  }, []);
+
+  const getServerTargetPosition = useCallback((room: NobarRoom): number => {
+    const serverNow = Date.now() + clockOffsetMsRef.current;
+    const base = Number.isFinite(room.anchor_position_sec) ? room.anchor_position_sec : 0;
+    if (room.playback_state !== 'playing') return Math.max(0, base);
+    const elapsedSec = Math.max(0, (serverNow - room.anchor_server_ms) / 1000);
+    const rate = Number.isFinite(room.playback_rate) && room.playback_rate > 0 ? room.playback_rate : 1;
+    return Math.max(0, base + elapsedSec * rate);
+  }, []);
+
+  const applyRoomStateToPlayer = useCallback(
+    (room: NobarRoom, forceSeek = false) => {
+      const player = ytPlayerRef.current;
+      if (!player || !ytReadyRef.current) return;
+
+      isApplyingRemoteSyncRef.current = Date.now() + 1100;
+
+      if (loadedVideoIdRef.current !== room.video_id) {
+        loadedVideoIdRef.current = room.video_id;
+        const target = getServerTargetPosition(room);
+        if (room.playback_state === 'playing') {
+          player.loadVideoById({ videoId: room.video_id, startSeconds: target });
+        } else {
+          player.cueVideoById({ videoId: room.video_id, startSeconds: target });
+        }
+        return;
+      }
+
+      try {
+        const rates: number[] = player.getAvailablePlaybackRates?.() || [];
+        if (
+          room.playback_rate &&
+          (rates.length === 0 || rates.includes(room.playback_rate)) &&
+          player.getPlaybackRate?.() !== room.playback_rate
+        ) {
+          player.setPlaybackRate(room.playback_rate);
+        }
+      } catch {
+        // ignore rate errors
+      }
+
+      const targetPos = getServerTargetPosition(room);
+      const currentPos = Number(player.getCurrentTime?.() || 0);
+      const drift = Math.abs(targetPos - currentPos);
+      if (forceSeek || drift > 1.35) {
+        player.seekTo(targetPos, true);
+        setLocalTimeSec(targetPos);
+      }
+
+      const ytState = player.getPlayerState?.();
+      const YTState = window.YT?.PlayerState;
+      if (room.playback_state === 'playing') {
+        if (YTState && ytState !== YTState.PLAYING && ytState !== YTState.BUFFERING) {
+          player.playVideo();
+          // Mobile WebView autoplay policy fallback if unmuted play was blocked
+          setTimeout(() => {
+            try {
+              const p = ytPlayerRef.current;
+              const st = p?.getPlayerState?.();
+              if (
+                p &&
+                lastSyncRoomRef.current?.playback_state === 'playing' &&
+                YTState &&
+                st !== YTState.PLAYING &&
+                st !== YTState.BUFFERING
+              ) {
+                p.mute();
+                setIsMuted(true);
+                setNeedsUnmuteTap(true);
+                p.playVideo();
+              }
+            } catch {
+              // ignore
+            }
+          }, 750);
+        }
+      } else {
+        if (YTState && (ytState === YTState.PLAYING || ytState === YTState.BUFFERING)) {
+          player.pauseVideo();
+        }
+      }
+    },
+    [getServerTargetPosition]
+  );
+
+  // Load public lobby rooms
+  const loadLobbyRooms = useCallback(async (silent = false) => {
+    if (!silent) setLoadingLobby(true);
+    setLobbyError(null);
+    try {
+      const res = await api.getNobarRooms();
+      updateClockOffset(res.server_now_ms);
+      setPublicRooms(res.rooms || []);
+    } catch (err: any) {
+      if (!silent) setLobbyError(err?.message || 'Gagal memuat daftar room nobar');
+    } finally {
+      if (!silent) setLoadingLobby(false);
+    }
+  }, [updateClockOffset]);
+
+  useEffect(() => {
+    if (!activeRoomId) {
+      loadLobbyRooms(false);
+    }
+  }, [activeRoomId, loadLobbyRooms]);
+
+  // Enter room helper
+  const enterRoom = useCallback(
+    (room: NobarRoom, initialMessages: NobarChatMessage[], serverNowMs?: number) => {
+      updateClockOffset(serverNowMs);
+      lastSyncRoomRef.current = room;
+      setActiveRoom(room);
+      setMessages(initialMessages || []);
+      setRoomClosedNotice(null);
+      setReplyTo(null);
+      setReactPickerMsgId(null);
+      setNeedsUnmuteTap(false);
+      setLocalTimeSec(room.current_position_sec ?? room.anchor_position_sec ?? 0);
+    },
+    [updateClockOffset]
+  );
+
+  // Subscribe over WebSocket while inside a room + periodic clock sync ping
+  useEffect(() => {
+    if (!activeRoomId) return;
+    sendWsEvent('nobar:subscribe', { room_id: activeRoomId });
+    sendWsEvent('ping', { client_ts: Date.now() });
+
+    const clockSyncTimer = setInterval(() => {
+      sendWsEvent('ping', { client_ts: Date.now() });
+    }, 10000);
+
+    return () => {
+      clearInterval(clockSyncTimer);
+      sendWsEvent('nobar:unsubscribe', { room_id: activeRoomId });
+    };
+  }, [activeRoomId, sendWsEvent]);
+
+  // Leave cleanly on component unmount if inside room
+  const activeRoomIdRef = useRef<string | null>(null);
+  activeRoomIdRef.current = activeRoomId;
+  useEffect(() => {
+    return () => {
+      if (activeRoomIdRef.current) {
+        api.leaveNobarRoom(activeRoomIdRef.current).catch(() => {});
+      }
+    };
+  }, []);
+
+  // Listen to guaranteed zero-drop CustomEvent 'nz-ws-event'
+  useEffect(() => {
+    const onWsCustomEvent = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ event: string; payload: any }>).detail;
+      if (!detail || !detail.event) return;
+      const { event, payload } = detail;
+
+      if (event === 'pong' && payload) {
+        if (typeof payload.server_now_ms === 'number') {
+          const rtt =
+            typeof payload.client_ts === 'number'
+              ? Math.max(0, Date.now() - payload.client_ts)
+              : 0;
+          updateClockOffset(payload.server_now_ms + Math.round(rtt / 2));
+        }
+        return;
+      }
+
+      if (event === 'nobar:lobby_updated') {
+        if (!activeRoomIdRef.current) {
+          loadLobbyRooms(true);
+        }
+        return;
+      }
+
+      if (!activeRoomIdRef.current) return;
+      const roomId = activeRoomIdRef.current;
+
+      if (event === 'nobar:sync' && payload?.room?.id === roomId) {
+        updateClockOffset(payload.server_now_ms);
+        const syncedRoom = payload.room as NobarRoom;
+        lastSyncRoomRef.current = syncedRoom;
+        setActiveRoom((prev) => (prev ? { ...prev, ...syncedRoom } : syncedRoom));
+        const shouldForceSeek =
+          payload.action === 'seek' ||
+          payload.action === 'subscribe' ||
+          payload.action === 'change_video' ||
+          payload.actor_id !== currentUser.id;
+        applyRoomStateToPlayer(syncedRoom, shouldForceSeek);
+      } else if (event === 'nobar:viewer_update' && payload?.room_id === roomId) {
+        setActiveRoom((prev) =>
+          prev
+            ? {
+                ...prev,
+                viewer_count: payload.viewer_count ?? prev.viewer_count,
+                viewers: payload.viewers ?? prev.viewers,
+              }
+            : prev
+        );
+      } else if (event === 'nobar:closed' && payload?.room_id === roomId) {
+        setRoomClosedNotice('Room Nobar ini telah ditutup oleh host.');
+        setTimeout(() => {
+          setActiveRoom(null);
+          setMessages([]);
+          loadLobbyRooms(false);
+        }, 1800);
+      } else if (event === 'nobar:message:new' && payload?.room_id === roomId && payload.message) {
+        const incoming = payload.message as NobarChatMessage;
+        setMessages((prev) => (prev.some((m) => m.id === incoming.id) ? prev : [...prev, incoming]));
+        if (incoming.player_id) {
+          setTypingUsers((prev) => {
+            if (!prev.has(incoming.player_id)) return prev;
+            const next = new Map(prev);
+            next.delete(incoming.player_id);
+            return next;
+          });
+        }
+      } else if (event === 'nobar:message:updated' && payload?.room_id === roomId && payload.message) {
+        const updated = payload.message as NobarChatMessage;
+        setMessages((prev) => prev.map((m) => (m.id === updated.id ? updated : m)));
+      } else if (
+        event === 'nobar:message:deleted' &&
+        payload?.room_id === roomId &&
+        payload.message_id
+      ) {
+        setMessages((prev) => prev.filter((m) => m.id !== payload.message_id));
+      } else if (event === 'nobar:typing' && payload?.room_id === roomId) {
+        const senderId = String(payload.sender_id || '');
+        if (!senderId || senderId === currentUser.id) return;
+        const senderName = String(payload.sender_name || 'Penonton');
+        const oldTimer = typingTimersRef.current.get(senderId);
+        if (oldTimer) clearTimeout(oldTimer);
+        if (payload.is_typing) {
+          setTypingUsers((prev) => {
+            const next = new Map(prev);
+            next.set(senderId, senderName);
+            return next;
+          });
+          const t = setTimeout(() => {
+            setTypingUsers((prev) => {
+              const next = new Map(prev);
+              next.delete(senderId);
+              return next;
+            });
+          }, 3200);
+          typingTimersRef.current.set(senderId, t);
+        } else {
+          setTypingUsers((prev) => {
+            const next = new Map(prev);
+            next.delete(senderId);
+            return next;
+          });
+        }
+      } else if (event === 'nobar:support_alert' && payload?.room_id === roomId) {
+        const alert = payload as NobarSupportAlert;
+        if (supportBannerTimerRef.current) clearTimeout(supportBannerTimerRef.current);
+        setSupportBanner(alert);
+        supportBannerTimerRef.current = setTimeout(() => {
+          setSupportBanner(null);
+        }, 4200);
+
+        if (alert.kind === 'gift' && alert.gift) {
+          onGiftCelebration({
+            id: `nobar-gift-${alert.id}`,
+            gift: alert.gift as GiftItem,
+            sender: alert.sender,
+            recipientName: alert.recipient?.username,
+            note: alert.note || null,
+            combo: 1,
+          });
+        }
+      }
+    };
+
+    window.addEventListener('nz-ws-event', onWsCustomEvent);
+    return () => window.removeEventListener('nz-ws-event', onWsCustomEvent);
+  }, [
+    applyRoomStateToPlayer,
+    currentUser.id,
+    loadLobbyRooms,
+    onGiftCelebration,
+    updateClockOffset,
+  ]);
+
+  // Initialize / teardown YouTube Player when entering or exiting a room
+  useEffect(() => {
+    if (!activeRoomId) {
+      if (ytPlayerRef.current) {
+        try {
+          ytPlayerRef.current.destroy();
+        } catch {
+          // ignore
+        }
+        ytPlayerRef.current = null;
+      }
+      ytReadyRef.current = false;
+      loadedVideoIdRef.current = null;
+      setPlayerReady(false);
+      setPlayerError(null);
+      return;
+    }
+
+    let cancelled = false;
+    setPlayerError(null);
+
+    loadYouTubeIframeApi()
+      .then((YT) => {
+        if (cancelled || !ytMountRef.current) return;
+        const room = lastSyncRoomRef.current;
+        if (!room) return;
+
+        ytMountRef.current.innerHTML = '';
+        const innerDiv = document.createElement('div');
+        innerDiv.style.width = '100%';
+        innerDiv.style.height = '100%';
+        ytMountRef.current.appendChild(innerDiv);
+
+        loadedVideoIdRef.current = room.video_id;
+        ytReadyRef.current = false;
+
+        const player = new YT.Player(innerDiv, {
+          videoId: room.video_id,
+          width: '100%',
+          height: '100%',
+          playerVars: {
+            autoplay: room.playback_state === 'playing' ? 1 : 0,
+            controls: isHostRef.current ? 1 : 0,
+            disablekb: isHostRef.current ? 0 : 1,
+            modestbranding: 1,
+            playsinline: 1,
+            rel: 0,
+            fs: 1,
+            origin: window.location.origin,
+          },
+          events: {
+            onReady: () => {
+              if (cancelled) return;
+              ytReadyRef.current = true;
+              setPlayerReady(true);
+              const d = Number(player.getDuration?.() || 0);
+              if (d > 0) setDurationSec(d);
+              if (lastSyncRoomRef.current) {
+                applyRoomStateToPlayer(lastSyncRoomRef.current, true);
+              }
+            },
+            onStateChange: (ev: any) => {
+              if (cancelled || !lastSyncRoomRef.current) return;
+              const st = ev?.data;
+              const YTState = window.YT?.PlayerState;
+              const d = Number(player.getDuration?.() || 0);
+              if (d > 0) setDurationSec(d);
+
+              // Prevent infinite loop when applying remote sync
+              if (Date.now() < isApplyingRemoteSyncRef.current) return;
+
+              if (isHostRef.current && YTState) {
+                const currentTime = Number(player.getCurrentTime?.() || 0);
+                if (st === YTState.PLAYING) {
+                  sendWsEvent('nobar:control', {
+                    room_id: lastSyncRoomRef.current.id,
+                    action: 'play',
+                    position_sec: currentTime,
+                  });
+                } else if (st === YTState.PAUSED) {
+                  sendWsEvent('nobar:control', {
+                    room_id: lastSyncRoomRef.current.id,
+                    action: 'pause',
+                    position_sec: currentTime,
+                  });
+                }
+              } else if (!isHostRef.current && YTState) {
+                // Enforce host playback state on viewers
+                if (
+                  lastSyncRoomRef.current.playback_state === 'paused' &&
+                  st === YTState.PLAYING
+                ) {
+                  isApplyingRemoteSyncRef.current = Date.now() + 900;
+                  player.pauseVideo();
+                } else if (
+                  lastSyncRoomRef.current.playback_state === 'playing' &&
+                  st === YTState.PAUSED
+                ) {
+                  isApplyingRemoteSyncRef.current = Date.now() + 900;
+                  player.playVideo();
+                }
+              }
+            },
+            onError: () => {
+              if (!cancelled) {
+                setPlayerError('Video YouTube ini tidak bisa diputar di embed (dibatasi pemilik video).');
+              }
+            },
+          },
+        });
+        ytPlayerRef.current = player;
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setPlayerError(err?.message || 'Pemutar YouTube gagal dimuat');
+        }
+      });
+
+    return () => {
+      cancelled = true;
+      if (ytPlayerRef.current) {
+        try {
+          ytPlayerRef.current.destroy();
+        } catch {
+          // ignore
+        }
+        ytPlayerRef.current = null;
+      }
+      ytReadyRef.current = false;
+    };
+  }, [activeRoomId, applyRoomStateToPlayer, sendWsEvent]);
+
+  // Periodic UI progress update + Host sync heartbeat + Viewer drift correction
+  useEffect(() => {
+    if (!activeRoomId) return;
+    let tickCount = 0;
+
+    const timer = setInterval(() => {
+      tickCount += 1;
+      const p = ytPlayerRef.current;
+      const room = lastSyncRoomRef.current;
+      if (!p || !ytReadyRef.current || !room) return;
+
+      const cur = Number(p.getCurrentTime?.() || 0);
+      const dur = Number(p.getDuration?.() || 0);
+      if (dur > 0) setDurationSec(dur);
+      if (!isScrubbing) setLocalTimeSec(cur);
+
+      const ytState = p.getPlayerState?.();
+      const YTState = window.YT?.PlayerState;
+      const reportedState =
+        YTState && ytState === YTState.PLAYING
+          ? 'playing'
+          : YTState && ytState === YTState.PAUSED
+          ? 'paused'
+          : room.playback_state;
+
+      if (isHostRef.current) {
+        // Every 2.5 seconds send heartbeat if playing or if time drifted
+        if (tickCount % 5 === 0) {
+          sendWsEvent('nobar:heartbeat', {
+            room_id: room.id,
+            position_sec: cur,
+            playback_state: reportedState,
+          });
+        }
+      } else {
+        // Viewer drift correction every 2 seconds
+        if (tickCount % 4 === 0 && room.playback_state === 'playing') {
+          const expected = getServerTargetPosition(room);
+          if (Math.abs(expected - cur) > 1.75) {
+            isApplyingRemoteSyncRef.current = Date.now() + 950;
+            p.seekTo(expected, true);
+          }
+          if (YTState && ytState !== YTState.PLAYING && ytState !== YTState.BUFFERING) {
+            isApplyingRemoteSyncRef.current = Date.now() + 950;
+            p.playVideo();
+          }
+        }
+      }
+    }, 500);
+
+    return () => clearInterval(timer);
+  }, [activeRoomId, getServerTargetPosition, isScrubbing, sendWsEvent]);
+
+  // Auto scroll chat when new messages arrive
+  useEffect(() => {
+    if (!activeRoomId) return;
+    chatBottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+  }, [activeRoomId, messages.length]);
+
+  // Host Control Actions (WS + HTTP fallback so it never fails)
+  const dispatchHostControl = useCallback(
+    async (payload: {
+      action: 'play' | 'pause' | 'seek' | 'rate' | 'change_video' | 'visibility';
+      position_sec?: number;
+      playback_state?: 'playing' | 'paused';
+      playback_rate?: number;
+      youtube_url?: string;
+      visibility?: NobarVisibility;
+    }) => {
+      if (!activeRoom || !isHost) return;
+      const player = ytPlayerRef.current;
+
+      // Apply immediately on host player for instant crisp feedback
+      if (player && ytReadyRef.current) {
+        isApplyingRemoteSyncRef.current = Date.now() + 1100;
+        if (payload.action === 'play') {
+          if (typeof payload.position_sec === 'number') {
+            player.seekTo(payload.position_sec, true);
+          }
+          player.playVideo();
+        } else if (payload.action === 'pause') {
+          if (typeof payload.position_sec === 'number') {
+            player.seekTo(payload.position_sec, true);
+          }
+          player.pauseVideo();
+        } else if (payload.action === 'seek' && typeof payload.position_sec === 'number') {
+          player.seekTo(payload.position_sec, true);
+          setLocalTimeSec(payload.position_sec);
+        } else if (payload.action === 'rate' && payload.playback_rate) {
+          player.setPlaybackRate(payload.playback_rate);
+        }
+      }
+
+      sendWsEvent('nobar:control', { room_id: activeRoom.id, ...payload });
+      try {
+        const res = await api.controlNobarRoom(activeRoom.id, payload);
+        updateClockOffset(res.server_now_ms);
+        lastSyncRoomRef.current = res.room;
+        setActiveRoom((prev) => (prev ? { ...prev, ...res.room } : res.room));
+      } catch {
+        // WS control already sent
+      }
+    },
+    [activeRoom, isHost, sendWsEvent, updateClockOffset]
+  );
+
+  // Handlers: Create & Join Rooms
+  const handleCreateRoom = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (currentUser.is_guest) {
+      onRequireTelegram();
+      return;
+    }
+    if (!parsedCreateYt) {
+      setCreateError('Masukkan link video YouTube yang valid (youtube.com atau youtu.be).');
+      return;
+    }
+    setCreatingRoom(true);
+    setCreateError(null);
+    try {
+      const res = await api.createNobarRoom({
+        title: createTitle.trim() || `Bioskop ${currentUser.name}`,
+        youtube_url: parsedCreateYt.canonicalUrl,
+        visibility: createVisibility,
+      });
+      setCreateOpen(false);
+      setCreateTitle('');
+      setCreateYtUrl('');
+      enterRoom(res.room, res.messages, res.server_now_ms);
+    } catch (err: any) {
+      setCreateError(err?.message || 'Gagal membuka room nobar');
+    } finally {
+      setCreatingRoom(false);
+    }
+  };
+
+  const handleJoinPublicRoom = async (room: NobarRoom) => {
+    if (currentUser.is_guest) {
+      onRequireTelegram();
+      return;
+    }
+    try {
+      const res = await api.joinNobarRoom(room.id);
+      enterRoom(res.room, res.messages, res.server_now_ms);
+    } catch (err: any) {
+      setLobbyError(err?.message || 'Gagal masuk ke room bioskop');
+    }
+  };
+
+  const handleJoinByCode = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (currentUser.is_guest) {
+      onRequireTelegram();
+      return;
+    }
+    const clean = codeInput.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (clean.length < 4) {
+      setLobbyError('Masukkan kode room minimal 4 karakter');
+      return;
+    }
+    setJoiningByCode(true);
+    setLobbyError(null);
+    try {
+      const res = await api.joinNobarRoomByCode(clean);
+      setCodeInput('');
+      enterRoom(res.room, res.messages, res.server_now_ms);
+    } catch (err: any) {
+      setLobbyError(err?.message || 'Kode room tidak ditemukan');
+    } finally {
+      setJoiningByCode(false);
+    }
+  };
+
+  const handleLeaveRoom = async () => {
+    if (!activeRoom) return;
+    const rid = activeRoom.id;
+    sendWsEvent('nobar:unsubscribe', { room_id: rid });
+    setActiveRoom(null);
+    setMessages([]);
+    api.leaveNobarRoom(rid).catch(() => {});
+    loadLobbyRooms(false);
+  };
+
+  const handleCloseRoom = async () => {
+    if (!activeRoom) return;
+    const rid = activeRoom.id;
+    try {
+      await api.deleteNobarRoom(rid);
+    } catch {
+      // fallback
+    }
+    setActiveRoom(null);
+    setMessages([]);
+    loadLobbyRooms(false);
+  };
+
+  const handleChangeVideo = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!parsedChangeYt || !activeRoom) {
+      setChangeVideoError('Masukkan link video YouTube yang valid.');
+      return;
+    }
+    setChangingVideo(true);
+    setChangeVideoError(null);
+    try {
+      await dispatchHostControl({
+        action: 'change_video',
+        youtube_url: parsedChangeYt.canonicalUrl,
+        playback_state: 'playing',
+      });
+      setChangeVideoOpen(false);
+      setChangeYtUrl('');
+    } catch (err: any) {
+      setChangeVideoError(err?.message || 'Gagal mengganti video YouTube');
+    } finally {
+      setChangingVideo(false);
+    }
+  };
+
+  // Chat Actions
+  const handleSendChat = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeRoom || sendingChat) return;
+    if (currentUser.is_guest) {
+      onRequireTelegram();
+      return;
+    }
+    const clean = chatText.trim();
+    if (!clean) return;
+    setSendingChat(true);
+    setComposerEmojiOpen(false);
+    const replyId = replyTo?.id || null;
+    setChatText('');
+    setReplyTo(null);
+    sendWsEvent('nobar:typing', { room_id: activeRoom.id, is_typing: false });
+    try {
+      const res = await api.sendNobarMessage(activeRoom.id, clean, replyId);
+      setMessages((prev) =>
+        prev.some((m) => m.id === res.message.id) ? prev : [...prev, res.message]
+      );
+    } catch {
+      setChatText(clean);
+    } finally {
+      setSendingChat(false);
+    }
+  };
+
+  const handleDeleteMsg = async (msgId: string) => {
+    if (!activeRoom) return;
+    setMessages((prev) => prev.filter((m) => m.id !== msgId));
+    try {
+      await api.deleteNobarMessage(activeRoom.id, msgId);
+    } catch {
+      // refresh room if delete failed
+      api
+        .getNobarRoom(activeRoom.id)
+        .then((res) => setMessages(res.messages || []))
+        .catch(() => {});
+    }
+  };
+
+  const handleReactMsg = async (msgId: string, emoji: string) => {
+    if (!activeRoom) return;
+    if (currentUser.is_guest) {
+      onRequireTelegram();
+      return;
+    }
+    setReactPickerMsgId(null);
+    try {
+      const res = await api.reactNobarMessage(activeRoom.id, msgId, emoji);
+      if (res.message) {
+        setMessages((prev) => prev.map((m) => (m.id === res.message.id ? res.message : m)));
+      }
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleToggleFullscreen = () => {
+    const el = theaterContainerRef.current;
+    if (!el) return;
+    if (document.fullscreenElement) {
+      document.exitFullscreen().catch(() => {});
+    } else if (el.requestFullscreen) {
+      el.requestFullscreen().catch(() => {});
+    }
+  };
+
+  const handleCopyCode = async () => {
+    if (!activeRoom?.code) return;
+    try {
+      await navigator.clipboard.writeText(activeRoom.code);
+      setCopiedCode(true);
+      setTimeout(() => setCopiedCode(false), 1800);
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleUnmuteTap = () => {
+    const p = ytPlayerRef.current;
+    if (!p) return;
+    try {
+      p.unMute();
+      p.setVolume?.(100);
+      setIsMuted(false);
+      setNeedsUnmuteTap(false);
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleToggleMute = () => {
+    const p = ytPlayerRef.current;
+    if (!p) return;
+    try {
+      if (p.isMuted?.() || isMuted) {
+        p.unMute();
+        p.setVolume?.(100);
+        setIsMuted(false);
+        setNeedsUnmuteTap(false);
+      } else {
+        p.mute();
+        setIsMuted(true);
+      }
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleViewerResync = () => {
+    if (!activeRoom) return;
+    applyRoomStateToPlayer(activeRoom, true);
+    api
+      .getNobarRoom(activeRoom.id)
+      .then((res) => {
+        updateClockOffset(res.server_now_ms);
+        lastSyncRoomRef.current = res.room;
+        setActiveRoom((prev) => (prev ? { ...prev, ...res.room } : res.room));
+        applyRoomStateToPlayer(res.room, true);
+      })
+      .catch(() => {});
+  };
+
+  const typingList = useMemo(() => Array.from(typingUsers.values()), [typingUsers]);
+
+  // =========================================================================
+  // RENDER: LOBBY MENU VIEW (PUBLIC ROOMS + PRIVATE CODE JOIN + CREATE)
+  // =========================================================================
+  if (!activeRoom) {
+    return (
+      <div
+        className="w-full min-h-[calc(100dvh-102px)] flex flex-col pb-24"
+        style={{
+          background:
+            'radial-gradient(ellipse at top, rgba(229, 193, 88, 0.08) 0%, #07070B 52%, #050508 100%)',
+          color: '#F7F5EE',
+        }}
+      >
+        {/* Top Header: BIOSKOP NOBAR NONGKRONG ZONE (no Buat Room button at top) */}
+        <div
+          className="px-3.5 py-3 border-b flex items-center gap-2.5 sticky top-0 z-20 backdrop-blur-md"
+          style={{
+            background: 'rgba(9, 9, 14, 0.92)',
+            borderColor: 'rgba(229, 193, 88, 0.22)',
+          }}
+        >
+          <button
+            type="button"
+            onClick={onBack}
+            className="min-w-[40px] min-h-[40px] rounded-full flex items-center justify-center border transition-opacity hover:opacity-80 shrink-0"
+            style={{
+              background: 'rgba(255,255,255,0.04)',
+              borderColor: 'rgba(229,193,88,0.22)',
+              color: '#F7F5EE',
+            }}
+            aria-label="Kembali ke Home"
+          >
+            <ArrowLeft className="w-5 h-5" strokeWidth={1.8} />
+          </button>
+
+          <div className="min-w-0 leading-tight">
+            <div className="flex items-center gap-1.5">
+              <Clapperboard className="w-4 h-4 text-[#E5C158] shrink-0" strokeWidth={1.9} />
+              <h1 className="font-brand text-[15px] sm:text-[16px] font-extrabold tracking-tight text-[#F7F5EE] truncate">
+                BIOSKOP NOBAR NONGKRONG ZONE
+              </h1>
+            </div>
+            <p className="text-[11.5px] font-medium text-white/95 truncate mt-0.5">
+              ayo nobar rame rame bareng temen
+            </p>
+          </div>
+        </div>
+
+        <div className="px-3.5 pt-4 flex flex-col gap-3 max-w-[720px] w-full mx-auto">
+          {/* 1. ROOM PRIVATE (Buat Room Private) */}
+          <button
+            type="button"
+            onClick={() => {
+              if (currentUser.is_guest) {
+                onRequireTelegram();
+                return;
+              }
+              setCreateVisibility('private');
+              setCreateError(null);
+              setCreateOpen(true);
+            }}
+            className="w-full text-left rounded-2xl border p-4 flex items-center justify-between gap-3 transition-transform active:scale-[0.99] hover:opacity-95"
+            style={{
+              background:
+                'linear-gradient(135deg, rgba(28, 22, 38, 0.96) 0%, rgba(13, 12, 18, 0.98) 100%)',
+              borderColor: 'rgba(229, 193, 88, 0.28)',
+              boxShadow: '0 12px 30px rgba(0, 0, 0, 0.4)',
+            }}
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <div
+                className="w-10 h-10 rounded-xl flex items-center justify-center border shrink-0"
+                style={{
+                  background: 'rgba(229, 193, 88, 0.14)',
+                  borderColor: 'rgba(229, 193, 88, 0.34)',
+                }}
+              >
+                <Lock className="w-5 h-5 text-[#E5C158]" strokeWidth={1.9} />
+              </div>
+              <div className="min-w-0">
+                <h2 className="font-display text-[14.5px] font-extrabold tracking-wide text-[#F5D77F] leading-tight">
+                  ROOM PRIVATE
+                </h2>
+                <p className="text-[11.5px] text-white/95 mt-0.5 truncate">
+                  buat room nobar private kamu disini
+                </p>
+              </div>
+            </div>
+
+            <span
+              className="min-h-[38px] px-3.5 rounded-xl font-bold text-[12px] inline-flex items-center gap-1 shrink-0 whitespace-nowrap"
+              style={{
+                background: 'linear-gradient(135deg, #F5D77F 0%, #D4A338 100%)',
+                color: '#0D0B07',
+              }}
+            >
+              <Plus className="w-3.5 h-3.5" strokeWidth={2.4} />
+              <span>Buat</span>
+            </span>
+          </button>
+
+          {/* 2. MASUK ROOM PRIVATE (Input Code) */}
+          <section
+            className="rounded-2xl border p-4 relative overflow-hidden"
+            style={{
+              background:
+                'linear-gradient(145deg, rgba(20, 19, 28, 0.96) 0%, rgba(11, 11, 16, 0.98) 100%)',
+              borderColor: 'rgba(229, 193, 88, 0.28)',
+              boxShadow: '0 12px 30px rgba(0, 0, 0, 0.4)',
+            }}
+          >
+            <div className="flex items-center gap-3 mb-3">
+              <div
+                className="w-10 h-10 rounded-xl flex items-center justify-center border shrink-0"
+                style={{
+                  background: 'rgba(229, 193, 88, 0.12)',
+                  borderColor: 'rgba(229, 193, 88, 0.3)',
+                }}
+              >
+                <Tv className="w-5 h-5 text-[#E5C158]" strokeWidth={1.9} />
+              </div>
+              <div className="min-w-0">
+                <h2 className="font-display text-[14.5px] font-extrabold tracking-wide text-[#F7F5EE] leading-tight">
+                  MASUK ROOM PRIVATE
+                </h2>
+                <p className="text-[11.5px] text-white/95 mt-0.5">
+                  masukan code room private disini
+                </p>
+              </div>
+            </div>
+
+            <form onSubmit={handleJoinByCode} className="flex items-center gap-2">
+              <input
+                type="text"
+                maxLength={10}
+                value={codeInput}
+                onChange={(e) => {
+                  setCodeInput(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''));
+                  setLobbyError(null);
+                }}
+                placeholder="Contoh: NZ7K4M"
+                className="flex-1 h-11 px-3.5 rounded-xl border text-[14px] font-bold tracking-[0.18em] uppercase placeholder:normal-case placeholder:tracking-normal placeholder:font-normal focus:outline-none tabular-nums"
+                style={{
+                  background: '#09090D',
+                  borderColor: 'rgba(229, 193, 88, 0.25)',
+                  color: '#F7F5EE',
+                }}
+              />
+              <button
+                type="submit"
+                disabled={joiningByCode || codeInput.trim().length < 4}
+                className="h-11 px-4 rounded-xl font-bold text-[13px] whitespace-nowrap border transition-opacity disabled:opacity-45"
+                style={{
+                  background: 'rgba(229, 193, 88, 0.18)',
+                  borderColor: 'rgba(229, 193, 88, 0.45)',
+                  color: '#F5D77F',
+                }}
+              >
+                {joiningByCode ? 'Masuk...' : 'Gabung'}
+              </button>
+            </form>
+          </section>
+
+          {/* 3. ROOM PUBLIK (Buat Room Publik) */}
+          <button
+            type="button"
+            onClick={() => {
+              if (currentUser.is_guest) {
+                onRequireTelegram();
+                return;
+              }
+              setCreateVisibility('public');
+              setCreateError(null);
+              setCreateOpen(true);
+            }}
+            className="w-full text-left rounded-2xl border p-4 flex items-center justify-between gap-3 transition-transform active:scale-[0.99] hover:opacity-95"
+            style={{
+              background:
+                'linear-gradient(135deg, rgba(26, 22, 16, 0.96) 0%, rgba(12, 12, 17, 0.98) 100%)',
+              borderColor: 'rgba(229, 193, 88, 0.34)',
+              boxShadow: '0 12px 30px rgba(0, 0, 0, 0.4)',
+            }}
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <div
+                className="w-10 h-10 rounded-xl flex items-center justify-center border shrink-0"
+                style={{
+                  background: 'rgba(229, 193, 88, 0.14)',
+                  borderColor: 'rgba(229, 193, 88, 0.34)',
+                }}
+              >
+                <Globe className="w-5 h-5 text-[#E5C158]" strokeWidth={1.9} />
+              </div>
+              <div className="min-w-0">
+                <h2 className="font-display text-[14.5px] font-extrabold tracking-wide text-[#F5D77F] leading-tight">
+                  ROOM PUBLIK
+                </h2>
+                <p className="text-[11.5px] text-white/95 mt-0.5 truncate">
+                  buat room nobar publik kamu disini
+                </p>
+              </div>
+            </div>
+
+            <span
+              className="min-h-[38px] px-3.5 rounded-xl font-bold text-[12px] inline-flex items-center gap-1 shrink-0 whitespace-nowrap"
+              style={{
+                background: 'linear-gradient(135deg, #F5D77F 0%, #D4A338 100%)',
+                color: '#0D0B07',
+              }}
+            >
+              <Plus className="w-3.5 h-3.5" strokeWidth={2.4} />
+              <span>Buat</span>
+            </span>
+          </button>
+
+          {lobbyError && (
+            <div className="px-3.5 py-2.5 rounded-xl border border-[#FF453A]/40 bg-[#FF453A]/10 text-[12.5px] font-medium text-[#FF6961]">
+              {lobbyError}
+            </div>
+          )}
+
+          {/* 4. STUDIO PUBLIK SEDANG TAYANG (Rave-inspired visual watch-party grid) */}
+          <section className="flex flex-col gap-3 mt-1">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <Film className="w-4 h-4 text-[#E5C158] shrink-0" strokeWidth={1.9} />
+                <h2 className="font-brand text-[14px] font-extrabold tracking-wide text-[#F7F5EE] truncate">
+                  STUDIO PUBLIK SEDANG TAYANG
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => loadLobbyRooms(false)}
+                className="min-h-[34px] px-2.5 rounded-lg border text-[11.5px] font-semibold inline-flex items-center gap-1.5 text-[#D4D4D8] hover:opacity-85 whitespace-nowrap shrink-0"
+                style={{
+                  background: 'rgba(255,255,255,0.03)',
+                  borderColor: 'rgba(255,255,255,0.12)',
+                }}
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${loadingLobby ? 'animate-spin' : ''}`} />
+                <span>Segarkan</span>
+              </button>
+            </div>
+
+            {loadingLobby && publicRooms.length === 0 ? (
+              <div className="py-12 text-center text-[13px] text-[#A1A1AA]">
+                Menyiapkan studio bioskop...
+              </div>
+            ) : publicRooms.length === 0 ? (
+              <div
+                className="rounded-2xl border px-5 py-9 text-center flex flex-col items-center gap-3"
+                style={{
+                  background: 'rgba(14, 14, 20, 0.9)',
+                  borderColor: 'rgba(229, 193, 88, 0.18)',
+                }}
+              >
+                <div
+                  className="w-14 h-14 rounded-2xl border flex items-center justify-center"
+                  style={{
+                    background: 'rgba(229, 193, 88, 0.09)',
+                    borderColor: 'rgba(229, 193, 88, 0.25)',
+                  }}
+                >
+                  <Film className="w-7 h-7 text-[#E5C158]" strokeWidth={1.6} />
+                </div>
+                <div className="max-w-[300px]">
+                  <h3 className="font-display text-[14.5px] font-bold text-[#F7F5EE]">
+                    Belum Ada Studio Publik Tayang
+                  </h3>
+                  <p className="text-[12px] text-white/75 mt-1 leading-relaxed">
+                    Tap ROOM PUBLIK di atas untuk mulai memutar YouTube bersama semua pengguna.
+                  </p>
+                </div>
+              </div>
+            ) : (
+              /* Rave-style 2-column YouTube Cinema Tile Grid */
+              <div className="grid grid-cols-2 gap-2.5 sm:gap-3.5">
+                {publicRooms.map((room) => (
+                  <button
+                    key={room.id}
+                    type="button"
+                    onClick={() => handleJoinPublicRoom(room)}
+                    className="group relative rounded-2xl overflow-hidden border text-left flex flex-col transition-transform active:scale-[0.98]"
+                    style={{
+                      background: '#0E0E15',
+                      borderColor: 'rgba(229, 193, 88, 0.26)',
+                      boxShadow: '0 10px 26px rgba(0, 0, 0, 0.55)',
+                    }}
+                  >
+                    {/* Rave Full-Bleed Poster Frame */}
+                    <div className="relative aspect-[16/10] w-full bg-[#07070B] overflow-hidden">
+                      <img
+                        src={`https://i.ytimg.com/vi/${room.video_id}/hqdefault.jpg`}
+                        alt={room.title}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
+                        onError={(e) => {
+                          (e.currentTarget as HTMLImageElement).style.display = 'none';
+                        }}
+                      />
+                      <div
+                        className="absolute inset-0"
+                        style={{
+                          background:
+                            'linear-gradient(180deg, rgba(0,0,0,0.45) 0%, rgba(0,0,0,0.08) 42%, rgba(8,8,13,0.96) 100%)',
+                        }}
+                      />
+
+                      {/* Top-left: Playback Pill */}
+                      <div
+                        className="absolute top-2 left-2 px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase tracking-wide flex items-center gap-1"
+                        style={{
+                          background:
+                            room.playback_state === 'playing'
+                              ? 'rgba(225, 29, 72, 0.92)'
+                              : 'rgba(15, 15, 22, 0.85)',
+                          color: '#FFFFFF',
+                        }}
+                      >
+                        {room.playback_state === 'playing' ? (
+                          <Play className="w-2.5 h-2.5 fill-current" />
+                        ) : (
+                          <Pause className="w-2.5 h-2.5" />
+                        )}
+                        <span>{room.playback_state === 'playing' ? 'Tayang' : 'Jeda'}</span>
+                      </div>
+
+                      {/* Top-right: Viewer Count Pill */}
+                      <div className="absolute top-2 right-2 px-2 py-0.5 rounded-md bg-black/75 border border-white/15 text-[10.5px] font-bold text-[#F7F5EE] flex items-center gap-1 tabular-nums">
+                        <Users className="w-3 h-3 text-[#E5C158]" />
+                        <span>{formatNumber(room.viewer_count)}</span>
+                      </div>
+
+                      {/* Center-bottom overlay: Title inside poster like Rave */}
+                      <div className="absolute bottom-1.5 left-2.5 right-2.5">
+                        <h3 className="font-display text-[12.5px] sm:text-[13.5px] font-bold text-white leading-snug line-clamp-2 drop-shadow">
+                          <AppleEmojiText text={room.title} />
+                        </h3>
+                      </div>
+                    </div>
+
+                    {/* Rave-style Host Footer Strip */}
+                    <div className="px-2.5 py-2 flex items-center justify-between gap-2 bg-[#111119] w-full">
+                      <div className="flex items-center gap-2 min-w-0">
+                        {room.host && <Avatar player={room.host} size={28} />}
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1 min-w-0">
+                            <span className="text-[11.5px] font-bold text-[#F7F5EE] truncate">
+                              <AppleEmojiText text={room.host?.name || 'Host'} />
+                            </span>
+                            {room.host?.is_owner && <OwnerBadge compact />}
+                          </div>
+                          <span className="text-[10.5px] text-white/65 block truncate">
+                            @{room.host?.username || 'host'}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            )}
+          </section>
+        </div>
+
+        {/* Create Room Modal */}
+        {createOpen && (
+          <div
+            className="fixed inset-0 z-50 bg-black/80 flex items-end sm:items-center justify-center p-0 sm:p-4"
+            onClick={() => setCreateOpen(false)}
+          >
+            <form
+              onSubmit={handleCreateRoom}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-[460px] rounded-t-2xl sm:rounded-2xl border overflow-hidden flex flex-col max-h-[90dvh] shadow-2xl"
+              style={{
+                background: '#101017',
+                borderColor: 'rgba(229, 193, 88, 0.32)',
+                color: '#F7F5EE',
+              }}
+            >
+              <div
+                className="px-4 py-3 border-b flex items-center justify-between"
+                style={{ borderColor: 'rgba(229, 193, 88, 0.18)' }}
+              >
+                <div className="flex items-center gap-2">
+                  <Clapperboard className="w-4 h-4 text-[#E5C158]" />
+                  <h2 className="font-display text-[15px] font-bold">Buat Studio Nobar</h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setCreateOpen(false)}
+                  className="min-w-[36px] min-h-[36px] rounded-full flex items-center justify-center text-[#A1A1AA] hover:text-white"
+                  aria-label="Tutup"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <div className="p-4 overflow-y-auto flex flex-col gap-4">
+                <div>
+                  <label className="block text-[12px] font-semibold text-[#D4D4D8] mb-1.5">
+                    Judul Studio / Film
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={80}
+                    value={createTitle}
+                    onChange={(e) => setCreateTitle(e.target.value)}
+                    placeholder={`Bioskop ${currentUser.name}`}
+                    className="w-full h-11 px-3.5 rounded-xl border text-[13.5px] focus:outline-none"
+                    style={{
+                      background: '#09090D',
+                      borderColor: 'rgba(229, 193, 88, 0.24)',
+                      color: '#F7F5EE',
+                    }}
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[12px] font-semibold text-[#D4D4D8] mb-1.5">
+                    Link Video YouTube (Khusus YouTube)
+                  </label>
+                  <div
+                    className="flex items-center gap-2 px-3 h-11 rounded-xl border"
+                    style={{
+                      background: '#09090D',
+                      borderColor:
+                        createYtUrl.trim() && !parsedCreateYt
+                          ? 'rgba(255, 69, 58, 0.65)'
+                          : 'rgba(229, 193, 88, 0.24)',
+                    }}
+                  >
+                    <Link2 className="w-4 h-4 text-[#E5C158] shrink-0" />
+                    <input
+                      type="url"
+                      required
+                      value={createYtUrl}
+                      onChange={(e) => {
+                        setCreateYtUrl(e.target.value);
+                        setCreateError(null);
+                      }}
+                      placeholder="https://www.youtube.com/watch?v=... atau youtu.be/..."
+                      className="flex-1 bg-transparent text-[13px] focus:outline-none min-w-0 text-[#F7F5EE]"
+                    />
+                  </div>
+                  {createYtUrl.trim() && !parsedCreateYt && (
+                    <p className="text-[11.5px] text-[#FF6961] mt-1.5">
+                      Hanya link YouTube yang didukung (youtube.com atau youtu.be).
+                    </p>
+                  )}
+                  {parsedCreateYt && (
+                    <div className="mt-2.5 rounded-xl overflow-hidden border border-[#E5C158]/30 bg-black aspect-video relative">
+                      <img
+                        src={`https://i.ytimg.com/vi/${parsedCreateYt.videoId}/hqdefault.jpg`}
+                        alt="Preview YouTube"
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover"
+                      />
+                      <span className="absolute bottom-2 left-2 px-2 py-0.5 rounded bg-black/80 text-[11px] font-semibold text-[#30D158]">
+                        Link YouTube Valid
+                      </span>
+                    </div>
+                  )}
+                </div>
+
+                <div>
+                  <label className="block text-[12px] font-semibold text-[#D4D4D8] mb-1.5">
+                    Jenis Room
+                  </label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setCreateVisibility('public')}
+                      className="p-3 rounded-xl border text-left flex flex-col gap-1 transition-all"
+                      style={{
+                        background:
+                          createVisibility === 'public'
+                            ? 'rgba(229, 193, 88, 0.14)'
+                            : '#09090D',
+                        borderColor:
+                          createVisibility === 'public'
+                            ? '#E5C158'
+                            : 'rgba(255, 255, 255, 0.12)',
+                      }}
+                    >
+                      <div className="flex items-center gap-1.5 font-bold text-[13px]">
+                        <Globe className="w-4 h-4 text-[#E5C158]" />
+                        <span>Public</span>
+                      </div>
+                      <span className="text-[11px] text-[#A1A1AA]">
+                        Tampil di menu lobby untuk semua orang
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setCreateVisibility('private')}
+                      className="p-3 rounded-xl border text-left flex flex-col gap-1 transition-all"
+                      style={{
+                        background:
+                          createVisibility === 'private'
+                            ? 'rgba(229, 193, 88, 0.14)'
+                            : '#09090D',
+                        borderColor:
+                          createVisibility === 'private'
+                            ? '#E5C158'
+                            : 'rgba(255, 255, 255, 0.12)',
+                      }}
+                    >
+                      <div className="flex items-center gap-1.5 font-bold text-[13px]">
+                        <Lock className="w-4 h-4 text-[#E5C158]" />
+                        <span>Private</span>
+                      </div>
+                      <span className="text-[11px] text-[#A1A1AA]">
+                        Hanya masuk lewat kode room rahasia
+                      </span>
+                    </button>
+                  </div>
+                </div>
+
+                {createError && (
+                  <p className="text-[12px] text-[#FF6961] font-medium">{createError}</p>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={creatingRoom || !parsedCreateYt}
+                  className="w-full h-11 rounded-xl font-bold text-[13.5px] flex items-center justify-center gap-2 disabled:opacity-45 shadow-lg"
+                  style={{
+                    background: 'linear-gradient(135deg, #F5D77F 0%, #D4A338 100%)',
+                    color: '#0D0B07',
+                  }}
+                >
+                  <Clapperboard className="w-4 h-4" />
+                  <span>{creatingRoom ? 'Menyiapkan Bioskop...' : 'Mulai Nobar Sekarang'}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // RENDER: LUXURY CINEMA THEATER VIEW (VIDEO SYNC + HOST STAGE + LIVE CHAT)
+  // =========================================================================
+  const progressMax = durationSec > 0 ? durationSec : Math.max(localTimeSec + 60, 120);
+  const displayedTime = isScrubbing ? scrubValue : localTimeSec;
+
+  return (
+    <div
+      ref={theaterContainerRef}
+      className="w-full min-h-[calc(100dvh-102px)] flex flex-col pb-20"
+      style={{
+        background:
+          'radial-gradient(ellipse at top, rgba(190, 35, 55, 0.12) 0%, #060609 42%, #050507 100%)',
+        color: '#F7F5EE',
+      }}
+    >
+      {/* Theater Header Bar */}
+      <div
+        className="px-3 py-2.5 border-b flex items-center justify-between gap-2 sticky top-0 z-30 backdrop-blur-md"
+        style={{
+          background: 'rgba(8, 8, 12, 0.92)',
+          borderColor: 'rgba(229, 193, 88, 0.22)',
+        }}
+      >
+        <div className="flex items-center gap-2 min-w-0">
+          <button
+            type="button"
+            onClick={handleLeaveRoom}
+            className="min-w-[38px] min-h-[38px] rounded-full flex items-center justify-center border shrink-0 hover:opacity-80"
+            style={{
+              background: 'rgba(255,255,255,0.04)',
+              borderColor: 'rgba(229,193,88,0.22)',
+            }}
+            aria-label="Keluar Bioskop"
+          >
+            <ArrowLeft className="w-4 h-4" />
+          </button>
+
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <span className="font-display text-[14px] font-bold text-[#F7F5EE] truncate">
+                <AppleEmojiText text={activeRoom.title} />
+              </span>
+            </div>
+            <div className="flex items-center gap-2 text-[11px] text-[#A1A1AA]">
+              <span className="inline-flex items-center gap-1 text-[#E5C158] font-semibold">
+                {activeRoom.visibility === 'private' ? (
+                  <Lock className="w-3 h-3" />
+                ) : (
+                  <Globe className="w-3 h-3" />
+                )}
+                {activeRoom.visibility === 'private' ? 'Private' : 'Public'}
+              </span>
+              {activeRoom.code && (
+                <button
+                  type="button"
+                  onClick={handleCopyCode}
+                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-white/5 border border-[#E5C158]/25 text-[#F5D77F] font-bold tracking-wider tabular-nums hover:opacity-85"
+                >
+                  <span>{activeRoom.code}</span>
+                  {copiedCode ? (
+                    <Check className="w-3 h-3 text-[#30D158]" />
+                  ) : (
+                    <Copy className="w-3 h-3" />
+                  )}
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => setViewersOpen(true)}
+            className="min-h-[36px] px-2.5 rounded-xl border text-[12px] font-bold inline-flex items-center gap-1.5 tabular-nums whitespace-nowrap"
+            style={{
+              background: 'rgba(229, 193, 88, 0.1)',
+              borderColor: 'rgba(229, 193, 88, 0.28)',
+              color: '#F5D77F',
+            }}
+          >
+            <Users className="w-3.5 h-3.5" />
+            <span>{formatNumber(activeRoom.viewer_count)}</span>
+          </button>
+
+          {(isHost || currentUser.is_owner) && (
+            <button
+              type="button"
+              onClick={handleCloseRoom}
+              className="min-h-[36px] px-2.5 rounded-xl border border-[#FF453A]/45 bg-[#FF453A]/15 text-[11.5px] font-bold text-[#FF6961] whitespace-nowrap"
+            >
+              Tutup
+            </button>
+          )}
+        </div>
+      </div>
+
+      {roomClosedNotice && (
+        <div className="mx-3 mt-3 px-4 py-3 rounded-xl border border-[#FF453A]/50 bg-[#FF453A]/15 text-center text-[13px] font-bold text-[#FF6961]">
+          {roomClosedNotice}
+        </div>
+      )}
+
+      {/* Cinema Screen + Deck + Chat Split on Desktop */}
+      <div className="flex-1 flex flex-col lg:flex-row max-w-[1180px] w-full mx-auto">
+        {/* LEFT COLUMN: Cinema Screen & Controls */}
+        <div className="w-full lg:flex-1 flex flex-col shrink-0">
+          {/* Gilded Luxury Cinema Screen Frame */}
+          <div className="p-2.5 sm:p-4">
+            <div
+              className="relative aspect-video w-full rounded-2xl overflow-hidden border bg-black"
+              style={{
+                borderColor: 'rgba(229, 193, 88, 0.36)',
+                boxShadow:
+                  '0 0 42px rgba(229, 193, 88, 0.14), 0 18px 45px rgba(0, 0, 0, 0.85)',
+              }}
+            >
+              <div ref={ytMountRef} className="w-full h-full" />
+
+              {/* Viewer protective overlay so accidental taps don't desync iframe */}
+              {!isHost && <div className="absolute inset-0 z-10" aria-hidden="true" />}
+
+              {!playerReady && !playerError && (
+                <div className="absolute inset-0 z-20 bg-black/85 flex flex-col items-center justify-center gap-2 text-center px-4">
+                  <Film className="w-8 h-8 text-[#E5C158] animate-pulse" />
+                  <p className="text-[12.5px] font-semibold text-[#D4D4D8]">
+                    Menyambungkan layar bioskop YouTube...
+                  </p>
+                </div>
+              )}
+
+              {playerError && (
+                <div className="absolute inset-0 z-20 bg-black/90 flex flex-col items-center justify-center gap-2 text-center px-5">
+                  <p className="text-[13px] font-semibold text-[#FF6961]">{playerError}</p>
+                  {isHost && (
+                    <button
+                      type="button"
+                      onClick={() => setChangeVideoOpen(true)}
+                      className="mt-1 px-4 py-2 rounded-xl text-[12px] font-bold"
+                      style={{
+                        background: 'linear-gradient(135deg, #F5D77F 0%, #D4A338 100%)',
+                        color: '#0D0B07',
+                      }}
+                    >
+                      Ganti Link YouTube
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {/* Mobile Autoplay Unmute CTA */}
+              {needsUnmuteTap && (
+                <button
+                  type="button"
+                  onClick={handleUnmuteTap}
+                  className="absolute bottom-3 left-1/2 -translate-x-1/2 z-30 px-4 py-2 rounded-full border shadow-xl flex items-center gap-2 text-[12.5px] font-bold whitespace-nowrap"
+                  style={{
+                    background: 'rgba(12, 12, 18, 0.94)',
+                    borderColor: '#E5C158',
+                    color: '#F5D77F',
+                  }}
+                >
+                  <Volume2 className="w-4 h-4" />
+                  <span>Ketuk untuk Nyalakan Suara</span>
+                </button>
+              )}
+
+              {/* Floating Live Coin / Support Toast Overlay */}
+              {supportBanner && (
+                <div
+                  className="absolute top-3 left-3 right-3 z-30 pointer-events-none flex justify-center"
+                >
+                  <div
+                    className="px-3.5 py-2 rounded-2xl border backdrop-blur-md flex items-center gap-2.5 shadow-2xl max-w-[360px]"
+                    style={{
+                      background:
+                        'linear-gradient(90deg, rgba(20,16,10,0.95) 0%, rgba(32,24,12,0.94) 100%)',
+                      borderColor: '#E5C158',
+                      boxShadow: '0 8px 28px rgba(229, 193, 88, 0.3)',
+                    }}
+                  >
+                    <Avatar player={supportBanner.sender} size={32} />
+                    <div className="min-w-0 flex-1 text-left">
+                      <div className="text-[11.5px] font-bold text-[#F5D77F] truncate">
+                        @{supportBanner.sender.username}
+                      </div>
+                      <div className="text-[11px] text-white truncate">
+                        {supportBanner.kind === 'gift'
+                          ? `Mengirim ${supportBanner.gift?.name || 'Gift'} ke Host!`
+                          : `Kirim ${formatNumber(supportBanner.coin_amount)} Coin ke Host!`}
+                      </div>
+                    </div>
+                    <Sparkles className="w-4 h-4 text-[#FACC15] shrink-0" />
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Luxury Cinema Control Deck */}
+            <div
+              className="mt-2.5 rounded-2xl border p-3 flex flex-col gap-2.5"
+              style={{
+                background: '#0D0D13',
+                borderColor: 'rgba(229, 193, 88, 0.2)',
+              }}
+            >
+              {/* Timeline & Timecode */}
+              <div className="flex items-center gap-2.5">
+                <span className="text-[11px] font-bold text-[#D4D4D8] tabular-nums shrink-0">
+                  {formatDurationSec(displayedTime)}
+                </span>
+                <input
+                  type="range"
+                  min={0}
+                  max={progressMax}
+                  step={1}
+                  disabled={!isHost}
+                  value={Math.min(displayedTime, progressMax)}
+                  onMouseDown={() => isHost && setIsScrubbing(true)}
+                  onTouchStart={() => isHost && setIsScrubbing(true)}
+                  onChange={(e) => {
+                    if (!isHost) return;
+                    setScrubValue(Number(e.target.value));
+                  }}
+                  onMouseUp={(e) => {
+                    if (!isHost) return;
+                    const v = Number((e.target as HTMLInputElement).value);
+                    setIsScrubbing(false);
+                    dispatchHostControl({ action: 'seek', position_sec: v });
+                  }}
+                  onTouchEnd={(e) => {
+                    if (!isHost) return;
+                    const v = Number((e.target as HTMLInputElement).value);
+                    setIsScrubbing(false);
+                    dispatchHostControl({ action: 'seek', position_sec: v });
+                  }}
+                  className="flex-1 h-1.5 accent-[#E5C158] cursor-pointer disabled:cursor-default"
+                />
+                <span className="text-[11px] font-semibold text-[#A1A1AA] tabular-nums shrink-0">
+                  {durationSec > 0 ? formatDurationSec(durationSec) : '--:--'}
+                </span>
+              </div>
+
+              {/* Action Controls Row */}
+              {isHost ? (
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        dispatchHostControl({
+                          action: activeRoom.playback_state === 'playing' ? 'pause' : 'play',
+                          position_sec: localTimeSec,
+                        })
+                      }
+                      className="min-h-[40px] px-3.5 rounded-xl font-bold text-[12.5px] inline-flex items-center gap-1.5 whitespace-nowrap"
+                      style={{
+                        background: 'linear-gradient(135deg, #F5D77F 0%, #D4A338 100%)',
+                        color: '#0D0B07',
+                      }}
+                    >
+                      {activeRoom.playback_state === 'playing' ? (
+                        <>
+                          <Pause className="w-4 h-4 fill-current" />
+                          <span>Jeda</span>
+                        </>
+                      ) : (
+                        <>
+                          <Play className="w-4 h-4 fill-current" />
+                          <span>Mulai</span>
+                        </>
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        dispatchHostControl({
+                          action: 'seek',
+                          position_sec: Math.max(0, localTimeSec - 10),
+                        })
+                      }
+                      className="min-h-[40px] px-2.5 rounded-xl border border-white/10 bg-white/5 text-[11.5px] font-bold inline-flex items-center gap-1 hover:opacity-85 whitespace-nowrap"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span>10d</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        dispatchHostControl({
+                          action: 'seek',
+                          position_sec: Math.min(progressMax, localTimeSec + 10),
+                        })
+                      }
+                      className="min-h-[40px] px-2.5 rounded-xl border border-white/10 bg-white/5 text-[11.5px] font-bold inline-flex items-center gap-1 hover:opacity-85 whitespace-nowrap"
+                    >
+                      <span>+10d</span>
+                      <RotateCw className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+
+                  <div className="flex items-center gap-1.5">
+                    <select
+                      aria-label="Kecepatan putar"
+                      value={activeRoom.playback_rate || 1}
+                      onChange={(e) =>
+                        dispatchHostControl({
+                          action: 'rate',
+                          playback_rate: Number(e.target.value),
+                        })
+                      }
+                      className="h-[40px] px-2 rounded-xl border border-white/10 bg-[#15151E] text-[12px] font-bold text-[#F5D77F] focus:outline-none"
+                    >
+                      {PLAYBACK_RATES.map((r) => (
+                        <option key={r} value={r}>
+                          {r}x
+                        </option>
+                      ))}
+                    </select>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setChangeYtUrl(activeRoom.youtube_url);
+                        setChangeVideoError(null);
+                        setChangeVideoOpen(true);
+                      }}
+                      className="min-h-[40px] px-2.5 rounded-xl border border-[#E5C158]/30 bg-[#E5C158]/10 text-[11.5px] font-bold text-[#F5D77F] inline-flex items-center gap-1 whitespace-nowrap"
+                    >
+                      <Film className="w-3.5 h-3.5" />
+                      <span>Ganti Film</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handleToggleMute}
+                      className="min-w-[40px] min-h-[40px] rounded-xl border border-white/10 bg-white/5 flex items-center justify-center"
+                      aria-label={isMuted ? 'Nyalakan suara' : 'Bisukan suara'}
+                    >
+                      {isMuted ? (
+                        <VolumeX className="w-4 h-4 text-[#FF6961]" />
+                      ) : (
+                        <Volume2 className="w-4 h-4 text-[#E5C158]" />
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handleToggleFullscreen}
+                      className="min-w-[40px] min-h-[40px] rounded-xl border border-white/10 bg-white/5 flex items-center justify-center"
+                      aria-label="Layar penuh"
+                    >
+                      <Maximize2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div className="flex items-center gap-2 text-[12px] text-[#D4D4D8]">
+                    <span className="font-semibold text-[#F5D77F]">
+                      {activeRoom.playback_state === 'playing'
+                        ? 'Sedang Tayang · Tersinkron'
+                        : 'Dijeda oleh Host'}
+                    </span>
+                    <span className="text-[#A1A1AA] text-[11px] tabular-nums">
+                      ({activeRoom.playback_rate || 1}x)
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={handleToggleMute}
+                      className="min-h-[38px] px-3 rounded-xl border border-white/10 bg-white/5 text-[11.5px] font-bold inline-flex items-center gap-1.5 whitespace-nowrap"
+                    >
+                      {isMuted ? (
+                        <>
+                          <VolumeX className="w-3.5 h-3.5 text-[#FF6961]" />
+                          <span>Suara Mati</span>
+                        </>
+                      ) : (
+                        <>
+                          <Volume2 className="w-3.5 h-3.5 text-[#E5C158]" />
+                          <span>Suara</span>
+                        </>
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handleViewerResync}
+                      className="min-h-[38px] px-3 rounded-xl border border-[#E5C158]/30 bg-[#E5C158]/10 text-[11.5px] font-bold text-[#F5D77F] inline-flex items-center gap-1.5 whitespace-nowrap"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" />
+                      <span>Sinkronkan</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handleToggleFullscreen}
+                      className="min-w-[38px] min-h-[38px] rounded-xl border border-white/10 bg-white/5 flex items-center justify-center"
+                      aria-label="Layar penuh"
+                    >
+                      <Maximize2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Host Stage & Kirim Gift / Kirim Coin Bar */}
+            <div
+              className="mt-2.5 rounded-2xl border p-3 flex flex-col gap-2.5"
+              style={{
+                background:
+                  'linear-gradient(135deg, rgba(20, 18, 28, 0.95) 0%, rgba(12, 12, 18, 0.98) 100%)',
+                borderColor: 'rgba(229, 193, 88, 0.25)',
+              }}
+            >
+              <div className="flex items-center justify-between gap-2.5 flex-wrap">
+                <button
+                  type="button"
+                  onClick={() => hostPlayer?.username && onOpenProfile(hostPlayer.username)}
+                  className="flex items-center gap-2.5 min-w-0 text-left hover:opacity-90"
+                >
+                  {hostPlayer && <Avatar player={hostPlayer} size={44} />}
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span className="font-display text-[13.5px] font-bold text-[#F7F5EE] truncate">
+                        <AppleEmojiText text={hostPlayer?.name || 'Host'} />
+                      </span>
+                      {hostPlayer?.is_owner && <OwnerBadge compact />}
+                      <span className="px-1.5 py-0.5 rounded bg-[#E5C158]/20 text-[10px] font-extrabold text-[#F5D77F]">
+                        HOST
+                      </span>
+                    </div>
+                    <span className="text-[11.5px] text-[#A1A1AA] block truncate">
+                      @{hostPlayer?.username || 'host'}
+                    </span>
+                  </div>
+                </button>
+
+                <div className="flex items-center gap-2 flex-wrap shrink-0">
+                  <button
+                    type="button"
+                    onClick={openNobarGiftModal}
+                    className="min-h-[38px] px-3.5 rounded-xl font-bold text-[12px] inline-flex items-center gap-1.5 whitespace-nowrap shadow-md active:scale-[0.98]"
+                    style={{
+                      background: 'linear-gradient(135deg, #EC4899 0%, #F43F5E 100%)',
+                      color: '#FFFFFF',
+                    }}
+                  >
+                    <Gift className="w-4 h-4" />
+                    <span>{isHost ? 'Kirim Gift' : 'Kirim Gift Host'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={openNobarCoinModal}
+                    className="min-h-[38px] px-3.5 rounded-xl font-bold text-[12px] inline-flex items-center gap-1.5 whitespace-nowrap shadow-md active:scale-[0.98]"
+                    style={{
+                      background: 'linear-gradient(135deg, #F5D77F 0%, #D4A338 100%)',
+                      color: '#0D0B07',
+                    }}
+                  >
+                    <Coins className="w-4 h-4" />
+                    <span>{isHost ? 'Kirim Coin' : 'Kirim Coin Host'}</span>
+                  </button>
+
+                  {isHost && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        dispatchHostControl({
+                          action: 'visibility',
+                          visibility: activeRoom.visibility === 'public' ? 'private' : 'public',
+                        })
+                      }
+                      className="min-h-[38px] px-3 rounded-xl border border-[#E5C158]/30 bg-[#E5C158]/10 text-[11.5px] font-bold text-[#F5D77F] inline-flex items-center gap-1.5 whitespace-nowrap"
+                    >
+                      {activeRoom.visibility === 'public' ? (
+                        <>
+                          <Globe className="w-3.5 h-3.5" />
+                          <span>Ubah ke Private</span>
+                        </>
+                      ) : (
+                        <>
+                          <Lock className="w-3.5 h-3.5" />
+                          <span>Ubah ke Public</span>
+                        </>
+                      )}
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {isHost && (
+                <div className="text-[11px] text-[#A1A1AA]">
+                  Penonton di room {activeRoom.visibility === 'private' ? 'Private' : 'Public'} ini bisa langsung mengirim Gift &amp; Coin ke kamu sebagai Host, atau kamu juga bisa mengirim ke penonton.
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* RIGHT / BOTTOM COLUMN: Live Cinema Chat Lounge */}
+        <div
+          className="w-full lg:w-[390px] xl:w-[420px] flex flex-col border-t lg:border-t-0 lg:border-l lg:h-[calc(100dvh-160px)] min-h-[380px]"
+          style={{
+            background: '#0A0A0F',
+            borderColor: 'rgba(229, 193, 88, 0.2)',
+          }}
+        >
+          {/* Chat Header */}
+          <div
+            className="px-3.5 py-2.5 border-b flex items-center justify-between gap-2 shrink-0"
+            style={{ borderColor: 'rgba(229, 193, 88, 0.14)' }}
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <MessageCircle className="w-4 h-4 text-[#E5C158] shrink-0" />
+              <h2 className="font-display text-[13.5px] font-bold text-[#F7F5EE] truncate">
+                Obrolan Bioskop
+              </h2>
+              <span className="text-[10.5px] text-[#A1A1AA] tabular-nums shrink-0">
+                ({formatNumber(messages.length)})
+              </span>
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={openNobarGiftModal}
+                className="h-7 px-2.5 rounded-lg font-bold text-[11px] inline-flex items-center gap-1 active:scale-95"
+                style={{
+                  background: 'linear-gradient(135deg, #EC4899 0%, #F43F5E 100%)',
+                  color: '#FFFFFF',
+                }}
+                title={isHost ? 'Kirim Gift ke Penonton' : 'Kirim Gift ke Host'}
+              >
+                <Gift className="w-3.5 h-3.5" />
+                <span>Gift</span>
+              </button>
+              <button
+                type="button"
+                onClick={openNobarCoinModal}
+                className="h-7 px-2.5 rounded-lg font-bold text-[11px] inline-flex items-center gap-1 active:scale-95"
+                style={{
+                  background: 'linear-gradient(135deg, #F5D77F 0%, #D4A338 100%)',
+                  color: '#0D0B07',
+                }}
+                title={isHost ? 'Kirim Coin ke Penonton' : 'Kirim Coin ke Host'}
+              >
+                <Coins className="w-3.5 h-3.5" />
+                <span>Coin</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Messages Scroll Area */}
+          <div className="flex-1 overflow-y-auto px-3 py-3 flex flex-col gap-3 min-h-[240px] max-h-[420px] lg:max-h-none">
+            {messages.length === 0 ? (
+              <div className="my-auto py-8 text-center px-4">
+                <p className="text-[12.5px] text-[#A1A1AA]">
+                  Belum ada obrolan. Mulai sapa penonton lainnya sambil nobar!
+                </p>
+              </div>
+            ) : (
+              messages.map((msg) => {
+                const isMine = msg.player_id === currentUser.id;
+                const canDelete =
+                  isMine || isHost || currentUser.is_owner;
+                const isSupportMsg = msg.kind === 'gift' || msg.kind === 'coin';
+                const isMsgHost = msg.player_id === activeRoom.host_player_id;
+
+                // Group reactions by emoji
+                const groupedReacts = new Map<
+                  string,
+                  { emoji: string; count: number; byMe: boolean }
+                >();
+                for (const r of msg.reactions || []) {
+                  const prev = groupedReacts.get(r.emoji) || {
+                    emoji: r.emoji,
+                    count: 0,
+                    byMe: false,
+                  };
+                  prev.count += 1;
+                  if (r.player_id === currentUser.id) prev.byMe = true;
+                  groupedReacts.set(r.emoji, prev);
+                }
+
+                // Centered luxury shoutout card for Gift & Coin alerts
+                if (isSupportMsg) {
+                  return (
+                    <div
+                      key={msg.id}
+                      ref={(el) => {
+                        if (el) messageRefs.current.set(msg.id, el);
+                        else messageRefs.current.delete(msg.id);
+                      }}
+                      className="self-center max-w-[92%] rounded-2xl px-3.5 py-2 border bg-[#1D160B] flex items-center gap-2.5 shadow-md"
+                      style={{ borderColor: 'rgba(229, 193, 88, 0.5)' }}
+                    >
+                      <button
+                        type="button"
+                        onClick={() =>
+                          msg.sender?.username && onOpenProfile(msg.sender.username)
+                        }
+                        className="shrink-0"
+                      >
+                        {msg.sender && <Avatar player={msg.sender} size={28} />}
+                      </button>
+                      <div className="min-w-0 flex-1">
+                        <div className="text-[11px] font-bold text-[#F5D77F] truncate">
+                          <AppleEmojiText text={msg.sender?.name || 'Pengguna'} /> (@
+                          {msg.sender?.username || 'user'})
+                        </div>
+                        <div className="text-[12px] font-bold text-[#FAF5E6] leading-snug break-words">
+                          <AppleEmojiText text={msg.text} />
+                        </div>
+                      </div>
+                      <span className="text-[10px] text-[#E5C158]/80 shrink-0 tabular-nums">
+                        {formatWibClock(msg.created_at)}
+                      </span>
+                    </div>
+                  );
+                }
+
+                return (
+                  <div
+                    key={msg.id}
+                    ref={(el) => {
+                      if (el) messageRefs.current.set(msg.id, el);
+                      else messageRefs.current.delete(msg.id);
+                    }}
+                    className={`flex flex-col ${isMine ? 'items-end' : 'items-start'}`}
+                  >
+                    <div
+                      className={`flex items-end gap-2 max-w-[88%] ${
+                        isMine ? 'flex-row-reverse' : 'flex-row'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() =>
+                          msg.sender?.username && onOpenProfile(msg.sender.username)
+                        }
+                        className="shrink-0 mb-0.5"
+                      >
+                        {msg.sender ? (
+                          <Avatar player={msg.sender} size={32} />
+                        ) : (
+                          <div className="w-8 h-8 rounded-full bg-white/10" />
+                        )}
+                      </button>
+
+                      <div
+                        className={`min-w-0 rounded-2xl px-3 py-2 border shadow-sm ${
+                          isMine ? 'rounded-br-sm' : 'rounded-bl-sm'
+                        }`}
+                        style={
+                          isMine
+                            ? {
+                                background:
+                                  'linear-gradient(135deg, #2D2310 0%, #1F180B 100%)',
+                                borderColor: 'rgba(229, 193, 88, 0.45)',
+                                color: '#FAF5E6',
+                              }
+                            : {
+                                background: '#161722',
+                                borderColor: 'rgba(255, 255, 255, 0.1)',
+                                color: '#F4F4F5',
+                              }
+                        }
+                      >
+                        {/* Account Name + Owner/Host Tag + @username */}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            msg.sender?.username && onOpenProfile(msg.sender.username)
+                          }
+                          className={`flex items-center gap-1.5 min-w-0 text-left hover:opacity-85 mb-0.5 ${
+                            isMine ? 'justify-end ml-auto' : 'justify-start'
+                          }`}
+                        >
+                          <span
+                            className="text-[11.5px] font-bold truncate"
+                            style={{ color: isMine ? '#F5D77F' : '#E5C158' }}
+                          >
+                            <AppleEmojiText text={msg.sender?.name || 'Pengguna'} />
+                          </span>
+                          {msg.sender?.is_owner && <OwnerBadge compact />}
+                          {isMsgHost && (
+                            <span className="px-1.5 py-0.5 rounded bg-[#E5C158]/20 text-[9px] font-extrabold text-[#F5D77F] shrink-0">
+                              HOST
+                            </span>
+                          )}
+                          <span className="text-[10.5px] text-white/60 truncate">
+                            @{msg.sender?.username || 'user'}
+                          </span>
+                        </button>
+
+                        {/* Quoted Reply Preview */}
+                        {msg.reply_to && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const target = messageRefs.current.get(msg.reply_to!.id);
+                              target?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                            }}
+                            className="my-1 w-full text-left px-2.5 py-1.5 rounded-lg border-l-2 bg-black/25 hover:bg-black/35 transition-colors"
+                            style={{ borderLeftColor: '#E5C158' }}
+                          >
+                            <div className="text-[10.5px] font-bold text-[#F5D77F] truncate">
+                              <AppleEmojiText text={msg.reply_to.sender_name} /> (@
+                              {msg.reply_to.sender_username})
+                            </div>
+                            <div className="text-[11px] text-[#D4D4D8] truncate">
+                              <AppleEmojiText text={msg.reply_to.text} />
+                            </div>
+                          </button>
+                        )}
+
+                        {/* Message Body + Inline Bottom-Right WIB Clock */}
+                        <div className="text-[13px] leading-[1.42] break-words">
+                          <AppleEmojiText text={msg.text} />
+                        </div>
+                        <div className="mt-1 flex items-center justify-end text-[9.5px] text-white/55 tabular-nums">
+                          {formatWibClock(msg.created_at)}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Grouped Apple Emoji Reactions Row */}
+                    {groupedReacts.size > 0 && (
+                      <div
+                        className={`mt-1 flex items-center gap-1 flex-wrap ${
+                          isMine ? 'pr-10 justify-end' : 'pl-10 justify-start'
+                        }`}
+                      >
+                        {Array.from(groupedReacts.values()).map((grp) => (
+                          <button
+                            key={grp.emoji}
+                            type="button"
+                            onClick={() => handleReactMsg(msg.id, grp.emoji)}
+                            className="px-2 py-0.5 rounded-full border text-[11px] inline-flex items-center gap-1 tabular-nums transition-transform active:scale-95"
+                            style={{
+                              background: grp.byMe
+                                ? 'rgba(229, 193, 88, 0.24)'
+                                : 'rgba(20, 20, 28, 0.92)',
+                              borderColor: grp.byMe
+                                ? '#E5C158'
+                                : 'rgba(255, 255, 255, 0.14)',
+                              color: grp.byMe ? '#F5D77F' : '#E4E4E7',
+                            }}
+                          >
+                            <AppleEmoji emoji={grp.emoji} size={14} />
+                            <span className="font-bold">{grp.count}</span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* Message Actions: Reply / Full Emoji Reaction / Delete */}
+                    <div
+                      className={`mt-1 flex items-center gap-3 text-[10.5px] text-[#A1A1AA] ${
+                        isMine ? 'pr-10 justify-end' : 'pl-10 justify-start'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setReplyTo(msg)}
+                        className="inline-flex items-center gap-1 hover:text-[#F5D77F] py-0.5"
+                      >
+                        <Reply className="w-3 h-3" />
+                        <span>Balas</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setReactPickerMsgId((cur) => (cur === msg.id ? null : msg.id));
+                        }}
+                        className="inline-flex items-center gap-1 hover:text-[#F5D77F] py-0.5"
+                      >
+                        <Smile className="w-3 h-3" />
+                        <span>Reaksi</span>
+                      </button>
+
+                      {canDelete && (
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteMsg(msg.id)}
+                          className="inline-flex items-center gap-1 hover:text-[#FF6961] py-0.5"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                          <span>Hapus</span>
+                        </button>
+                      )}
+                    </div>
+
+                    {/* Full Apple/iPhone Emoji Reaction Picker (All Emojis Shown Directly) */}
+                    {reactPickerMsgId === msg.id && (
+                      <div className="mt-1.5 w-full max-w-[330px]">
+                        <AppleEmojiPicker
+                          compact
+                          defaultCategory="all"
+                          title="Semua Emoji Reaksi iPhone"
+                          onSelect={(emoji) => handleReactMsg(msg.id, emoji)}
+                          onClose={() => setReactPickerMsgId(null)}
+                        />
+                      </div>
+                    )}
+                  </div>
+                );
+              })
+            )}
+            <div ref={chatBottomRef} />
+          </div>
+
+          {/* Typing Indicator */}
+          {typingList.length > 0 && (
+            <div className="px-3.5 py-1 text-[11px] font-medium text-[#E5C158] truncate">
+              {typingList.slice(0, 2).join(', ')}
+              {typingList.length > 2 ? ` +${typingList.length - 2}` : ''} sedang mengetik...
+            </div>
+          )}
+
+          {/* Chat Composer */}
+          <div
+            className="p-2.5 border-t flex flex-col gap-2 shrink-0"
+            style={{ borderColor: 'rgba(229, 193, 88, 0.16)', background: '#0D0D13' }}
+          >
+            {replyTo && (
+              <div
+                className="px-3 py-1.5 rounded-xl border flex items-center justify-between gap-2"
+                style={{
+                  background: 'rgba(229, 193, 88, 0.08)',
+                  borderColor: 'rgba(229, 193, 88, 0.3)',
+                }}
+              >
+                <div className="min-w-0">
+                  <div className="text-[11px] font-bold text-[#F5D77F] truncate">
+                    Membalas @{replyTo.sender?.username || 'user'}
+                  </div>
+                  <div className="text-[11px] text-[#D4D4D8] truncate">
+                    <AppleEmojiText text={replyTo.text} />
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setReplyTo(null)}
+                  className="p-1 text-[#A1A1AA] hover:text-white"
+                  aria-label="Batal balas"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            )}
+
+            {composerEmojiOpen && (
+              <AppleEmojiPicker
+                onSelect={(emoji) => setChatText((prev) => `${prev}${emoji}`.slice(0, 600))}
+                onClose={() => setComposerEmojiOpen(false)}
+              />
+            )}
+
+            <form onSubmit={handleSendChat} className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setComposerEmojiOpen((v) => !v)}
+                className="min-w-[40px] min-h-[40px] rounded-xl border flex items-center justify-center shrink-0"
+                style={{
+                  background: composerEmojiOpen
+                    ? 'rgba(229, 193, 88, 0.2)'
+                    : 'rgba(255, 255, 255, 0.04)',
+                  borderColor: 'rgba(229, 193, 88, 0.24)',
+                  color: composerEmojiOpen ? '#F5D77F' : '#A1A1AA',
+                }}
+                aria-label="Emoji iPhone"
+              >
+                <Smile className="w-4 h-4" />
+              </button>
+
+              <input
+                type="text"
+                maxLength={600}
+                value={chatText}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setChatText(val);
+                  const now = Date.now();
+                  if (now - lastTypingEmitRef.current > 1200) {
+                    lastTypingEmitRef.current = now;
+                    sendWsEvent('nobar:typing', {
+                      room_id: activeRoom.id,
+                      is_typing: val.trim().length > 0,
+                    });
+                  }
+                }}
+                placeholder="Ketik chat sambil nobar..."
+                className="flex-1 h-10 px-3 rounded-xl border text-[13px] focus:outline-none min-w-0"
+                style={{
+                  background: '#08080C',
+                  borderColor: 'rgba(229, 193, 88, 0.22)',
+                  color: '#F7F5EE',
+                }}
+              />
+
+              <button
+                type="submit"
+                disabled={sendingChat || !chatText.trim()}
+                className="min-w-[42px] h-10 px-3.5 rounded-xl font-bold inline-flex items-center justify-center shrink-0 disabled:opacity-45"
+                style={{
+                  background: 'linear-gradient(135deg, #F5D77F 0%, #D4A338 100%)',
+                  color: '#0D0B07',
+                }}
+                aria-label="Kirim pesan"
+              >
+                <Send className="w-4 h-4" />
+              </button>
+            </form>
+          </div>
+        </div>
+      </div>
+
+      {/* Live Viewers Modal */}
+      {viewersOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/80 flex items-end sm:items-center justify-center p-0 sm:p-4"
+          onClick={() => setViewersOpen(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-[400px] max-h-[75dvh] rounded-t-2xl sm:rounded-2xl border flex flex-col overflow-hidden"
+            style={{
+              background: '#101017',
+              borderColor: 'rgba(229, 193, 88, 0.3)',
+              color: '#F7F5EE',
+            }}
+          >
+            <div
+              className="px-4 py-3 border-b flex items-center justify-between"
+              style={{ borderColor: 'rgba(229, 193, 88, 0.18)' }}
+            >
+              <div className="flex items-center gap-2">
+                <Users className="w-4 h-4 text-[#E5C158]" />
+                <h3 className="font-display text-[14.5px] font-bold">
+                  Penonton di Studio ({formatNumber(activeRoom.viewer_count)})
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setViewersOpen(false)}
+                className="p-1 text-[#A1A1AA] hover:text-white"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="p-3 overflow-y-auto flex flex-col gap-2">
+              {(activeRoom.viewers && activeRoom.viewers.length > 0
+                ? activeRoom.viewers
+                : activeRoom.host
+                ? [activeRoom.host]
+                : []
+              ).map((v) => (
+                <button
+                  key={v.id}
+                  type="button"
+                  onClick={() => {
+                    setViewersOpen(false);
+                    onOpenProfile(v.username);
+                  }}
+                  className="w-full p-2.5 rounded-xl border border-white/10 bg-white/5 flex items-center justify-between gap-2 text-left hover:opacity-90"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <Avatar player={v} size={36} />
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1 min-w-0">
+                        <span className="text-[13px] font-bold truncate">
+                          <AppleEmojiText text={v.name} />
+                        </span>
+                        {v.is_owner && <OwnerBadge compact />}
+                      </div>
+                      <span className="text-[11.5px] text-[#A1A1AA] block truncate">
+                        @{v.username}
+                      </span>
+                    </div>
+                  </div>
+                  {v.id === activeRoom.host_player_id && (
+                    <span className="px-2 py-0.5 rounded bg-[#E5C158]/20 text-[10.5px] font-extrabold text-[#F5D77F]">
+                      HOST
+                    </span>
+                  )}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Host Change YouTube Video Modal */}
+      {changeVideoOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/80 flex items-end sm:items-center justify-center p-0 sm:p-4"
+          onClick={() => setChangeVideoOpen(false)}
+        >
+          <form
+            onSubmit={handleChangeVideo}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-[440px] rounded-t-2xl sm:rounded-2xl border overflow-hidden p-4 flex flex-col gap-3"
+            style={{
+              background: '#101017',
+              borderColor: 'rgba(229, 193, 88, 0.32)',
+              color: '#F7F5EE',
+            }}
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="font-display text-[15px] font-bold">Ganti Video YouTube</h3>
+              <button
+                type="button"
+                onClick={() => setChangeVideoOpen(false)}
+                className="p-1 text-[#A1A1AA] hover:text-white"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <input
+              type="url"
+              required
+              value={changeYtUrl}
+              onChange={(e) => {
+                setChangeYtUrl(e.target.value);
+                setChangeVideoError(null);
+              }}
+              placeholder="Tempel link YouTube baru..."
+              className="w-full h-11 px-3 rounded-xl border text-[13px] focus:outline-none"
+              style={{
+                background: '#09090D',
+                borderColor: 'rgba(229, 193, 88, 0.25)',
+                color: '#F7F5EE',
+              }}
+            />
+            {changeVideoError && (
+              <p className="text-[12px] text-[#FF6961]">{changeVideoError}</p>
+            )}
+            <button
+              type="submit"
+              disabled={changingVideo || !parsedChangeYt}
+              className="w-full h-11 rounded-xl font-bold text-[13px] disabled:opacity-45"
+              style={{
+                background: 'linear-gradient(135deg, #F5D77F 0%, #D4A338 100%)',
+                color: '#0D0B07',
+              }}
+            >
+              {changingVideo ? 'Mengganti...' : 'Putar Sekarang untuk Semua'}
+            </button>
+          </form>
+        </div>
+      )}
+
+      {/* Send Gift to Host / Viewer Modal */}
+      {sendGiftOpen && (
+        <SendGiftModal
+          currentUser={currentUser}
+          initialRecipient={isHost ? null : hostPlayer}
+          allPlayers={modalPlayers}
+          nobarRoomId={activeRoom.id}
+          onClose={() => setSendGiftOpen(false)}
+          onGiftSent={(res) => {
+            setSendGiftOpen(false);
+            if (typeof res.senderCoins === 'number') {
+              onCurrentUserCoinsChange(res.senderCoins);
+            }
+          }}
+        />
+      )}
+
+      {/* Send Coin to Host / Viewer Modal */}
+      {transferCoinOpen && (
+        <TransferCoinModal
+          currentUser={currentUser}
+          allPlayers={modalPlayers}
+          initialRecipient={isHost ? null : hostPlayer}
+          nobarRoomId={activeRoom.id}
+          onClose={() => setTransferCoinOpen(false)}
+          onTransferSuccess={(res) => {
+            setTransferCoinOpen(false);
+            if (typeof res.senderCoins === 'number') {
+              onCurrentUserCoinsChange(res.senderCoins);
+            }
+          }}
+        />
+      )}
+    </div>
+  );
+};

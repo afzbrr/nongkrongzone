@@ -15,6 +15,7 @@ interface SendGiftModalProps {
   initialRecipient?: Player | null;
   allPlayers?: Player[];
   initialGiftId?: string | null;
+  nobarRoomId?: string | null;
   onClose: () => void;
   onGiftSent: (res: {
     gift: GiftItem;
@@ -30,6 +31,7 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
   initialRecipient = null,
   allPlayers = [],
   initialGiftId = null,
+  nobarRoomId = null,
   onClose,
   onGiftSent,
 }) => {
@@ -93,6 +95,7 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
         ...(recipient?.id ? { to_player_id: recipient.id } : { to_username: typedUsername }),
         gift_id: selectedGift.id,
         ...(note.trim() ? { note: note.trim() } : {}),
+        ...(nobarRoomId ? { nobar_room_id: nobarRoomId } : {}),
       });
       const cleanNote = note.trim() || null;
       onGiftSent({
