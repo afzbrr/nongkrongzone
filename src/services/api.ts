@@ -590,6 +590,7 @@ export const api = {
       blocked: boolean;
       appearance?: import('../utils/chatAppearance').ChatAppearanceConfig | null;
       roomKey?: string;
+      streak?: import('../types').ChatStreakInfo | null;
     }>(`/api/chat/dm/${peerId}`),
 
   markDmRead: (peerId: string) =>
@@ -601,6 +602,7 @@ export const api = {
       messages: Message[];
       appearance?: import('../utils/chatAppearance').ChatAppearanceConfig | null;
       roomKey?: string;
+      streak?: import('../types').ChatStreakInfo | null;
     }>(`/api/chat/groups/${groupId}`),
 
   getChatAppearance: (targetType: 'dm' | 'group', targetId: string) =>
@@ -658,7 +660,19 @@ export const api = {
     media_url?: string | null;
     media_type?: string | null;
   }) =>
-    apiFetch<{ message: Message }>('/api/chat/messages', {
+    apiFetch<{ message: Message; streak?: import('../types').ChatStreakInfo | null }>('/api/chat/messages', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  restoreChatStreak: (payload: { target_type: 'dm' | 'group'; target_id: string }) =>
+    apiFetch<{ ok: boolean; streak: import('../types').ChatStreakInfo }>('/api/chat/streak/restore', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  patChatStreak: (payload: { target_type: 'dm' | 'group'; target_id: string }) =>
+    apiFetch<{ ok: boolean; streak: import('../types').ChatStreakInfo }>('/api/chat/streak/pat', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),

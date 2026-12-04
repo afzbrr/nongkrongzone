@@ -29,12 +29,19 @@ export const MusicPickerModal: React.FC<MusicPickerModalProps> = ({
 
   useEffect(() => {
     if (!open) return;
+    const trimmed = query.trim();
+    if (!trimmed) {
+      setTracks([]);
+      setLoading(false);
+      setError(null);
+      return;
+    }
     let cancelled = false;
     const timer = setTimeout(async () => {
       setLoading(true);
       setError(null);
       try {
-        const res = await api.searchMusic(query.trim());
+        const res = await api.searchMusic(trimmed);
         if (!cancelled) {
           setTracks(res.tracks || []);
         }
@@ -47,7 +54,7 @@ export const MusicPickerModal: React.FC<MusicPickerModalProps> = ({
           setLoading(false);
         }
       }
-    }, query.trim() ? 320 : 0);
+    }, 320);
 
     return () => {
       cancelled = true;
@@ -232,7 +239,25 @@ export const MusicPickerModal: React.FC<MusicPickerModalProps> = ({
           {loading ? (
             <div className="py-12 flex flex-col items-center justify-center gap-2 text-[12.5px]" style={{ color: 'var(--nz-text-muted)' }}>
               <Loader2 className="w-5 h-5 animate-spin" />
-              <span>Mencari lagu...</span>
+              <span>Mencari lagu full versi...</span>
+            </div>
+          ) : !query.trim() ? (
+            <div className="py-14 px-5 text-center flex flex-col items-center gap-2">
+              <div
+                className="w-11 h-11 rounded-2xl flex items-center justify-center"
+                style={{
+                  background: 'color-mix(in srgb, var(--nz-accent) 14%, var(--nz-elevated))',
+                  color: 'var(--nz-accent-text)',
+                }}
+              >
+                <Search className="w-5 h-5" />
+              </div>
+              <div className="text-[13px] font-semibold" style={{ color: 'var(--nz-text)' }}>
+                Cari lagu versi penuh
+              </div>
+              <div className="text-[12px] max-w-[260px]" style={{ color: 'var(--nz-text-muted)' }}>
+                Ketik judul lagu atau nama artis di kolom pencarian, atau upload file audio langsung.
+              </div>
             </div>
           ) : tracks.length === 0 ? (
             <div className="py-12 text-center text-[12.5px]" style={{ color: 'var(--nz-text-muted)' }}>

@@ -1213,6 +1213,8 @@ export default function App() {
                 'chat_pin',
                 'chat_hidden',
                 'chat_appearance',
+                'chat_streak',
+                'streak_restore_quota',
                 'border_drop_meta',
                 'gift_drop_meta',
                 'gift_bag',

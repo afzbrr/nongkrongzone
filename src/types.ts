@@ -181,6 +181,36 @@ export interface Message {
   delivered?: boolean;
 }
 
+export interface ChatStreakInfo {
+  room_key: string;
+  target_type: 'dm' | 'group';
+  target_id: string;
+  streak_count: number;
+  display_streak: number;
+  is_active: boolean;
+  days_until_unlock: number;
+  best_streak: number;
+  last_completed_day: string | null;
+  today_day: string;
+  today_completed: boolean;
+  today_senders: string[];
+  i_sent_today: boolean;
+  peer_sent_today?: boolean;
+  can_restore: boolean;
+  broken_streak: number;
+  broken_at_day: string | null;
+  monthly_restore_limit: number;
+  monthly_restore_used: number;
+  monthly_restore_remaining: number;
+  reward_200_claimed: boolean;
+  reward_200_just_unlocked?: boolean;
+  pet_stage: 'egg' | 'spark' | 'scarf' | 'aura' | 'royal' | 'broken';
+  pet_name: string;
+  pet_mood: 'happy' | 'waiting' | 'broken' | 'sleeping';
+  pet_pats?: number;
+  updated_at: string;
+}
+
 export interface ChatGroup {
   id: string;
   name: string;
@@ -190,6 +220,7 @@ export interface ChatGroup {
   members?: Player[];
   last_message?: Message | null;
   unread_count?: number;
+  streak?: ChatStreakInfo | null;
 }
 
 export interface ConversationItem {
@@ -201,6 +232,7 @@ export interface ConversationItem {
   unread_count: number;
   is_pinned?: boolean;
   pinned_at?: string | null;
+  streak?: ChatStreakInfo | null;
 }
 
 export interface NotificationItem {

@@ -3,8 +3,10 @@ import express, { type Request, type Response } from 'express';
 import http from 'http';
 import path from 'path';
 import fs from 'fs';
+import os from 'os';
 import crypto from 'crypto';
 import zlib from 'zlib';
+import { spawn } from 'child_process';
 import { Readable } from 'stream';
 import { WebSocketServer, WebSocket } from 'ws';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
@@ -2588,6 +2590,97 @@ function resolveAuthorFromRow(row: any, playersMap: Map<string, any>) {
     };
   }
   return null;
+}
+
+async function hydrateMessages(sb: SupabaseClient, rows: any[], myId: string) {
+  const visible = rows.filter((m) => {
+    if (m.is_deleted_for_all) return false;
+    const deletedFor = Array.isArray(m.deleted_for_user_ids) ? m.deleted_for_user_ids : [];
+    return !deletedFor.includes(myId);
+  });
+
+  const msgMap = new Map<string, any>();
+  for (const m of visible) msgMap.set(m.id, m);
+
+  const visibleIds = visible.map((m) => m.id).filter(Boolean);
+  const replyIds = visible
+    .map((m) => m.reply_to_id)
+    .filter((id): id is string => Boolean(id) && !msgMap.has(id));
+
+  const [extraRepliesRes, reactRowsRes] = await Promise.all([
+    replyIds.length > 0 ? sb.from('messages').select('*').in('id', replyIds) : Promise.resolve({ data: [] as any[] }),
+    visibleIds.length > 0
+      ? sb
+          .from('notifications')
+          .select('id, title, message, from_player_id, created_at')
+          .eq('type', 'msg_react')
+          .in('title', visibleIds)
+          .order('created_at', { ascending: true })
+      : Promise.resolve({ data: [] as any[] }),
+  ]);
+
+  for (const r of extraRepliesRes.data || []) {
+    if (!r.is_deleted_for_all) {
+      msgMap.set(r.id, r);
+    }
+  }
+
+  const reactRows = reactRowsRes.data || [];
+  const personIds: string[] = [];
+  for (const m of msgMap.values()) {
+    if (m.sender_id) personIds.push(m.sender_id);
+    if (m.react_by) personIds.push(m.react_by);
+  }
+  for (const rr of reactRows) {
+    if (rr.from_player_id) personIds.push(rr.from_player_id);
+  }
+  const playersMap = await getPlayersMap(sb, personIds);
+
+  const reactionsByMsg = new Map<string, any[]>();
+  for (const rr of reactRows) {
+    const mid = String(rr.title || '');
+    const emoji = String(rr.message || '');
+    const pid = String(rr.from_player_id || '');
+    if (!mid || !emoji || !pid) continue;
+    if (!reactionsByMsg.has(mid)) reactionsByMsg.set(mid, []);
+    const reactor = playersMap.get(pid) || null;
+    reactionsByMsg.get(mid)!.push({
+      emoji,
+      player_id: pid,
+      player: reactor ? compactPlayerForClient(reactor) : null,
+      created_at: rr.created_at,
+    });
+  }
+
+  const formatMsg = (m: any): any => {
+    const msgReacts = [...(reactionsByMsg.get(m.id) || [])];
+    if (m.react_emoji && m.react_by) {
+      const alreadyHas = msgReacts.some((r) => r.player_id === m.react_by);
+      if (!alreadyHas) {
+        const legacyP = playersMap.get(m.react_by) || null;
+        msgReacts.push({
+          emoji: m.react_emoji,
+          player_id: m.react_by,
+          player: legacyP ? compactPlayerForClient(legacyP) : null,
+        });
+      }
+    }
+    return {
+      ...m,
+      sender: playersMap.get(m.sender_id) || null,
+      reactions: msgReacts,
+      delivered: m.is_read || (m.receiver_id ? isPlayerOnline(m.receiver_id) : true),
+    };
+  };
+
+  return visible.map((m) => {
+    const formatted = formatMsg(m);
+    const replyRaw = m.reply_to_id ? msgMap.get(m.reply_to_id) : null;
+    return {
+      ...formatted,
+      reply_to: replyRaw ? formatMsg(replyRaw) : null,
+    };
+  });
 }
 
 async function enrichPlayerStats(sb: SupabaseClient, targetPlayer: any, viewerId: string | null) {
@@ -5754,12 +5847,296 @@ export async function createApp(): Promise<express.Express> {
     }
   });
 
-  // Proxy full-length Audius audio stream with HTTP Range support for smooth seeking & full playback
+  // Full-length music engine (SoundCloud full HLS/progressive + Audius full tracks)
+  let cachedScClientId = '';
+  let cachedScClientIdAt = 0;
+  const scBufferCache = new Map<
+    string,
+    { buffer: Buffer; contentType: string; ts: number }
+  >();
+  const scInflightMap = new Map<string, Promise<{ buffer: Buffer; contentType: string }>>();
+
+  async function getSoundCloudClientId(forceRefresh = false): Promise<string | null> {
+    if (!forceRefresh && cachedScClientId && Date.now() - cachedScClientIdAt < 6 * 3600_000) {
+      return cachedScClientId;
+    }
+    try {
+      const homeRes = await fetch('https://soundcloud.com', {
+        headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' },
+        signal: AbortSignal.timeout(5000),
+      });
+      if (!homeRes.ok) return cachedScClientId || null;
+      const html = await homeRes.text();
+      const scriptUrls = [...html.matchAll(/https:\/\/a-v2\.sndcdn\.com\/assets\/[^"']+\.js/g)].map(
+        (m) => m[0]
+      );
+      for (const su of scriptUrls.slice(-5).reverse()) {
+        try {
+          const jsRes = await fetch(su, { signal: AbortSignal.timeout(4500) });
+          if (!jsRes.ok) continue;
+          const js = await jsRes.text();
+          const m = js.match(/client_id:"([a-zA-Z0-9]{20,40})"/);
+          if (m?.[1]) {
+            cachedScClientId = m[1];
+            cachedScClientIdAt = Date.now();
+            return cachedScClientId;
+          }
+        } catch {
+          // try next bundle
+        }
+      }
+    } catch {
+      // ignore network error
+    }
+    return cachedScClientId || null;
+  }
+
+  async function remuxFaststartAudio(
+    inputBuf: Buffer,
+    mode: 'm4a' | 'mp3'
+  ): Promise<{ buffer: Buffer; contentType: string }> {
+    const uid = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const tmpIn = path.join(os.tmpdir(), `nz_sc_in_${uid}`);
+    const tmpOut = path.join(os.tmpdir(), `nz_sc_out_${uid}.${mode}`);
+    try {
+      fs.writeFileSync(tmpIn, inputBuf);
+      const args =
+        mode === 'm4a'
+          ? ['-y', '-i', tmpIn, '-c', 'copy', '-movflags', '+faststart', tmpOut]
+          : ['-y', '-i', tmpIn, '-c:a', 'copy', tmpOut];
+      await new Promise<void>((resolve, reject) => {
+        const proc = spawn('ffmpeg', args, { stdio: 'ignore' });
+        const timer = setTimeout(() => {
+          try {
+            proc.kill('SIGKILL');
+          } catch {
+            // ignore
+          }
+          reject(new Error('ffmpeg timeout'));
+        }, 15000);
+        proc.on('error', (e) => {
+          clearTimeout(timer);
+          reject(e);
+        });
+        proc.on('exit', (code) => {
+          clearTimeout(timer);
+          if (code === 0) resolve();
+          else reject(new Error(`ffmpeg exited ${code}`));
+        });
+      });
+      const outBuf = fs.readFileSync(tmpOut);
+      if (outBuf.length > 0) {
+        return {
+          buffer: outBuf,
+          contentType: mode === 'm4a' ? 'audio/mp4' : 'audio/mpeg',
+        };
+      }
+    } catch {
+      // fallback to raw assembled buffer below
+    } finally {
+      try {
+        if (fs.existsSync(tmpIn)) fs.unlinkSync(tmpIn);
+      } catch {
+        // ignore
+      }
+      try {
+        if (fs.existsSync(tmpOut)) fs.unlinkSync(tmpOut);
+      } catch {
+        // ignore
+      }
+    }
+    return {
+      buffer: inputBuf,
+      contentType: mode === 'm4a' ? 'audio/mp4' : 'audio/mpeg',
+    };
+  }
+
+  async function resolveSoundCloudAudioBuffer(
+    scId: string
+  ): Promise<{ buffer: Buffer; contentType: string }> {
+    const cached = scBufferCache.get(scId);
+    if (cached && Date.now() - cached.ts < 30 * 60_000) {
+      return { buffer: cached.buffer, contentType: cached.contentType };
+    }
+    const inflight = scInflightMap.get(scId);
+    if (inflight) return inflight;
+
+    const job = (async () => {
+      let clientId = await getSoundCloudClientId(false);
+      if (!clientId) throw new Error('SoundCloud client unavailable');
+
+      let trackRes = await fetch(
+        `https://api-v2.soundcloud.com/tracks/${encodeURIComponent(scId)}?client_id=${encodeURIComponent(clientId)}`,
+        {
+          headers: { 'User-Agent': 'Mozilla/5.0', Referer: 'https://soundcloud.com/' },
+          signal: AbortSignal.timeout(7000),
+        }
+      );
+      if (trackRes.status === 401 || trackRes.status === 403) {
+        clientId = await getSoundCloudClientId(true);
+        if (!clientId) throw new Error('SoundCloud client refresh failed');
+        trackRes = await fetch(
+          `https://api-v2.soundcloud.com/tracks/${encodeURIComponent(scId)}?client_id=${encodeURIComponent(clientId)}`,
+          {
+            headers: { 'User-Agent': 'Mozilla/5.0', Referer: 'https://soundcloud.com/' },
+            signal: AbortSignal.timeout(7000),
+          }
+        );
+      }
+      if (!trackRes.ok) throw new Error(`SoundCloud track status ${trackRes.status}`);
+      const trackData: any = await trackRes.json();
+      const transcodings: any[] = Array.isArray(trackData?.media?.transcodings)
+        ? trackData.media.transcodings
+        : [];
+      const progMp3 = transcodings.find(
+        (t) =>
+          t?.snipped !== true &&
+          t?.format?.protocol === 'progressive' &&
+          String(t?.format?.mime_type || '').includes('mpeg')
+      );
+      const hlsMp4 = transcodings.find(
+        (t) =>
+          t?.snipped !== true &&
+          t?.format?.protocol === 'hls' &&
+          String(t?.format?.mime_type || '').includes('mp4')
+      );
+      const hlsMp3 = transcodings.find(
+        (t) =>
+          t?.snipped !== true &&
+          t?.format?.protocol === 'hls' &&
+          String(t?.format?.mime_type || '').includes('mpeg') &&
+          t?.preset !== 'abr_sq'
+      );
+      const picked = progMp3 || hlsMp4 || hlsMp3 || transcodings[0];
+      if (!picked?.url) throw new Error('No playable transcoding found');
+
+      const streamMetaRes = await fetch(
+        `${picked.url}?client_id=${encodeURIComponent(clientId)}`,
+        {
+          headers: { 'User-Agent': 'Mozilla/5.0', Referer: 'https://soundcloud.com/' },
+          signal: AbortSignal.timeout(7000),
+        }
+      );
+      if (!streamMetaRes.ok) throw new Error(`Transcoding resolve ${streamMetaRes.status}`);
+      const streamMeta: any = await streamMetaRes.json();
+      if (!streamMeta?.url) throw new Error('Missing stream URL');
+
+      let result: { buffer: Buffer; contentType: string };
+      if (picked.format?.protocol === 'progressive') {
+        const audioRes = await fetch(streamMeta.url, {
+          headers: { 'User-Agent': 'Mozilla/5.0' },
+          signal: AbortSignal.timeout(25000),
+        });
+        if (!audioRes.ok) throw new Error(`Progressive audio ${audioRes.status}`);
+        const buf = Buffer.from(await audioRes.arrayBuffer());
+        result = {
+          buffer: buf,
+          contentType: audioRes.headers.get('content-type') || 'audio/mpeg',
+        };
+      } else {
+        const m3u8Res = await fetch(streamMeta.url, { signal: AbortSignal.timeout(8000) });
+        if (!m3u8Res.ok) throw new Error(`Playlist status ${m3u8Res.status}`);
+        const m3u8Text = await m3u8Res.text();
+        const segUrls: string[] = [];
+        const mapMatch = m3u8Text.match(/#EXT-X-MAP:URI="([^"]+)"/);
+        if (mapMatch?.[1]) segUrls.push(mapMatch[1]);
+        for (const line of m3u8Text.split('\n')) {
+          const trimmed = line.trim();
+          if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+            segUrls.push(trimmed);
+          }
+        }
+        if (segUrls.length === 0) throw new Error('Empty audio playlist');
+
+        const segBuffers: Buffer[] = new Array(segUrls.length);
+        const batchSize = 8;
+        for (let i = 0; i < segUrls.length; i += batchSize) {
+          const slice = segUrls.slice(i, i + batchSize);
+          const fetched = await Promise.all(
+            slice.map(async (u) => {
+              const r = await fetch(u, { signal: AbortSignal.timeout(12000) });
+              if (!r.ok) throw new Error(`Segment fetch ${r.status}`);
+              return Buffer.from(await r.arrayBuffer());
+            })
+          );
+          for (let j = 0; j < fetched.length; j++) {
+            segBuffers[i + j] = fetched[j];
+          }
+        }
+        const combined = Buffer.concat(segBuffers);
+        const isMp4 = Boolean(mapMatch?.[1]) || String(picked?.format?.mime_type || '').includes('mp4');
+        result = await remuxFaststartAudio(combined, isMp4 ? 'm4a' : 'mp3');
+      }
+
+      if (scBufferCache.size >= 16) {
+        const oldestKey = scBufferCache.keys().next().value;
+        if (oldestKey) scBufferCache.delete(oldestKey);
+      }
+      scBufferCache.set(scId, { ...result, ts: Date.now() });
+      return result;
+    })();
+
+    scInflightMap.set(scId, job);
+    try {
+      return await job;
+    } finally {
+      scInflightMap.delete(scId);
+    }
+  }
+
+  function sendBufferedAudioWithRange(
+    req: Request,
+    res: Response,
+    buffer: Buffer,
+    contentType: string
+  ) {
+    const total = buffer.length;
+    res.setHeader('Content-Type', contentType);
+    res.setHeader('Accept-Ranges', 'bytes');
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    const rangeHeader = typeof req.headers.range === 'string' ? req.headers.range.trim() : '';
+    if (rangeHeader) {
+      const m = rangeHeader.match(/^bytes=(\d+)-(\d*)$/);
+      if (m) {
+        const start = Number(m[1]);
+        const end = m[2] ? Math.min(total - 1, Number(m[2])) : total - 1;
+        if (Number.isFinite(start) && Number.isFinite(end) && start >= 0 && start <= end && start < total) {
+          const chunk = buffer.subarray(start, end + 1);
+          res.status(206);
+          res.setHeader('Content-Range', `bytes ${start}-${end}/${total}`);
+          res.setHeader('Content-Length', String(chunk.length));
+          return res.end(chunk);
+        }
+        res.status(416);
+        res.setHeader('Content-Range', `bytes */${total}`);
+        return res.end();
+      }
+    }
+    res.status(200);
+    res.setHeader('Content-Length', String(total));
+    return res.end(buffer);
+  }
+
+  // Proxy full-length SoundCloud (`sc_<id>`) & Audius audio streams with HTTP Range support
   app.get('/api/music/stream/:trackId', async (req: Request, res: Response) => {
     const trackId = String(req.params.trackId || '').trim();
-    if (!/^[A-Za-z0-9_-]{3,40}$/.test(trackId)) {
+    if (!/^[A-Za-z0-9_-]{3,50}$/.test(trackId)) {
       return res.status(400).json({ error: 'Invalid track ID' });
     }
+    if (trackId.startsWith('sc_')) {
+      const scId = trackId.slice(3);
+      if (!/^\d{3,20}$/.test(scId)) {
+        return res.status(400).json({ error: 'Invalid SoundCloud ID' });
+      }
+      try {
+        const { buffer, contentType } = await resolveSoundCloudAudioBuffer(scId);
+        return sendBufferedAudioWithRange(req, res, buffer, contentType);
+      } catch {
+        if (!res.headersSent) return res.status(502).end();
+        return res.end();
+      }
+    }
+
     try {
       const headers: Record<string, string> = {
         Accept: 'audio/*,*/*',
@@ -5807,11 +6184,70 @@ export async function createApp(): Promise<express.Express> {
     }
   });
 
-  // Search full-length playable songs (Audius full tracks prioritized) + iTunes catalog fallback
+  // Search full-length playable songs ONLY when query is non-empty (no pre-populated list, no 30s previews)
   app.get('/api/music/search', async (req: Request, res: Response) => {
     try {
       const rawQ = typeof req.query.q === 'string' ? req.query.q.trim() : '';
-      const term = rawQ || 'tulus bernadya pop indonesia';
+      if (!rawQ) {
+        return res.json({ tracks: [] });
+      }
+
+      const fetchSoundCloud = async (searchTerm: string) => {
+        let clientId = await getSoundCloudClientId(false);
+        if (!clientId) return [];
+        let url = `https://api-v2.soundcloud.com/search/tracks?q=${encodeURIComponent(searchTerm)}&limit=18&client_id=${encodeURIComponent(clientId)}`;
+        let r = await fetch(url, {
+          headers: { 'User-Agent': 'Mozilla/5.0', Referer: 'https://soundcloud.com/' },
+          signal: AbortSignal.timeout(5500),
+        });
+        if (r.status === 401 || r.status === 403) {
+          clientId = await getSoundCloudClientId(true);
+          if (!clientId) return [];
+          url = `https://api-v2.soundcloud.com/search/tracks?q=${encodeURIComponent(searchTerm)}&limit=18&client_id=${encodeURIComponent(clientId)}`;
+          r = await fetch(url, {
+            headers: { 'User-Agent': 'Mozilla/5.0', Referer: 'https://soundcloud.com/' },
+            signal: AbortSignal.timeout(5500),
+          });
+        }
+        if (!r.ok) return [];
+        const data: any = await r.json().catch(() => ({}));
+        const results = Array.isArray(data?.collection) ? data.collection : [];
+        return results
+          .filter((item: any) => {
+            const durMs = Number(item?.duration || 0);
+            const fullDurMs = Number(item?.full_duration || durMs);
+            const hasPlayable =
+              Array.isArray(item?.media?.transcodings) &&
+              item.media.transcodings.some((t: any) => t?.snipped !== true && t?.url);
+            const isSnipped =
+              item?.policy === 'SNIP' || (fullDurMs > 0 && durMs < fullDurMs * 0.8);
+            return (
+              Boolean(item?.id) &&
+              item?.streamable !== false &&
+              !isSnipped &&
+              hasPlayable &&
+              durMs >= 45_000 &&
+              durMs <= 900_000
+            );
+          })
+          .slice(0, 14)
+          .map((item: any) => {
+            const rawArt = typeof item?.artwork_url === 'string'
+              ? item.artwork_url.replace('-large.', '-t500x500.')
+              : typeof item?.user?.avatar_url === 'string'
+                ? item.user.avatar_url.replace('-large.', '-t300x300.')
+                : null;
+            return {
+              id: `sc_${String(item.id)}`,
+              song_title: String(item.title || 'Unknown Track').slice(0, 120),
+              song_artist: String(item?.user?.username || 'Artist').slice(0, 100),
+              song_url: `/api/music/stream/sc_${encodeURIComponent(String(item.id))}`,
+              song_cover_url: rawArt,
+              duration_ms: Math.round(Number(item.duration || 180000)),
+              is_full: true,
+            };
+          });
+      };
 
       const fetchAudius = async (searchTerm: string) => {
         const url = `https://api.audius.co/v1/tracks/search?query=${encodeURIComponent(searchTerm)}&app_name=nongkrongzone`;
@@ -5825,9 +6261,9 @@ export async function createApp(): Promise<express.Express> {
         return results
           .filter((item: any) => {
             const dur = Number(item?.duration || 0);
-            return Boolean(item?.id) && item?.is_streamable !== false && dur >= 45 && dur <= 720;
+            return Boolean(item?.id) && item?.is_streamable === true && dur >= 45 && dur <= 900;
           })
-          .slice(0, 15)
+          .slice(0, 10)
           .map((item: any) => ({
             id: `audius_${String(item.id)}`,
             song_title: String(item.title || 'Unknown Track').slice(0, 120),
@@ -5844,44 +6280,13 @@ export async function createApp(): Promise<express.Express> {
           }));
       };
 
-      const fetchItunes = async (country: string, searchTerm: string) => {
-        const url = `https://itunes.apple.com/search?media=music&entity=song&country=${country}&limit=20&term=${encodeURIComponent(searchTerm)}`;
-        const r = await fetch(url, {
-          headers: { Accept: 'application/json', 'User-Agent': 'NongkrongZone/1.0' },
-          signal: AbortSignal.timeout(5000),
-        });
-        if (!r.ok) return [];
-        const data: any = await r.json().catch(() => ({}));
-        const results = Array.isArray(data?.results) ? data.results : [];
-        return results
-          .filter((item: any) => typeof item?.previewUrl === 'string' && item.previewUrl.startsWith('https://'))
-          .map((item: any) => ({
-            id: String(item.trackId || `${item.trackName}-${item.artistName}`),
-            song_title: String(item.trackName || 'Unknown Track').slice(0, 120),
-            song_artist: String(item.artistName || 'Unknown Artist').slice(0, 100),
-            song_url: String(item.previewUrl),
-            song_cover_url:
-              typeof item.artworkUrl100 === 'string'
-                ? item.artworkUrl100.replace('100x100bb', '300x300bb')
-                : typeof item.artworkUrl60 === 'string'
-                  ? item.artworkUrl60
-                  : null,
-            duration_ms: 30000,
-            is_full: false,
-          }));
-      };
-
-      const [audiusSettled, itunesSettled] = await Promise.allSettled([
-        fetchAudius(term),
-        fetchItunes('ID', rawQ || 'tulus maher zain bernadya pop indonesia'),
+      const [scSettled, audiusSettled] = await Promise.allSettled([
+        fetchSoundCloud(rawQ),
+        fetchAudius(rawQ),
       ]);
+      const scTracks = scSettled.status === 'fulfilled' ? scSettled.value : [];
       const audiusTracks = audiusSettled.status === 'fulfilled' ? audiusSettled.value : [];
-      let itunesTracks = itunesSettled.status === 'fulfilled' ? itunesSettled.value : [];
-      if (itunesTracks.length === 0) {
-        itunesTracks = await fetchItunes('US', rawQ || 'top hits pop').catch(() => []);
-      }
-
-      const tracks = [...audiusTracks, ...itunesTracks];
+      const tracks = [...scTracks, ...audiusTracks];
       return res.json({ tracks });
     } catch (err: any) {
       return res.status(200).json({ tracks: [], error: err?.message || 'Gagal mencari lagu' });
@@ -6516,6 +6921,9 @@ export async function createApp(): Promise<express.Express> {
         r.type === 'post_pin' ||
         r.type === 'chat_pin' ||
         r.type === 'chat_hidden' ||
+        r.type === 'chat_appearance' ||
+        r.type === 'chat_streak' ||
+        r.type === 'streak_restore_quota' ||
         r.type === 'border_drop_meta' ||
         r.type === 'gift_drop_meta' ||
         r.type === 'gift_bag' ||
@@ -6679,6 +7087,9 @@ export async function createApp(): Promise<express.Express> {
       'catalog_item_state',
       'chat_pin',
       'chat_hidden',
+      'chat_appearance',
+      'chat_streak',
+      'streak_restore_quota',
       'border_drop_meta',
       'gift_drop_meta',
       'gift_bag',
@@ -8404,6 +8815,13 @@ export async function createApp(): Promise<express.Express> {
       broadcastToPlayer(me.id, 'message:new', hydratedMsg);
 
       if (story.player_id !== me.id) {
+        void recordChatStreakActivity(sb, {
+          targetType: 'dm',
+          targetId: story.player_id,
+          senderId: me.id,
+          participantIds: [me.id, story.player_id],
+        }).catch(() => {});
+
         const { data: notif } = await sb
           .from('notifications')
           .insert({
@@ -8503,7 +8921,13 @@ export async function createApp(): Promise<express.Express> {
 
       const peerIds = Array.from(dmByPeer.keys());
       const memberPlayerIds = allMembersRows.map((m) => m.player_id);
-      const playersMap = await getPlayersMap(sb, [...peerIds, ...memberPlayerIds]);
+      const dmRoomKeys = peerIds.map((pid) => resolveRoomAppearanceKey(me.id, 'dm', pid));
+      const groupRoomKeys = groupsData.map((g) => resolveRoomAppearanceKey(me.id, 'group', g.id));
+      const [playersMap, streakStatesMap, myRestoreUsed] = await Promise.all([
+        getPlayersMap(sb, [...peerIds, ...memberPlayerIds]),
+        loadRoomStreaksMap(sb, [...dmRoomKeys, ...groupRoomKeys]),
+        getMonthlyRestoreUsed(sb, me.id),
+      ]);
 
       const conversations: any[] = [];
 
@@ -8538,6 +8962,11 @@ export async function createApp(): Promise<express.Express> {
               me
             );
         const pinnedAt = chatPinMap.get(`dm:${peerId}`) || null;
+        const rk = resolveRoomAppearanceKey(me.id, 'dm', peerId);
+        const streakView = buildClientStreakInfo(
+          streakStatesMap.get(rk) || createEmptyStreakState(rk, 'dm'),
+          { targetType: 'dm', targetId: peerId, viewerId: me.id, peerId, monthlyRestoreUsed: myRestoreUsed }
+        );
         conversations.push({
           type: 'dm',
           id: peerId,
@@ -8549,6 +8978,7 @@ export async function createApp(): Promise<express.Express> {
           unread_count: info.unreadCount,
           is_pinned: Boolean(pinnedAt),
           pinned_at: pinnedAt,
+          streak: streakView,
         });
       }
 
@@ -8573,14 +9003,20 @@ export async function createApp(): Promise<express.Express> {
           }
         }
         const pinnedAt = chatPinMap.get(`group:${g.id}`) || null;
+        const grk = resolveRoomAppearanceKey(me.id, 'group', g.id);
+        const groupStreakView = buildClientStreakInfo(
+          streakStatesMap.get(grk) || createEmptyStreakState(grk, 'group'),
+          { targetType: 'group', targetId: g.id, viewerId: me.id, monthlyRestoreUsed: myRestoreUsed }
+        );
         conversations.push({
           type: 'group',
           id: g.id,
-          group: { ...g, members },
+          group: { ...g, members, streak: groupStreakView },
           last_message: lastRaw || null,
           unread_count: 0,
           is_pinned: Boolean(pinnedAt),
           pinned_at: pinnedAt,
+          streak: groupStreakView,
         });
       }
 
@@ -8749,98 +9185,6 @@ export async function createApp(): Promise<express.Express> {
     }
   });
 
-  // Hydrate messages helper
-  async function hydrateMessages(sb: SupabaseClient, rows: any[], myId: string) {
-    const visible = rows.filter((m) => {
-      if (m.is_deleted_for_all) return false;
-      const deletedFor = Array.isArray(m.deleted_for_user_ids) ? m.deleted_for_user_ids : [];
-      return !deletedFor.includes(myId);
-    });
-
-    const msgMap = new Map<string, any>();
-    for (const m of visible) msgMap.set(m.id, m);
-
-    const visibleIds = visible.map((m) => m.id).filter(Boolean);
-    const replyIds = visible
-      .map((m) => m.reply_to_id)
-      .filter((id): id is string => Boolean(id) && !msgMap.has(id));
-
-    const [extraRepliesRes, reactRowsRes] = await Promise.all([
-      replyIds.length > 0 ? sb.from('messages').select('*').in('id', replyIds) : Promise.resolve({ data: [] as any[] }),
-      visibleIds.length > 0
-        ? sb
-            .from('notifications')
-            .select('id, title, message, from_player_id, created_at')
-            .eq('type', 'msg_react')
-            .in('title', visibleIds)
-            .order('created_at', { ascending: true })
-        : Promise.resolve({ data: [] as any[] }),
-    ]);
-
-    for (const r of extraRepliesRes.data || []) {
-      if (!r.is_deleted_for_all) {
-        msgMap.set(r.id, r);
-      }
-    }
-
-    const reactRows = reactRowsRes.data || [];
-    const personIds: string[] = [];
-    for (const m of msgMap.values()) {
-      if (m.sender_id) personIds.push(m.sender_id);
-      if (m.react_by) personIds.push(m.react_by);
-    }
-    for (const rr of reactRows) {
-      if (rr.from_player_id) personIds.push(rr.from_player_id);
-    }
-    const playersMap = await getPlayersMap(sb, personIds);
-
-    const reactionsByMsg = new Map<string, any[]>();
-    for (const rr of reactRows) {
-      const mid = String(rr.title || '');
-      const emoji = String(rr.message || '');
-      const pid = String(rr.from_player_id || '');
-      if (!mid || !emoji || !pid) continue;
-      if (!reactionsByMsg.has(mid)) reactionsByMsg.set(mid, []);
-      const reactor = playersMap.get(pid) || null;
-      reactionsByMsg.get(mid)!.push({
-        emoji,
-        player_id: pid,
-        player: reactor ? compactPlayerForClient(reactor) : null,
-        created_at: rr.created_at,
-      });
-    }
-
-    const formatMsg = (m: any): any => {
-      const msgReacts = [...(reactionsByMsg.get(m.id) || [])];
-      if (m.react_emoji && m.react_by) {
-        const alreadyHas = msgReacts.some((r) => r.player_id === m.react_by);
-        if (!alreadyHas) {
-          const legacyP = playersMap.get(m.react_by) || null;
-          msgReacts.push({
-            emoji: m.react_emoji,
-            player_id: m.react_by,
-            player: legacyP ? compactPlayerForClient(legacyP) : null,
-          });
-        }
-      }
-      return {
-        ...m,
-        sender: playersMap.get(m.sender_id) || null,
-        reactions: msgReacts,
-        delivered: m.is_read || (m.receiver_id ? isPlayerOnline(m.receiver_id) : true),
-      };
-    };
-
-    return visible.map((m) => {
-      const formatted = formatMsg(m);
-      const replyRaw = m.reply_to_id ? msgMap.get(m.reply_to_id) : null;
-      return {
-        ...formatted,
-        reply_to: replyRaw ? formatMsg(replyRaw) : null,
-      };
-    });
-  }
-
   // DM thread
   app.get('/api/chat/dm/:peerId', async (req: Request, res: Response) => {
     const sb = getSupabase();
@@ -8916,11 +9260,20 @@ export async function createApp(): Promise<express.Express> {
 
       if (error) throw error;
       const roomKey = resolveRoomAppearanceKey(me.id, 'dm', peerId);
-      const [messages, appearance] = await Promise.all([
+      const [messages, appearance, rawStreak, restoreUsed] = await Promise.all([
         hydrateMessages(sb, rawMsgs || [], me.id),
         loadRoomChatAppearance(sb, roomKey),
+        loadRoomStreakState(sb, roomKey, 'dm'),
+        getMonthlyRestoreUsed(sb, me.id),
       ]);
-      return res.json({ peer: normalizedPeer, messages, blocked: false, appearance, roomKey });
+      const streak = buildClientStreakInfo(rawStreak, {
+        targetType: 'dm',
+        targetId: peerId,
+        viewerId: me.id,
+        peerId,
+        monthlyRestoreUsed: restoreUsed,
+      });
+      return res.json({ peer: normalizedPeer, messages, blocked: false, appearance, roomKey, streak });
     } catch (err: any) {
       return res.status(500).json({ error: err?.message || 'Gagal memuat chat' });
     }
@@ -8945,17 +9298,20 @@ export async function createApp(): Promise<express.Express> {
       if (!membership) return res.status(403).json({ error: 'Kamu bukan anggota grup ini' });
 
       const groupRoomKey = resolveRoomAppearanceKey(me.id, 'group', groupId);
-      const [{ data: group }, { data: memberRows }, { data: rawMsgs }, appearance] = await Promise.all([
-        sb.from('chat_groups').select('*').eq('id', groupId).maybeSingle(),
-        sb.from('group_members').select('player_id').eq('group_id', groupId),
-        sb
-          .from('messages')
-          .select('*')
-          .eq('group_id', groupId)
-          .order('created_at', { ascending: true })
-          .limit(200),
-        loadRoomChatAppearance(sb, groupRoomKey),
-      ]);
+      const [{ data: group }, { data: memberRows }, { data: rawMsgs }, appearance, rawStreak, restoreUsed] =
+        await Promise.all([
+          sb.from('chat_groups').select('*').eq('id', groupId).maybeSingle(),
+          sb.from('group_members').select('player_id').eq('group_id', groupId),
+          sb
+            .from('messages')
+            .select('*')
+            .eq('group_id', groupId)
+            .order('created_at', { ascending: true })
+            .limit(200),
+          loadRoomChatAppearance(sb, groupRoomKey),
+          loadRoomStreakState(sb, groupRoomKey, 'group'),
+          getMonthlyRestoreUsed(sb, me.id),
+        ]);
 
       if (!group) return res.status(404).json({ error: 'Grup tidak ditemukan' });
       const playersMap = await getPlayersMap(
@@ -8964,12 +9320,19 @@ export async function createApp(): Promise<express.Express> {
       );
       const members = Array.from(playersMap.values()).map((m) => attachPresenceToPlayer(m, me));
       const messages = await hydrateMessages(sb, rawMsgs || [], me.id);
+      const streak = buildClientStreakInfo(rawStreak, {
+        targetType: 'group',
+        targetId: groupId,
+        viewerId: me.id,
+        monthlyRestoreUsed: restoreUsed,
+      });
 
       return res.json({
-        group: { ...group, members },
+        group: { ...group, members, streak },
         messages,
         appearance,
         roomKey: groupRoomKey,
+        streak,
       });
     } catch (err: any) {
       return res.status(500).json({ error: err?.message || 'Gagal memuat grup' });
@@ -9009,6 +9372,690 @@ export async function createApp(): Promise<express.Express> {
     if (targetType === 'group') return `group:${targetId}`;
     return `dm:${[myId, targetId].sort().join(':')}`;
   }
+
+  // =========================================================================
+  // SERVER-AUTHORITATIVE TIKTOK-STYLE CHAT STREAK ENGINE (DM & GROUP)
+  // - Uses Asia/Jakarta (WIB) calendar days so distant devices share the exact clock
+  // - Fire & DM Mochi Pet unlock at day 3 (streak_count = 3)
+  // - 5 free restores per user per calendar month
+  // - Reaching 200 streak grants +200 Coin to both DM users or all group members
+  // =========================================================================
+  const STREAK_MONTHLY_RESTORE_LIMIT = 5;
+  const STREAK_UNLOCK_DAYS = 3;
+  const STREAK_REWARD_TARGET = 200;
+  const STREAK_REWARD_COINS = 200;
+  const STREAK_RESTORE_WINDOW_DAYS = 7;
+
+  interface StoredStreakState {
+    room_key: string;
+    target_type: 'dm' | 'group';
+    streak_count: number;
+    best_streak: number;
+    last_completed_day: string | null;
+    today_day: string | null;
+    today_senders: string[];
+    broken_streak: number;
+    broken_at_day: string | null;
+    reward_200_claimed: boolean;
+    pet_name: string;
+    pet_pats: number;
+    updated_at: string;
+  }
+
+  const streakRoomLockMap = new Map<string, Promise<unknown>>();
+  function withRoomStreakLock<T>(roomKey: string, fn: () => Promise<T>): Promise<T> {
+    const prev = streakRoomLockMap.get(roomKey) || Promise.resolve();
+    const next = prev.then(fn, fn);
+    streakRoomLockMap.set(
+      roomKey,
+      next.catch(() => {})
+    );
+    return next;
+  }
+
+  function getWibDateKey(dateInput: Date | number = Date.now()): string {
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Jakarta',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date(dateInput));
+  }
+
+  function shiftYmdDays(ymd: string, deltaDays: number): string {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(ymd || '').trim());
+    if (!m) return getWibDateKey();
+    const dt = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + deltaDays));
+    const y = dt.getUTCFullYear();
+    const mo = String(dt.getUTCMonth() + 1).padStart(2, '0');
+    const d = String(dt.getUTCDate()).padStart(2, '0');
+    return `${y}-${mo}-${d}`;
+  }
+
+  function getWibMonthKey(dateInput: Date | number = Date.now()): string {
+    return getWibDateKey(dateInput).slice(0, 7);
+  }
+
+  function createEmptyStreakState(roomKey: string, targetType: 'dm' | 'group'): StoredStreakState {
+    return {
+      room_key: roomKey,
+      target_type: targetType,
+      streak_count: 0,
+      best_streak: 0,
+      last_completed_day: null,
+      today_day: null,
+      today_senders: [],
+      broken_streak: 0,
+      broken_at_day: null,
+      reward_200_claimed: false,
+      pet_name: 'Mochi-Bi',
+      pet_pats: 0,
+      updated_at: new Date().toISOString(),
+    };
+  }
+
+  function normalizeStoredStreakState(
+    raw: any,
+    roomKey: string,
+    targetType: 'dm' | 'group'
+  ): StoredStreakState {
+    const base = createEmptyStreakState(roomKey, targetType);
+    if (!raw || typeof raw !== 'object') return base;
+    return {
+      room_key: roomKey,
+      target_type: raw.target_type === 'group' ? 'group' : targetType,
+      streak_count: Math.max(0, Math.trunc(Number(raw.streak_count || 0))),
+      best_streak: Math.max(0, Math.trunc(Number(raw.best_streak || 0))),
+      last_completed_day:
+        typeof raw.last_completed_day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(raw.last_completed_day)
+          ? raw.last_completed_day
+          : null,
+      today_day:
+        typeof raw.today_day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(raw.today_day)
+          ? raw.today_day
+          : null,
+      today_senders: Array.isArray(raw.today_senders)
+        ? Array.from(new Set(raw.today_senders.map((id: any) => String(id)).filter(Boolean)))
+        : [],
+      broken_streak: Math.max(0, Math.trunc(Number(raw.broken_streak || 0))),
+      broken_at_day:
+        typeof raw.broken_at_day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(raw.broken_at_day)
+          ? raw.broken_at_day
+          : null,
+      reward_200_claimed: Boolean(raw.reward_200_claimed),
+      pet_name:
+        typeof raw.pet_name === 'string' && raw.pet_name.trim()
+          ? raw.pet_name.trim().slice(0, 24)
+          : 'Mochi-Bi',
+      pet_pats: Math.max(0, Math.trunc(Number(raw.pet_pats || 0))),
+      updated_at: typeof raw.updated_at === 'string' ? raw.updated_at : base.updated_at,
+    };
+  }
+
+  function rollStreakExpiration(state: StoredStreakState, todayStr = getWibDateKey()): StoredStreakState {
+    const yesterdayStr = shiftYmdDays(todayStr, -1);
+    const next: StoredStreakState = {
+      ...state,
+      today_senders: state.today_day === todayStr ? [...state.today_senders] : [],
+      today_day: state.today_day === todayStr ? todayStr : null,
+    };
+
+    if (next.last_completed_day && next.last_completed_day < yesterdayStr) {
+      if (next.streak_count >= STREAK_UNLOCK_DAYS) {
+        next.broken_streak = Math.max(next.broken_streak, next.streak_count);
+        next.broken_at_day = shiftYmdDays(next.last_completed_day, 2);
+      } else {
+        next.reward_200_claimed = false;
+      }
+      next.streak_count = 0;
+    }
+
+    if (
+      next.broken_streak >= STREAK_UNLOCK_DAYS &&
+      next.broken_at_day &&
+      todayStr > shiftYmdDays(next.broken_at_day, STREAK_RESTORE_WINDOW_DAYS)
+    ) {
+      next.broken_streak = 0;
+      next.broken_at_day = null;
+      next.reward_200_claimed = false;
+    }
+
+    return next;
+  }
+
+  function buildClientStreakInfo(
+    rawState: StoredStreakState,
+    opts: {
+      targetType: 'dm' | 'group';
+      targetId: string;
+      viewerId: string;
+      peerId?: string;
+      monthlyRestoreUsed: number;
+      justUnlocked200?: boolean;
+    }
+  ) {
+    const todayStr = getWibDateKey();
+    const state = rollStreakExpiration(rawState, todayStr);
+    const isActive = state.streak_count >= STREAK_UNLOCK_DAYS;
+    const displayStreak = isActive ? state.streak_count : 0;
+    const daysUntilUnlock =
+      !isActive && state.streak_count > 0 ? Math.max(0, STREAK_UNLOCK_DAYS - state.streak_count) : 0;
+    const todayCompleted = state.last_completed_day === todayStr;
+    const todaySenders = state.today_day === todayStr ? state.today_senders : [];
+    const canRestore = state.broken_streak >= STREAK_UNLOCK_DAYS && !isActive;
+    const restoreUsed = Math.max(0, Math.min(STREAK_MONTHLY_RESTORE_LIMIT, opts.monthlyRestoreUsed));
+    const restoreRemaining = Math.max(0, STREAK_MONTHLY_RESTORE_LIMIT - restoreUsed);
+
+    let petStage: 'egg' | 'spark' | 'scarf' | 'aura' | 'royal' | 'broken' = 'egg';
+    let petMood: 'happy' | 'waiting' | 'broken' | 'sleeping' = 'sleeping';
+    if (isActive) {
+      if (state.streak_count >= 200) petStage = 'royal';
+      else if (state.streak_count >= 50) petStage = 'aura';
+      else if (state.streak_count >= 14) petStage = 'scarf';
+      else petStage = 'spark';
+      petMood = todayCompleted ? 'happy' : 'waiting';
+    } else if (canRestore) {
+      petStage = 'broken';
+      petMood = 'broken';
+    }
+
+    return {
+      room_key: state.room_key,
+      target_type: opts.targetType,
+      target_id: opts.targetId,
+      streak_count: state.streak_count,
+      display_streak: displayStreak,
+      is_active: isActive,
+      days_until_unlock: daysUntilUnlock,
+      best_streak: Math.max(state.best_streak, state.streak_count),
+      last_completed_day: state.last_completed_day,
+      today_day: todayStr,
+      today_completed: todayCompleted,
+      today_senders: todaySenders,
+      i_sent_today: todaySenders.includes(opts.viewerId),
+      peer_sent_today: opts.peerId ? todaySenders.includes(opts.peerId) : undefined,
+      can_restore: canRestore,
+      broken_streak: canRestore ? state.broken_streak : 0,
+      broken_at_day: canRestore ? state.broken_at_day : null,
+      monthly_restore_limit: STREAK_MONTHLY_RESTORE_LIMIT,
+      monthly_restore_used: restoreUsed,
+      monthly_restore_remaining: restoreRemaining,
+      reward_200_claimed: state.reward_200_claimed,
+      reward_200_just_unlocked: Boolean(opts.justUnlocked200),
+      pet_stage: petStage,
+      pet_name: state.pet_name || 'Mochi-Bi',
+      pet_mood: petMood,
+      pet_pats: state.pet_pats || 0,
+      updated_at: state.updated_at,
+    };
+  }
+
+  async function loadRoomStreakState(
+    sb: SupabaseClient,
+    roomKey: string,
+    targetType: 'dm' | 'group'
+  ): Promise<StoredStreakState> {
+    const { data: row } = await sb
+      .from('notifications')
+      .select('message')
+      .eq('type', 'chat_streak')
+      .eq('title', roomKey)
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (!row || typeof row.message !== 'string') {
+      return createEmptyStreakState(roomKey, targetType);
+    }
+    try {
+      return normalizeStoredStreakState(JSON.parse(row.message), roomKey, targetType);
+    } catch {
+      return createEmptyStreakState(roomKey, targetType);
+    }
+  }
+
+  async function loadRoomStreaksMap(
+    sb: SupabaseClient,
+    roomKeys: string[]
+  ): Promise<Map<string, StoredStreakState>> {
+    const map = new Map<string, StoredStreakState>();
+    const uniqueKeys = Array.from(new Set(roomKeys.filter(Boolean)));
+    if (uniqueKeys.length === 0) return map;
+
+    const { data: rows } = await sb
+      .from('notifications')
+      .select('title, message, created_at')
+      .eq('type', 'chat_streak')
+      .in('title', uniqueKeys)
+      .order('created_at', { ascending: false });
+
+    for (const r of rows || []) {
+      const rk = String(r.title || '').trim();
+      if (!rk || map.has(rk) || typeof r.message !== 'string') continue;
+      const targetType: 'dm' | 'group' = rk.startsWith('group:') ? 'group' : 'dm';
+      try {
+        map.set(rk, normalizeStoredStreakState(JSON.parse(r.message), rk, targetType));
+      } catch {
+        // ignore invalid json
+      }
+    }
+    return map;
+  }
+
+  async function saveRoomStreakState(
+    sb: SupabaseClient,
+    actorId: string,
+    state: StoredStreakState
+  ): Promise<void> {
+    const payload: StoredStreakState = {
+      ...state,
+      updated_at: new Date().toISOString(),
+    };
+    await sb.from('notifications').delete().eq('type', 'chat_streak').eq('title', payload.room_key);
+    const { error } = await sb.from('notifications').insert({
+      user_id: null,
+      to_player_id: null,
+      from_player_id: actorId,
+      type: 'chat_streak',
+      title: payload.room_key,
+      message: JSON.stringify(payload),
+      post_id: null,
+      is_read: true,
+    });
+    if (error) {
+      console.warn('[chat_streak save warning]', error.message);
+    }
+  }
+
+  async function getMonthlyRestoreUsed(
+    sb: SupabaseClient,
+    playerId: string,
+    monthKey = getWibMonthKey()
+  ): Promise<number> {
+    const { data: rows } = await sb
+      .from('notifications')
+      .select('message')
+      .eq('type', 'streak_restore_quota')
+      .eq('from_player_id', playerId)
+      .eq('title', monthKey)
+      .order('created_at', { ascending: false })
+      .limit(1);
+
+    const raw = rows?.[0]?.message;
+    if (!raw) return 0;
+    try {
+      const parsed = JSON.parse(raw);
+      return Math.max(0, Math.trunc(Number(parsed?.used || 0)));
+    } catch {
+      const num = Number(raw);
+      return Number.isFinite(num) ? Math.max(0, Math.trunc(num)) : 0;
+    }
+  }
+
+  async function setMonthlyRestoreUsed(
+    sb: SupabaseClient,
+    playerId: string,
+    used: number,
+    monthKey = getWibMonthKey()
+  ): Promise<void> {
+    await sb
+      .from('notifications')
+      .delete()
+      .eq('type', 'streak_restore_quota')
+      .eq('from_player_id', playerId)
+      .eq('title', monthKey);
+
+    await sb.from('notifications').insert({
+      user_id: null,
+      to_player_id: null,
+      from_player_id: playerId,
+      type: 'streak_restore_quota',
+      title: monthKey,
+      message: JSON.stringify({ used, month: monthKey, updated_at: new Date().toISOString() }),
+      post_id: null,
+      is_read: true,
+    });
+  }
+
+  async function award200StreakCoins(
+    sb: SupabaseClient,
+    opts: {
+      targetType: 'dm' | 'group';
+      targetId: string;
+      participantIds: string[];
+      streakCount: number;
+    }
+  ) {
+    const uniqueIds = Array.from(new Set(opts.participantIds.filter(isUuid)));
+    if (uniqueIds.length === 0) return;
+
+    const { data: playerRows } = await sb.from('players').select('*').in('id', uniqueIds);
+    const label =
+      opts.targetType === 'dm'
+        ? `🎉 Streak Chat Pribadi ${opts.streakCount} Hari! +${STREAK_REWARD_COINS} Coin`
+        : `🎉 Streak Grup ${opts.streakCount} Hari! +${STREAK_REWARD_COINS} Coin`;
+
+    await Promise.allSettled(
+      (playerRows || []).map(async (pRow: any) => {
+        const currentCoins = Number(pRow.coins ?? pRow.balance ?? 0);
+        const isOwnerAcc = isUnlimitedOwner(pRow);
+        const nextCoins = isOwnerAcc ? OWNER_COINS : currentCoins + STREAK_REWARD_COINS;
+
+        const updatedPlayer = await updatePlayerCoinsAndBalance(sb, pRow.id, nextCoins);
+        await recordTransferTransaction(sb, {
+          senderId: pRow.id,
+          recipientId: pRow.id,
+          amount: STREAK_REWARD_COINS,
+          senderUsername: pRow.username || 'system',
+          recipientUsername: pRow.username || 'player',
+          txType: 'streak_reward',
+          note: `${opts.targetType === 'dm' ? 'DM' : 'Grup'} ${opts.streakCount} Streak`,
+        });
+
+        const notif = await insertNotificationSafe(sb, {
+          toPlayerId: pRow.id,
+          fromPlayerId: pRow.id,
+          type: 'transfer',
+          title: 'Bonus 200 Streak!',
+          message: label,
+        });
+
+        const notifId = notif?.id || crypto.randomUUID();
+        const normalizedUpdated = attachPresenceToPlayer(normalizePlayer(updatedPlayer || pRow), pRow);
+        broadcastToPlayer(pRow.id, 'coin:transfer_received', {
+          notification_id: notifId,
+          amount: STREAK_REWARD_COINS,
+          new_coins: nextCoins,
+          title: 'Bonus 200 Streak!',
+          message: label,
+          from_player: compactPlayerForClient(normalizedUpdated),
+        });
+        if (notif) {
+          broadcastToPlayer(pRow.id, 'notification:new', {
+            ...notif,
+            from_player: compactPlayerForClient(normalizedUpdated),
+          });
+        }
+        broadcastToPlayer(pRow.id, 'player:updated', {
+          player: compactPlayerForClient(normalizedUpdated, { includePrivate: true }),
+        });
+      })
+    );
+  }
+
+  async function broadcastStreakToParticipants(
+    sb: SupabaseClient,
+    state: StoredStreakState,
+    opts: {
+      targetType: 'dm' | 'group';
+      targetId: string;
+      participantIds: string[];
+      justUnlocked200?: boolean;
+      petPattedBy?: string | null;
+      petPattedByName?: string | null;
+    }
+  ) {
+    const uniqueIds = Array.from(new Set(opts.participantIds.filter(isUuid)));
+    await Promise.allSettled(
+      uniqueIds.map(async (pid) => {
+        const used = await getMonthlyRestoreUsed(sb, pid);
+        const otherPeerId =
+          opts.targetType === 'dm' ? uniqueIds.find((id) => id !== pid) || opts.targetId : undefined;
+        const streakView = buildClientStreakInfo(state, {
+          targetType: opts.targetType,
+          targetId: opts.targetType === 'dm' ? otherPeerId || opts.targetId : opts.targetId,
+          viewerId: pid,
+          peerId: otherPeerId,
+          monthlyRestoreUsed: used,
+          justUnlocked200: opts.justUnlocked200,
+        });
+        broadcastToPlayer(pid, 'chat:streak_updated', {
+          roomKey: state.room_key,
+          target_type: opts.targetType,
+          target_id: opts.targetType === 'dm' ? otherPeerId || opts.targetId : opts.targetId,
+          streak: streakView,
+          pet_patted_by: opts.petPattedBy || null,
+          pet_patted_by_name: opts.petPattedByName || null,
+        });
+      })
+    );
+  }
+
+  async function recordChatStreakActivity(
+    sb: SupabaseClient,
+    opts: {
+      targetType: 'dm' | 'group';
+      targetId: string;
+      senderId: string;
+      participantIds: string[];
+    }
+  ) {
+    const uniqueParticipants = Array.from(new Set(opts.participantIds.filter(isUuid)));
+    const roomKey =
+      opts.targetType === 'group'
+        ? `group:${opts.targetId}`
+        : `dm:${uniqueParticipants.slice().sort().join(':')}`;
+
+    return withRoomStreakLock(roomKey, async () => {
+      const todayStr = getWibDateKey();
+      const yesterdayStr = shiftYmdDays(todayStr, -1);
+      const rawLoaded = await loadRoomStreakState(sb, roomKey, opts.targetType);
+      const state = rollStreakExpiration(rawLoaded, todayStr);
+
+      if (state.today_day !== todayStr) {
+        state.today_day = todayStr;
+        state.today_senders = [];
+      }
+      if (!state.today_senders.includes(opts.senderId)) {
+        state.today_senders.push(opts.senderId);
+      }
+
+      const dmCompleted =
+        opts.targetType === 'dm' &&
+        uniqueParticipants.length >= 2 &&
+        uniqueParticipants.every((id) => state.today_senders.includes(id));
+      const groupReqCount = uniqueParticipants.length <= 1 ? 1 : 2;
+      const groupCompleted =
+        opts.targetType === 'group' && state.today_senders.length >= groupReqCount;
+
+      let justUnlocked200 = false;
+      if ((dmCompleted || groupCompleted) && state.last_completed_day !== todayStr) {
+        if (state.last_completed_day === yesterdayStr) {
+          state.streak_count = Math.max(1, state.streak_count + 1);
+        } else {
+          state.streak_count = 1;
+          state.reward_200_claimed = false;
+          state.broken_streak = 0;
+          state.broken_at_day = null;
+        }
+        state.last_completed_day = todayStr;
+        state.best_streak = Math.max(state.best_streak, state.streak_count);
+        if (state.streak_count >= STREAK_UNLOCK_DAYS) {
+          state.broken_streak = 0;
+          state.broken_at_day = null;
+        }
+        if (state.streak_count >= STREAK_REWARD_TARGET && !state.reward_200_claimed) {
+          state.reward_200_claimed = true;
+          justUnlocked200 = true;
+        }
+      }
+
+      await saveRoomStreakState(sb, opts.senderId, state);
+
+      if (justUnlocked200) {
+        await award200StreakCoins(sb, {
+          targetType: opts.targetType,
+          targetId: opts.targetId,
+          participantIds: uniqueParticipants,
+          streakCount: state.streak_count,
+        });
+      }
+
+      await broadcastStreakToParticipants(sb, state, {
+        targetType: opts.targetType,
+        targetId: opts.targetId,
+        participantIds: uniqueParticipants,
+        justUnlocked200,
+      });
+
+      const senderUsed = await getMonthlyRestoreUsed(sb, opts.senderId);
+      const otherPeerId =
+        opts.targetType === 'dm'
+          ? uniqueParticipants.find((id) => id !== opts.senderId) || opts.targetId
+          : undefined;
+      return buildClientStreakInfo(state, {
+        targetType: opts.targetType,
+        targetId: opts.targetId,
+        viewerId: opts.senderId,
+        peerId: otherPeerId,
+        monthlyRestoreUsed: senderUsed,
+        justUnlocked200,
+      });
+    });
+  }
+
+  // Restore broken chat streak (5 free restores per user per month)
+  app.post('/api/chat/streak/restore', async (req: Request, res: Response) => {
+    const sb = getSupabase();
+    if (!sb) return res.status(503).json({ error: 'SUPABASE_NOT_CONFIGURED' });
+    try {
+      const me = await ensureOwnerAndResolvePlayer(sb, req);
+      const targetType = req.body?.target_type === 'group' ? 'group' : req.body?.target_type === 'dm' ? 'dm' : null;
+      const targetId = typeof req.body?.target_id === 'string' ? req.body.target_id.trim() : '';
+      if (!targetType || !isUuid(targetId)) {
+        return res.status(400).json({ error: 'Target obrolan tidak valid' });
+      }
+
+      let participantIds: string[] = [];
+      if (targetType === 'group') {
+        const { data: memberRows } = await sb
+          .from('group_members')
+          .select('player_id')
+          .eq('group_id', targetId);
+        participantIds = Array.from(new Set((memberRows || []).map((m: any) => String(m.player_id)).filter(isUuid)));
+        if (!participantIds.includes(me.id)) {
+          return res.status(403).json({ error: 'Kamu bukan anggota grup ini' });
+        }
+      } else {
+        const { data: peer } = await sb.from('players').select('id').eq('id', targetId).maybeSingle();
+        if (!peer) return res.status(404).json({ error: 'Pengguna tidak ditemukan' });
+        participantIds = Array.from(new Set([me.id, targetId]));
+      }
+
+      const roomKey = resolveRoomAppearanceKey(me.id, targetType, targetId);
+      const result = await withRoomStreakLock(roomKey, async () => {
+        const monthKey = getWibMonthKey();
+        const used = await getMonthlyRestoreUsed(sb, me.id, monthKey);
+        if (used >= STREAK_MONTHLY_RESTORE_LIMIT) {
+          throw Object.assign(new Error('Jatah pemulihan api gratis bulan ini (5x) sudah habis.'), { status: 400 });
+        }
+
+        const todayStr = getWibDateKey();
+        const yesterdayStr = shiftYmdDays(todayStr, -1);
+        const state = rollStreakExpiration(await loadRoomStreakState(sb, roomKey, targetType), todayStr);
+        if (state.streak_count >= STREAK_UNLOCK_DAYS || state.broken_streak < STREAK_UNLOCK_DAYS) {
+          throw Object.assign(new Error('Api streak tidak sedang padam atau sudah melewati batas pemulihan.'), { status: 400 });
+        }
+
+        const restoredCount = state.broken_streak + (state.last_completed_day === todayStr ? 1 : 0);
+        state.streak_count = Math.max(STREAK_UNLOCK_DAYS, restoredCount);
+        state.best_streak = Math.max(state.best_streak, state.streak_count);
+        state.last_completed_day = state.last_completed_day === todayStr ? todayStr : yesterdayStr;
+        state.broken_streak = 0;
+        state.broken_at_day = null;
+
+        let justUnlocked200 = false;
+        if (state.streak_count >= STREAK_REWARD_TARGET && !state.reward_200_claimed) {
+          state.reward_200_claimed = true;
+          justUnlocked200 = true;
+        }
+
+        const nextUsed = used + 1;
+        await setMonthlyRestoreUsed(sb, me.id, nextUsed, monthKey);
+        await saveRoomStreakState(sb, me.id, state);
+
+        if (justUnlocked200) {
+          await award200StreakCoins(sb, {
+            targetType,
+            targetId,
+            participantIds,
+            streakCount: state.streak_count,
+          });
+        }
+
+        await broadcastStreakToParticipants(sb, state, {
+          targetType,
+          targetId,
+          participantIds,
+          justUnlocked200,
+        });
+
+        const peerId = targetType === 'dm' ? targetId : undefined;
+        return buildClientStreakInfo(state, {
+          targetType,
+          targetId,
+          viewerId: me.id,
+          peerId,
+          monthlyRestoreUsed: nextUsed,
+          justUnlocked200,
+        });
+      });
+
+      return res.json({ ok: true, streak: result });
+    } catch (err: any) {
+      return res.status(err?.status || 500).json({ error: err?.message || 'Gagal memulihkan api streak' });
+    }
+  });
+
+  // Pat / interact with DM Streak Pet (syncs real-time hearts between both phones)
+  app.post('/api/chat/streak/pat', async (req: Request, res: Response) => {
+    const sb = getSupabase();
+    if (!sb) return res.status(503).json({ error: 'SUPABASE_NOT_CONFIGURED' });
+    try {
+      const me = await ensureOwnerAndResolvePlayer(sb, req);
+      const targetType = req.body?.target_type === 'group' ? 'group' : 'dm';
+      const targetId = typeof req.body?.target_id === 'string' ? req.body.target_id.trim() : '';
+      if (!isUuid(targetId)) return res.status(400).json({ error: 'Target tidak valid' });
+
+      let participantIds: string[] = [me.id, targetId];
+      if (targetType === 'group') {
+        const { data: memberRows } = await sb
+          .from('group_members')
+          .select('player_id')
+          .eq('group_id', targetId);
+        participantIds = Array.from(new Set((memberRows || []).map((m: any) => String(m.player_id)).filter(isUuid)));
+        if (!participantIds.includes(me.id)) {
+          return res.status(403).json({ error: 'Kamu bukan anggota grup ini' });
+        }
+      }
+
+      const roomKey = resolveRoomAppearanceKey(me.id, targetType, targetId);
+      const streakView = await withRoomStreakLock(roomKey, async () => {
+        const state = rollStreakExpiration(await loadRoomStreakState(sb, roomKey, targetType));
+        state.pet_pats = (state.pet_pats || 0) + 1;
+        await saveRoomStreakState(sb, me.id, state);
+        await broadcastStreakToParticipants(sb, state, {
+          targetType,
+          targetId,
+          participantIds,
+          petPattedBy: me.id,
+          petPattedByName: me.name || me.username,
+        });
+        const used = await getMonthlyRestoreUsed(sb, me.id);
+        return buildClientStreakInfo(state, {
+          targetType,
+          targetId,
+          viewerId: me.id,
+          peerId: targetType === 'dm' ? targetId : undefined,
+          monthlyRestoreUsed: used,
+        });
+      });
+
+      return res.json({ ok: true, streak: streakView });
+    } catch (err: any) {
+      return res.status(500).json({ error: err?.message || 'Gagal menyapa pet streak' });
+    }
+  });
 
   function sanitizeChatAppearanceInput(raw: any) {
     const rawWallpaper = typeof raw?.wallpaperId === 'string' ? raw.wallpaperId.trim() : '';
@@ -9340,7 +10387,9 @@ export async function createApp(): Promise<express.Express> {
 
       const [hydrated] = await hydrateMessages(sb, [inserted], me.id);
 
+      let participantIds: string[] = [];
       if (receiverId) {
+        participantIds = Array.from(new Set([me.id, receiverId]));
         broadcastToPlayer(receiverId, 'message:new', hydrated);
         broadcastToPlayer(me.id, 'message:new', hydrated);
       } else if (groupId) {
@@ -9348,12 +10397,36 @@ export async function createApp(): Promise<express.Express> {
           .from('group_members')
           .select('player_id')
           .eq('group_id', groupId);
-        for (const m of memberRows || []) {
-          broadcastToPlayer(m.player_id, 'message:new', hydrated);
+        participantIds = Array.from(
+          new Set((memberRows || []).map((m: any) => String(m.player_id)).filter(isUuid))
+        );
+        for (const pid of participantIds) {
+          broadcastToPlayer(pid, 'message:new', hydrated);
         }
       }
 
-      return res.status(201).json({ message: hydrated });
+      let updatedStreak: any = null;
+      try {
+        if (receiverId) {
+          updatedStreak = await recordChatStreakActivity(sb, {
+            targetType: 'dm',
+            targetId: receiverId,
+            senderId: me.id,
+            participantIds,
+          });
+        } else if (groupId) {
+          updatedStreak = await recordChatStreakActivity(sb, {
+            targetType: 'group',
+            targetId: groupId,
+            senderId: me.id,
+            participantIds,
+          });
+        }
+      } catch (streakErr) {
+        console.warn('[chat streak record warning]', streakErr);
+      }
+
+      return res.status(201).json({ message: hydrated, streak: updatedStreak });
     } catch (err: any) {
       return res.status(500).json({ error: err?.message || 'Gagal mengirim pesan' });
     }
@@ -9542,6 +10615,8 @@ export async function createApp(): Promise<express.Express> {
     'chat_pin',
     'chat_hidden',
     'chat_appearance',
+    'chat_streak',
+    'streak_restore_quota',
     'border_drop_meta',
     'gift_drop_meta',
     'gift_bag',
@@ -9556,7 +10631,7 @@ export async function createApp(): Promise<express.Express> {
     'nobar_msg_react',
   ]);
   const INTERNAL_NOTIF_FILTER =
-    'type.is.null,type.not.in.(post_view,post_pin,post_meta,story_meta,player_song,catalog_item_state,chat_pin,chat_hidden,chat_appearance,border_drop_meta,gift_drop_meta,gift_bag,gift_pin,gift_order,msg_react,presence_seen,presence_privacy,border_owned,nobar_room,nobar_msg,nobar_msg_react)';
+    'type.is.null,type.not.in.(post_view,post_pin,post_meta,story_meta,player_song,catalog_item_state,chat_pin,chat_hidden,chat_appearance,chat_streak,streak_restore_quota,border_drop_meta,gift_drop_meta,gift_bag,gift_pin,gift_order,msg_react,presence_seen,presence_privacy,border_owned,nobar_room,nobar_msg,nobar_msg_react)';
 
   app.get('/api/notifications', async (req: Request, res: Response) => {
     const sb = getSupabase();
@@ -11941,6 +13016,65 @@ async function startServer() {
         })
         .on('postgres_changes', { event: '*', schema: 'public', table: 'giveaway_claims' }, () => {
           broadcastToAll('owner_panel:updated', { reason: 'supabase_realtime_claim' });
+        })
+        .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages' }, async (payload: any) => {
+          try {
+            const row = payload?.new;
+            if (!row?.id || !sbRealtime) return;
+            const [hydrated] = await hydrateMessages(sbRealtime, [row], String(row.sender_id || ''));
+            if (!hydrated) return;
+            if (row.group_id) {
+              const { data: mRows } = await sbRealtime
+                .from('group_members')
+                .select('player_id')
+                .eq('group_id', row.group_id);
+              for (const m of mRows || []) {
+                if (m?.player_id) broadcastToPlayer(String(m.player_id), 'message:new', hydrated);
+              }
+            } else {
+              if (row.receiver_id) broadcastToPlayer(String(row.receiver_id), 'message:new', hydrated);
+              if (row.sender_id) broadcastToPlayer(String(row.sender_id), 'message:new', hydrated);
+            }
+          } catch {
+            // ignore realtime forward error
+          }
+        })
+        .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'messages' }, async (payload: any) => {
+          try {
+            const row = payload?.new;
+            if (!row?.id || !sbRealtime) return;
+            if (row.is_deleted_for_all) {
+              if (row.group_id) {
+                const { data: mRows } = await sbRealtime
+                  .from('group_members')
+                  .select('player_id')
+                  .eq('group_id', row.group_id);
+                for (const m of mRows || []) {
+                  if (m?.player_id) broadcastToPlayer(String(m.player_id), 'message:deleted', { id: row.id });
+                }
+              } else {
+                if (row.receiver_id) broadcastToPlayer(String(row.receiver_id), 'message:deleted', { id: row.id });
+                if (row.sender_id) broadcastToPlayer(String(row.sender_id), 'message:deleted', { id: row.id });
+              }
+              return;
+            }
+            const [hydrated] = await hydrateMessages(sbRealtime, [row], String(row.sender_id || ''));
+            if (!hydrated) return;
+            if (row.group_id) {
+              const { data: mRows } = await sbRealtime
+                .from('group_members')
+                .select('player_id')
+                .eq('group_id', row.group_id);
+              for (const m of mRows || []) {
+                if (m?.player_id) broadcastToPlayer(String(m.player_id), 'message:updated', hydrated);
+              }
+            } else {
+              if (row.receiver_id) broadcastToPlayer(String(row.receiver_id), 'message:updated', hydrated);
+              if (row.sender_id) broadcastToPlayer(String(row.sender_id), 'message:updated', hydrated);
+            }
+          } catch {
+            // ignore realtime forward error
+          }
         })
         .subscribe((status, err) => {
           if (err) {

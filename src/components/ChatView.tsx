@@ -13,6 +13,7 @@ import {
   Palette,
   Pin,
   Reply,
+  RotateCcw,
   Send,
   Smile,
   Square,
@@ -21,7 +22,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import type { ChatGroup, ConversationItem, Message, Player } from '../types';
+import type { ChatGroup, ChatStreakInfo, ConversationItem, Message, Player } from '../types';
 import { api, uploadMediaFile } from '../services/api';
 import { formatClockTime, formatLastSeenWib, formatRelativeTime, sanitizeMediaUrl } from '../utils/format';
 import { maskDanaKagetUrlsInPreview } from '../utils/links';
@@ -41,6 +42,12 @@ import { Avatar } from './Avatar';
 import { AppleEmoji, AppleEmojiText } from './AppleEmoji';
 import { AppleEmojiPicker } from './AppleEmojiPicker';
 import { ChatAppearanceSheet, type ChatAppearanceTargetOption } from './ChatAppearanceSheet';
+import {
+  ChatStreakDetailSheet,
+  DmHeaderMochiButton,
+  GroupStreakAboveName,
+  MochiStreakPetSvg,
+} from './ChatStreakVisuals';
 import { OwnerBadge } from './PlayerBadges';
 import { RichCaption } from './RichCaption';
 import { SwipeToReplyRow } from './SwipeToReplyRow';
@@ -141,6 +148,17 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const [savingAppearance, setSavingAppearance] = useState(false);
   const [appearanceByRoom, setAppearanceByRoom] = useState<Record<string, ChatAppearanceConfig>>({});
   const [personalThemeByRoom, setPersonalThemeByRoom] = useState<Record<string, string | null>>({});
+  const [streakByRoom, setStreakByRoom] = useState<Record<string, ChatStreakInfo>>({});
+  const [streakSheetTarget, setStreakSheetTarget] = useState<{
+    type: 'dm' | 'group';
+    id: string;
+    title: string;
+    peerUsername?: string;
+  } | null>(null);
+  const [pattingStreak, setPattingStreak] = useState(false);
+  const [patBurstByRoom, setPatBurstByRoom] = useState<Record<string, boolean>>({});
+  const [restoringStreak, setRestoringStreak] = useState(false);
+  const [restoreStreakError, setRestoreStreakError] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const composerInputRef = useRef<HTMLInputElement | null>(null);
@@ -155,12 +173,39 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const pendingAudioUrlRef = useRef<string | null>(null);
   const activeThreadKeyRef = useRef<string>('');
   const typingTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+  const patBurstTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
   const lastTypingSentAtRef = useRef<number>(0);
   const stopTypingEmitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const conversationsRef = useRef<ConversationItem[]>(conversations);
   conversationsRef.current = conversations;
+  const activeDmPeerRef = useRef<Player | null>(activeDmPeer);
+  activeDmPeerRef.current = activeDmPeer;
   const activeGroupRef = useRef<ChatGroup | null>(activeGroup);
   activeGroupRef.current = activeGroup;
+
+  const applyStreakUpdate = (
+    targetType: 'dm' | 'group',
+    targetId: string,
+    streak: ChatStreakInfo | null | undefined,
+    opts?: { patBurst?: boolean }
+  ) => {
+    if (!streak) return;
+    const roomKey = `${targetType}:${targetId}`;
+    setStreakByRoom((prev) => ({ ...prev, [roomKey]: streak }));
+    setConversations((prev) =>
+      prev.map((c) => (c.type === targetType && c.id === targetId ? { ...c, streak } : c))
+    );
+    setActiveGroup((prev) =>
+      targetType === 'group' && prev && prev.id === targetId ? { ...prev, streak } : prev
+    );
+    if (opts?.patBurst) {
+      if (patBurstTimersRef.current[roomKey]) clearTimeout(patBurstTimersRef.current[roomKey]);
+      setPatBurstByRoom((prev) => ({ ...prev, [roomKey]: true }));
+      patBurstTimersRef.current[roomKey] = setTimeout(() => {
+        setPatBurstByRoom((prev) => ({ ...prev, [roomKey]: false }));
+      }, 900);
+    }
+  };
 
   const triggerReply = (msg: Message) => {
     setReplyTarget(msg);
@@ -204,8 +249,71 @@ export const ChatView: React.FC<ChatViewProps> = ({
     try {
       const res = await api.getConversations();
       setConversations(res.conversations);
+      setStreakByRoom((prev) => {
+        const next = { ...prev };
+        for (const c of res.conversations) {
+          if (c.streak) {
+            next[`${c.type}:${c.id}`] = c.streak;
+          }
+        }
+        return next;
+      });
     } finally {
       setLoadingList(false);
+    }
+  };
+
+  const silentSyncActiveThread = async () => {
+    const dmPeer = activeDmPeerRef.current;
+    const grp = activeGroupRef.current;
+    if (dmPeer) {
+      const expectedKey = `dm:${dmPeer.id}`;
+      try {
+        const res = await api.getDmMessages(dmPeer.id);
+        if (activeThreadKeyRef.current !== expectedKey) return;
+        setActiveDmPeer(res.peer);
+        setThreadBlocked(res.blocked);
+        setMessages((prev) => {
+          const pendingTemps = prev.filter((m) => m.id.startsWith('temp-'));
+          if (pendingTemps.length === 0) return res.messages;
+          const serverIds = new Set(res.messages.map((m) => m.id));
+          return [...res.messages, ...pendingTemps.filter((t) => !serverIds.has(t.id))];
+        });
+        const rk = res.roomKey || getChatAppearanceRoomKey(currentUser.id, 'dm', res.peer.id);
+        const normalized = normalizeChatAppearance({
+          ...(res.appearance || DEFAULT_CHAT_APPEARANCE),
+          chatThemeId: null,
+        });
+        setAppearanceByRoom((prev) => ({ ...prev, [rk]: normalized }));
+        saveChatAppearance(currentUser.id, normalized, rk);
+        if (res.streak) applyStreakUpdate('dm', res.peer.id, res.streak);
+      } catch {
+        // ignore transient background sync failures
+      }
+    } else if (grp) {
+      const expectedKey = `group:${grp.id}`;
+      try {
+        const res = await api.getGroupMessages(grp.id);
+        if (activeThreadKeyRef.current !== expectedKey) return;
+        setActiveGroup(res.group);
+        setMessages((prev) => {
+          const pendingTemps = prev.filter((m) => m.id.startsWith('temp-'));
+          if (pendingTemps.length === 0) return res.messages;
+          const serverIds = new Set(res.messages.map((m) => m.id));
+          return [...res.messages, ...pendingTemps.filter((t) => !serverIds.has(t.id))];
+        });
+        const rk = res.roomKey || getChatAppearanceRoomKey(currentUser.id, 'group', res.group.id);
+        const normalized = normalizeChatAppearance({
+          ...(res.appearance || DEFAULT_CHAT_APPEARANCE),
+          chatThemeId: null,
+        });
+        setAppearanceByRoom((prev) => ({ ...prev, [rk]: normalized }));
+        saveChatAppearance(currentUser.id, normalized, rk);
+        const streakObj = res.streak || res.group.streak;
+        if (streakObj) applyStreakUpdate('group', res.group.id, streakObj);
+      } catch {
+        // ignore transient background sync failures
+      }
     }
   };
 
@@ -213,6 +321,33 @@ export const ChatView: React.FC<ChatViewProps> = ({
     loadConversations();
     setAppearanceByRoom({});
     setPersonalThemeByRoom({});
+    setStreakByRoom({});
+  }, [currentUser.id]);
+
+  useEffect(() => {
+    const syncAll = () => {
+      void loadConversations();
+      void silentSyncActiveThread();
+    };
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        syncAll();
+      }
+    };
+    window.addEventListener('nz-ws-open', syncAll);
+    window.addEventListener('focus', syncAll);
+    document.addEventListener('visibilitychange', handleVisibility);
+    const interval = setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        syncAll();
+      }
+    }, 5000);
+    return () => {
+      window.removeEventListener('nz-ws-open', syncAll);
+      window.removeEventListener('focus', syncAll);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      clearInterval(interval);
+    };
   }, [currentUser.id]);
 
   const availableAppearanceTargets = useMemo<ChatAppearanceTargetOption[]>(() => {
@@ -427,7 +562,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
   }, [initialDmPeer?.id, initialDraftText]);
 
   const openDm = async (peer: Player) => {
-    activeThreadKeyRef.current = `dm:${peer.id}`;
+    const expectedKey = `dm:${peer.id}`;
+    activeThreadKeyRef.current = expectedKey;
     setActiveGroup(null);
     setActiveDmPeer(peer);
     setAppearanceTargetOverride(null);
@@ -438,6 +574,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
     setLoadingThread(true);
     try {
       const res = await api.getDmMessages(peer.id);
+      if (activeThreadKeyRef.current !== expectedKey) return;
       setActiveDmPeer(res.peer);
       setMessages(res.messages);
       setThreadBlocked(res.blocked);
@@ -448,14 +585,18 @@ export const ChatView: React.FC<ChatViewProps> = ({
       });
       setAppearanceByRoom((prev) => ({ ...prev, [rk]: normalized }));
       saveChatAppearance(currentUser.id, normalized, rk);
+      if (res.streak) applyStreakUpdate('dm', res.peer.id, res.streak);
       loadConversations();
     } finally {
-      setLoadingThread(false);
+      if (activeThreadKeyRef.current === expectedKey) {
+        setLoadingThread(false);
+      }
     }
   };
 
   const openGroup = async (group: ChatGroup) => {
-    activeThreadKeyRef.current = `group:${group.id}`;
+    const expectedKey = `group:${group.id}`;
+    activeThreadKeyRef.current = expectedKey;
     setActiveDmPeer(null);
     setActiveGroup(group);
     setAppearanceTargetOverride(null);
@@ -467,6 +608,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
     setLoadingThread(true);
     try {
       const res = await api.getGroupMessages(group.id);
+      if (activeThreadKeyRef.current !== expectedKey) return;
       setActiveGroup(res.group);
       setMessages(res.messages);
       const rk = res.roomKey || getChatAppearanceRoomKey(currentUser.id, 'group', res.group.id);
@@ -476,8 +618,12 @@ export const ChatView: React.FC<ChatViewProps> = ({
       });
       setAppearanceByRoom((prev) => ({ ...prev, [rk]: normalized }));
       saveChatAppearance(currentUser.id, normalized, rk);
+      const streakObj = res.streak || res.group.streak;
+      if (streakObj) applyStreakUpdate('group', res.group.id, streakObj);
     } finally {
-      setLoadingThread(false);
+      if (activeThreadKeyRef.current === expectedKey) {
+        setLoadingThread(false);
+      }
     }
   };
 
@@ -614,6 +760,12 @@ export const ChatView: React.FC<ChatViewProps> = ({
         setAppearanceByRoom((prev) => ({ ...prev, [rk]: normalized }));
         saveChatAppearance(currentUser.id, normalized, rk);
       }
+    } else if (event === 'chat:streak_updated' && payload?.target_type && payload?.target_id && payload?.streak) {
+      const tType: 'dm' | 'group' = payload.target_type === 'group' ? 'group' : 'dm';
+      const tId = String(payload.target_id);
+      applyStreakUpdate(tType, tId, payload.streak as ChatStreakInfo, {
+        patBurst: Boolean(payload.pet_patted_by),
+      });
     }
   }, [wsEvents?.seq]);
 
@@ -694,6 +846,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
     return () => {
       if (stopTypingEmitTimerRef.current) clearTimeout(stopTypingEmitTimerRef.current);
       Object.values(typingTimersRef.current).forEach((t) => clearTimeout(t));
+      Object.values(patBurstTimersRef.current).forEach((t) => clearTimeout(t));
       recordingCancelRef.current = true;
       try {
         if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
@@ -813,6 +966,9 @@ export const ChatView: React.FC<ChatViewProps> = ({
           if (withoutTemp.some((m) => m.id === res.message.id)) return withoutTemp;
           return [...withoutTemp, res.message];
         });
+      }
+      if (res.streak) {
+        applyStreakUpdate(targetGroupId ? 'group' : 'dm', targetGroupId || targetReceiverId!, res.streak);
       }
       loadConversations();
     } catch (err: any) {
@@ -1025,6 +1181,9 @@ export const ChatView: React.FC<ChatViewProps> = ({
           return [...withoutTemp, res.message];
         });
       }
+      if (res.streak) {
+        applyStreakUpdate(targetGroupId ? 'group' : 'dm', targetGroupId || targetReceiverId!, res.streak);
+      }
       loadConversations();
     } catch (err: any) {
       setMessages((prev) => prev.filter((m) => m.id !== tempId));
@@ -1150,6 +1309,57 @@ export const ChatView: React.FC<ChatViewProps> = ({
     }
   };
 
+  const handlePatStreak = async () => {
+    if (!streakSheetTarget || pattingStreak) return;
+    setPattingStreak(true);
+    try {
+      const res = await api.patChatStreak({
+        target_type: streakSheetTarget.type,
+        target_id: streakSheetTarget.id,
+      });
+      if (res.streak) {
+        applyStreakUpdate(streakSheetTarget.type, streakSheetTarget.id, res.streak, { patBurst: true });
+      }
+    } catch {
+      // ignore transient error
+    } finally {
+      setPattingStreak(false);
+    }
+  };
+
+  const handleRestoreStreak = async () => {
+    if (!streakSheetTarget || restoringStreak) return;
+    setRestoringStreak(true);
+    setRestoreStreakError(null);
+    try {
+      const res = await api.restoreChatStreak({
+        target_type: streakSheetTarget.type,
+        target_id: streakSheetTarget.id,
+      });
+      if (res.streak) {
+        applyStreakUpdate(streakSheetTarget.type, streakSheetTarget.id, res.streak);
+      }
+      void loadConversations();
+    } catch (err: any) {
+      setRestoreStreakError(err?.message || 'Gagal memulihkan api streak.');
+    } finally {
+      setRestoringStreak(false);
+    }
+  };
+
+  const streakSheetRoomKey = streakSheetTarget
+    ? `${streakSheetTarget.type}:${streakSheetTarget.id}`
+    : null;
+  const activeSheetStreak: ChatStreakInfo | null = streakSheetTarget
+    ? streakByRoom[streakSheetRoomKey!] ||
+      conversations.find(
+        (c) => c.type === streakSheetTarget.type && c.id === streakSheetTarget.id
+      )?.streak ||
+      (streakSheetTarget.type === 'group' && activeGroup?.id === streakSheetTarget.id
+        ? activeGroup.streak || null
+        : null)
+    : null;
+
   const filteredConversations = useMemo(() => {
     if (filterTab === 'all') return conversations;
     return conversations.filter((c) => c.type === filterTab);
@@ -1168,6 +1378,11 @@ export const ChatView: React.FC<ChatViewProps> = ({
       (c) => c.type === activeTargetType && c.id === activeTargetId && c.is_pinned
     );
     const activePinKey = `${activeTargetType}:${activeTargetId}`;
+    const activeThreadStreak: ChatStreakInfo | null =
+      streakByRoom[activePinKey] ||
+      (activeGroup?.streak ??
+        conversations.find((c) => c.type === activeTargetType && c.id === activeTargetId)?.streak) ||
+      null;
 
     return (
       <div className="fixed inset-0 z-40 flex justify-center" style={{ background: 'var(--nz-bg)' }}>
@@ -1184,7 +1399,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
             className="h-14 px-2.5 border-b flex items-center justify-between gap-2 shrink-0 nz-glass-bar"
             style={{ borderColor: 'var(--nz-border)' }}
           >
-            <div className="flex items-center gap-2 min-w-0">
+            <div className="flex items-center gap-2 flex-1 min-w-0">
               <button
                 type="button"
                 onClick={() => {
@@ -1280,7 +1495,18 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   >
                     <Users className="w-4 h-4" style={{ color: 'var(--nz-text-muted)' }} strokeWidth={1.5} />
                   </div>
-                  <div className="min-w-0">
+                  <div className="flex flex-col justify-center min-w-0 leading-tight">
+                    <GroupStreakAboveName
+                      streak={activeThreadStreak}
+                      onClick={() => {
+                        setRestoreStreakError(null);
+                        setStreakSheetTarget({
+                          type: 'group',
+                          id: activeGroup.id,
+                          title: activeGroup.name || 'Grup',
+                        });
+                      }}
+                    />
                     <div
                       className="font-display text-[14px] font-bold truncate"
                       style={{ color: 'var(--nz-text)' }}
@@ -1305,6 +1531,25 @@ export const ChatView: React.FC<ChatViewProps> = ({
             </div>
 
             <div className="flex items-center gap-0.5 shrink-0 relative">
+              {activeDmPeer &&
+                !activeDmPeer.has_blocked_me &&
+                activeThreadStreak &&
+                (activeThreadStreak.is_active || activeThreadStreak.can_restore) && (
+                  <DmHeaderMochiButton
+                    streak={activeThreadStreak}
+                    patBurst={Boolean(patBurstByRoom[activePinKey])}
+                    onClick={() => {
+                      setRestoreStreakError(null);
+                      setStreakSheetTarget({
+                        type: 'dm',
+                        id: activeDmPeer.id,
+                        title: activeDmPeer.name || `@${activeDmPeer.username}`,
+                        peerUsername: activeDmPeer.username,
+                      });
+                    }}
+                  />
+                )}
+
               {activeGroup && (
                 <button
                   type="button"
@@ -1440,6 +1685,43 @@ export const ChatView: React.FC<ChatViewProps> = ({
               )}
             </div>
           </div>
+
+          {/* Broken Streak 1-Tap Restore Nudge */}
+          {activeThreadStreak?.can_restore && !threadBlocked && (
+            <button
+              type="button"
+              onClick={() => {
+                setRestoreStreakError(null);
+                setStreakSheetTarget({
+                  type: activeTargetType,
+                  id: activeTargetId,
+                  title: activeDmPeer
+                    ? activeDmPeer.name || `@${activeDmPeer.username}`
+                    : activeGroup?.name || 'Grup',
+                  peerUsername: activeDmPeer?.username,
+                });
+              }}
+              className="px-3.5 py-2 border-b flex items-center justify-between gap-2 text-left shrink-0 nz-press"
+              style={{
+                borderColor: 'var(--nz-border)',
+                background: 'color-mix(in srgb, #FF6B2C 12%, var(--nz-card))',
+              }}
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                {activeTargetType === 'dm' ? (
+                  <MochiStreakPetSvg streak={activeThreadStreak} size={24} />
+                ) : (
+                  <RotateCcw className="w-3.5 h-3.5 text-[#FF7A2F] shrink-0" />
+                )}
+                <span className="text-[12px] font-medium truncate" style={{ color: 'var(--nz-text)' }}>
+                  Api streak {activeThreadStreak.broken_streak} padam · Pulihkan gratis
+                </span>
+              </div>
+              <span className="text-[11px] font-bold tabular-nums shrink-0 text-[#FF7A2F]">
+                Sisa {activeThreadStreak.monthly_restore_remaining}/5
+              </span>
+            </button>
+          )}
 
           {/* Messages Feed */}
           <div
@@ -2136,6 +2418,20 @@ export const ChatView: React.FC<ChatViewProps> = ({
               }}
             />
           )}
+          {streakSheetTarget && activeSheetStreak && (
+            <ChatStreakDetailSheet
+              streak={activeSheetStreak}
+              title={streakSheetTarget.title}
+              peerUsername={streakSheetTarget.peerUsername}
+              patting={pattingStreak}
+              patBurst={Boolean(patBurstByRoom[streakSheetRoomKey!])}
+              restoring={restoringStreak}
+              restoreError={restoreStreakError}
+              onPat={handlePatStreak}
+              onRestore={handleRestoreStreak}
+              onClose={() => setStreakSheetTarget(null)}
+            />
+          )}
         </div>
       </div>
     );
@@ -2287,6 +2583,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
               const pinKey = `${item.type}:${item.id}`;
               const isPinned = Boolean(item.is_pinned);
               const menuOpen = openInboxMenuKey === pinKey;
+              const roomStreak = item.streak || streakByRoom[pinKey] || null;
 
               return (
                 <div
@@ -2336,24 +2633,81 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   )}
 
                   <div className="flex-1 min-w-0">
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        {isPinned && (
-                          <Pin
-                            className="w-3.5 h-3.5 shrink-0"
-                            style={{ color: 'var(--nz-accent-text)' }}
-                            strokeWidth={2}
+                    <div className="flex items-end justify-between gap-2">
+                      <div className="flex flex-col items-start min-w-0 flex-1">
+                        {item.type === 'group' && (
+                          <GroupStreakAboveName
+                            streak={roomStreak}
+                            compact
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setRestoreStreakError(null);
+                              setStreakSheetTarget({
+                                type: 'group',
+                                id: item.id,
+                                title: title || 'Grup',
+                              });
+                            }}
                           />
                         )}
-                        <span
-                          className="font-display text-[14px] font-bold truncate"
-                          style={{ color: 'var(--nz-text)' }}
-                        >
-                          <AppleEmojiText text={title || 'Obrolan'} size={15} />
-                        </span>
-                        {item.type === 'dm' && !isMaskedBlockedPeer && item.peer?.is_owner && (
-                          <OwnerBadge compact />
-                        )}
+                        <div className="flex items-center gap-1.5 min-w-0 max-w-full">
+                          {isPinned && (
+                            <Pin
+                              className="w-3.5 h-3.5 shrink-0"
+                              style={{ color: 'var(--nz-accent-text)' }}
+                              strokeWidth={2}
+                            />
+                          )}
+                          <span
+                            className="font-display text-[14px] font-bold truncate"
+                            style={{ color: 'var(--nz-text)' }}
+                          >
+                            <AppleEmojiText text={title || 'Obrolan'} size={15} />
+                          </span>
+                          {item.type === 'dm' && !isMaskedBlockedPeer && item.peer?.is_owner && (
+                            <OwnerBadge compact />
+                          )}
+                          {item.type === 'dm' &&
+                            !isMaskedBlockedPeer &&
+                            roomStreak &&
+                            (roomStreak.is_active || roomStreak.can_restore) && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setRestoreStreakError(null);
+                                  setStreakSheetTarget({
+                                    type: 'dm',
+                                    id: item.id,
+                                    title: title || 'Obrolan',
+                                    peerUsername: item.peer?.username,
+                                  });
+                                }}
+                                className="inline-flex items-center gap-1 shrink-0 hover:opacity-85 transition-opacity"
+                                aria-label={`Detail streak ${roomStreak.display_streak} hari`}
+                              >
+                                <MochiStreakPetSvg
+                                  streak={roomStreak}
+                                  size={22}
+                                  patBurst={Boolean(patBurstByRoom[pinKey])}
+                                />
+                                <span
+                                  className="text-[11px] font-extrabold tabular-nums"
+                                  style={{
+                                    color: roomStreak.can_restore
+                                      ? 'var(--nz-text-muted)'
+                                      : roomStreak.streak_count >= 200
+                                        ? '#FBBF24'
+                                        : '#FF7A2F',
+                                  }}
+                                >
+                                  {roomStreak.can_restore
+                                    ? `${roomStreak.broken_streak}!`
+                                    : roomStreak.display_streak}
+                                </span>
+                              </button>
+                            )}
+                        </div>
                       </div>
                       {last && (
                         <span className="text-[11px] shrink-0" style={{ color: 'var(--nz-text-muted)' }}>
@@ -2710,6 +3064,20 @@ export const ChatView: React.FC<ChatViewProps> = ({
               setAppearanceSheetOpen(false);
               setAppearanceTargetOverride(null);
             }}
+          />
+        )}
+        {streakSheetTarget && activeSheetStreak && (
+          <ChatStreakDetailSheet
+            streak={activeSheetStreak}
+            title={streakSheetTarget.title}
+            peerUsername={streakSheetTarget.peerUsername}
+            patting={pattingStreak}
+            patBurst={Boolean(patBurstByRoom[streakSheetRoomKey!])}
+            restoring={restoringStreak}
+            restoreError={restoreStreakError}
+            onPat={handlePatStreak}
+            onRestore={handleRestoreStreak}
+            onClose={() => setStreakSheetTarget(null)}
           />
         )}
       </div>

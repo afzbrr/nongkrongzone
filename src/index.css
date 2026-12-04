@@ -1409,9 +1409,121 @@
   transform: scale(0.96);
 }
 
+@keyframes mochi-bounce {
+  0%, 100% {
+    transform: translateY(0px) scaleY(1) scaleX(1);
+  }
+  45% {
+    transform: translateY(-4px) scaleY(1.04) scaleX(0.97);
+  }
+  75% {
+    transform: translateY(1px) scaleY(0.95) scaleX(1.05);
+  }
+}
+
+@keyframes mochi-sway {
+  0%, 100% {
+    transform: translateY(0px) rotate(-2deg);
+  }
+  50% {
+    transform: translateY(-2.5px) rotate(2deg);
+  }
+}
+
+@keyframes mochi-pat-pop {
+  0% {
+    transform: scale(1);
+  }
+  30% {
+    transform: scale(1.18, 0.84) translateY(3px);
+  }
+  65% {
+    transform: scale(0.94, 1.1) translateY(-6px);
+  }
+  100% {
+    transform: scale(1) translateY(0px);
+  }
+}
+
+@keyframes mochi-sad-wobble {
+  0%, 100% {
+    transform: rotate(-1.5deg) translateY(0px);
+  }
+  50% {
+    transform: rotate(1.5deg) translateY(1px);
+  }
+}
+
+@keyframes mochi-blink {
+  0%, 88%, 100% {
+    transform: scaleY(1);
+  }
+  94% {
+    transform: scaleY(0.12);
+  }
+}
+
+@keyframes flame-flicker {
+  0%, 100% {
+    transform: scale(1) rotate(-2deg);
+  }
+  50% {
+    transform: scale(1.08) rotate(3deg);
+  }
+}
+
+@keyframes mochi-wings-flap {
+  0%, 100% {
+    transform: scaleX(1) translateY(0px);
+  }
+  50% {
+    transform: scaleX(1.08) translateY(-2px);
+  }
+}
+
+.nz-mochi-bounce {
+  animation: mochi-bounce 2.2s ease-in-out infinite;
+}
+
+.nz-mochi-sway {
+  animation: mochi-sway 2.8s ease-in-out infinite;
+}
+
+.nz-mochi-pat {
+  animation: mochi-pat-pop 0.55s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.nz-mochi-sad {
+  animation: mochi-sad-wobble 3.2s ease-in-out infinite;
+}
+
+.nz-mochi-blink {
+  animation: mochi-blink 3.6s ease-in-out infinite;
+}
+
+.nz-flame-flicker {
+  animation: flame-flicker 1.45s ease-in-out infinite;
+}
+
+.nz-mochi-wings {
+  animation: mochi-wings-flap 1.2s ease-in-out infinite;
+}
+
+.nz-mochi-heart {
+  animation: heart-bounce 1.6s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .nz-sheet-enter,
-  .nz-modal-enter {
+  .nz-modal-enter,
+  .nz-mochi-bounce,
+  .nz-mochi-sway,
+  .nz-mochi-pat,
+  .nz-mochi-sad,
+  .nz-mochi-blink,
+  .nz-flame-flicker,
+  .nz-mochi-wings,
+  .nz-mochi-heart {
     animation: none !important;
   }
 }
