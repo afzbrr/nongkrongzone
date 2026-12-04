@@ -74,6 +74,7 @@ export const StoreView: React.FC<StoreViewProps> = ({
   }, [initialSubTab]);
   const [giftCategory, setGiftCategory] = useState<string>('Semua');
   const [bagCounts, setBagCounts] = useState<Record<string, number>>({});
+  const [hiddenGiftIds, setHiddenGiftIds] = useState<Set<string>>(new Set());
   const [buyingGiftId, setBuyingGiftId] = useState<string | null>(null);
   const [buyTargetGift, setBuyTargetGift] = useState<GiftItem | null>(null);
   const [buyMode, setBuyMode] = useState<'self' | 'friend'>('self');
@@ -94,23 +95,35 @@ export const StoreView: React.FC<StoreViewProps> = ({
   }, []);
 
   const loadGiftCatalog = useCallback(async () => {
-    if (currentUser.is_guest) return;
     try {
       const res = await api.getGiftCatalog();
       setBagCounts(res.bagCounts || {});
+      setHiddenGiftIds(new Set(Array.isArray(res.hiddenGiftIds) ? res.hiddenGiftIds : []));
     } catch {
       // Ignore transient errors
     }
-  }, [currentUser.is_guest]);
+  }, []);
 
   useEffect(() => {
     loadGiftCatalog();
+  }, [loadGiftCatalog, currentUser.is_guest]);
+
+  useEffect(() => {
+    const onWsEvent = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ event?: string }>)?.detail;
+      if (detail?.event === 'catalog:updated') {
+        loadGiftCatalog();
+      }
+    };
+    window.addEventListener('nz-ws-event', onWsEvent);
+    return () => window.removeEventListener('nz-ws-event', onWsEvent);
   }, [loadGiftCatalog]);
 
   const filteredGifts = useMemo(() => {
-    if (giftCategory === 'Semua') return GIFT_CATALOG;
-    return GIFT_CATALOG.filter((g) => g.category === giftCategory);
-  }, [giftCategory]);
+    const visible = GIFT_CATALOG.filter((g) => !hiddenGiftIds.has(g.id));
+    if (giftCategory === 'Semua') return visible;
+    return visible.filter((g) => g.category === giftCategory);
+  }, [giftCategory, hiddenGiftIds]);
 
   const friendSuggestions = useMemo(() => {
     const q = friendUsername.trim().toLowerCase().replace(/^@/, '');

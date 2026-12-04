@@ -5,21 +5,26 @@ import {
   Camera,
   Check,
   Clock,
+  Disc3,
   FileText,
   Film,
   Link2,
   Music,
+  Pause,
+  Play,
   Smile,
   Upload,
   X,
 } from 'lucide-react';
-import type { Player, Post } from '../types';
+import type { Player, Post, ProfileSong } from '../types';
 import { api, uploadMediaFile } from '../services/api';
 import { THEMES } from '../context/ThemeContext';
 import { useKnownUsers } from '../context/KnownUsersContext';
+import { audioController, useGlobalAudioState } from '../utils/audioController';
 import { AppleEmojiText } from './AppleEmoji';
 import { AppleEmojiPicker } from './AppleEmojiPicker';
 import { Avatar } from './Avatar';
+import { MusicPickerModal } from './MusicPickerModal';
 import { MediaVideoPlayer } from './PostMedia';
 import { RichCaption } from './RichCaption';
 
@@ -86,6 +91,8 @@ export const CreateModal: React.FC<CreateModalProps> = ({
   const [postMediaUrl, setPostMediaUrl] = useState('');
   const [urlInput, setUrlInput] = useState('');
   const [showUrlInput, setShowUrlInput] = useState(false);
+  const [postSong, setPostSong] = useState<ProfileSong | null>(null);
+  const [musicPickerTarget, setMusicPickerTarget] = useState<'post' | 'story' | null>(null);
 
   // Story state
   const [storyKind, setStoryKind] = useState<MediaChoice>('text');
@@ -93,22 +100,19 @@ export const CreateModal: React.FC<CreateModalProps> = ({
   const [storyText, setStoryText] = useState('');
   const [selectedThemeId, setSelectedThemeId] = useState(THEMES[0].id);
   const [durationHours, setDurationHours] = useState<StoryDurationHours>(24);
-  const [showMusic, setShowMusic] = useState(false);
-  const [songTitle, setSongTitle] = useState('');
-  const [songArtist, setSongArtist] = useState('');
-  const [songUrl, setSongUrl] = useState('');
+  const [storySong, setStorySong] = useState<ProfileSong | null>(null);
 
   const [uploading, setUploading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [postEmojiOpen, setPostEmojiOpen] = useState(false);
   const [storyEmojiOpen, setStoryEmojiOpen] = useState(false);
+  const audioState = useGlobalAudioState();
 
   const postImageRef = useRef<HTMLInputElement | null>(null);
   const postVideoRef = useRef<HTMLInputElement | null>(null);
   const storyImageRef = useRef<HTMLInputElement | null>(null);
   const storyVideoRef = useRef<HTMLInputElement | null>(null);
-  const songFileRef = useRef<HTMLInputElement | null>(null);
 
   const { registerPlayers, resolveCanonicalUsername } = useKnownUsers();
   const [livePlayers, setLivePlayers] = useState<Player[]>([]);
@@ -324,24 +328,12 @@ export const CreateModal: React.FC<CreateModalProps> = ({
     }
   };
 
-  const handleUploadSongFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setUploading(true);
-    setError(null);
-    try {
-      const res = await uploadMediaFile(file);
-      setSongUrl(res.url);
-      if (!songTitle) {
-        setSongTitle(file.name.replace(/\.[^.]+$/, ''));
-      }
-    } catch (err: any) {
-      setError(err?.message || 'Gagal mengunggah audio');
-    } finally {
-      setUploading(false);
-      e.target.value = '';
-    }
-  };
+  useEffect(() => {
+    return () => {
+      audioController.pause('composer:post');
+      audioController.pause('composer:story');
+    };
+  }, []);
 
   const handleApplyUrl = () => {
     const trimmed = urlInput.trim();
@@ -356,11 +348,21 @@ export const CreateModal: React.FC<CreateModalProps> = ({
     if (submitting || uploading) return;
     setError(null);
     setSubmitting(true);
+    audioController.pause('composer:post');
+    audioController.pause('composer:story');
 
     try {
       if (mode === 'post') {
         let createdRes: { post: Post };
         const tagged = extractTaggedUsernames(caption.trim());
+        const songPayload = postSong?.song_url
+          ? {
+              song_title: postSong.song_title,
+              song_artist: postSong.song_artist,
+              song_url: postSong.song_url,
+              song_cover_url: postSong.song_cover_url || undefined,
+            }
+          : {};
         if (postKind === 'text') {
           if (!caption.trim()) {
             setError('Tulis isi postingan terlebih dahulu');
@@ -372,6 +374,7 @@ export const CreateModal: React.FC<CreateModalProps> = ({
             media_urls: [],
             media_type: 'text',
             ...(tagged.length > 0 ? { tagged_usernames: tagged } : {}),
+            ...songPayload,
           });
         } else {
           if (!postMediaUrl.trim()) {
@@ -385,11 +388,20 @@ export const CreateModal: React.FC<CreateModalProps> = ({
             media_type: postKind,
             text_position: textPosition,
             ...(tagged.length > 0 ? { tagged_usernames: tagged } : {}),
+            ...songPayload,
           });
         }
         onCreatedPost(createdRes.post);
         onClose();
       } else {
+        const storySongPayload = storySong?.song_url
+          ? {
+              song_title: storySong.song_title,
+              song_artist: storySong.song_artist,
+              song_url: storySong.song_url,
+              song_cover_url: storySong.song_cover_url || undefined,
+            }
+          : {};
         if (storyKind === 'text') {
           if (!storyText.trim()) {
             setError('Tulis teks story terlebih dahulu');
@@ -403,9 +415,7 @@ export const CreateModal: React.FC<CreateModalProps> = ({
             caption: storyText.trim(),
             bg_color: selectedTheme.bg,
             duration_hours: durationHours,
-            song_title: songTitle.trim() || undefined,
-            song_artist: songArtist.trim() || undefined,
-            song_url: songUrl.trim() || undefined,
+            ...storySongPayload,
           });
         } else {
           if (!storyMediaUrl.trim()) {
@@ -420,9 +430,7 @@ export const CreateModal: React.FC<CreateModalProps> = ({
             caption: storyText.trim() || undefined,
             bg_color: '#000000',
             duration_hours: durationHours,
-            song_title: songTitle.trim() || undefined,
-            song_artist: songArtist.trim() || undefined,
-            song_url: songUrl.trim() || undefined,
+            ...storySongPayload,
           });
         }
         onCreatedStory();
@@ -855,6 +863,99 @@ export const CreateModal: React.FC<CreateModalProps> = ({
                     </button>
                   </div>
                 )}
+
+                {/* Post Song Selector */}
+                {postSong ? (
+                  <div
+                    className="p-2.5 rounded-[16px] border flex items-center gap-2.5"
+                    style={{
+                      background: 'color-mix(in srgb, var(--nz-accent) 10%, var(--nz-elevated))',
+                      borderColor: 'color-mix(in srgb, var(--nz-accent) 36%, var(--nz-border))',
+                    }}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => void audioController.toggle('composer:post', postSong.song_url)}
+                      className="relative w-10 h-10 rounded-[10px] overflow-hidden shrink-0 flex items-center justify-center border"
+                      style={{ background: 'var(--nz-card)', borderColor: 'var(--nz-border)' }}
+                      aria-label="Putar lagu postingan"
+                    >
+                      {postSong.song_cover_url ? (
+                        <img
+                          src={postSong.song_cover_url}
+                          alt={postSong.song_title}
+                          className="w-full h-full object-cover"
+                          referrerPolicy="no-referrer"
+                        />
+                      ) : (
+                        <Disc3
+                          className={`w-4 h-4 ${
+                            audioState.activeKey === 'composer:post' && audioState.isPlaying ? 'animate-spin' : ''
+                          }`}
+                          style={{ color: 'var(--nz-accent-text)' }}
+                        />
+                      )}
+                      <span className="absolute inset-0 bg-black/35 flex items-center justify-center text-white">
+                        {audioState.activeKey === 'composer:post' && audioState.isPlaying ? (
+                          <Pause className="w-3.5 h-3.5 fill-current" />
+                        ) : (
+                          <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
+                        )}
+                      </span>
+                    </button>
+                    <div className="min-w-0 flex-1">
+                      <div className="text-[12.5px] font-bold truncate" style={{ color: 'var(--nz-text)' }}>
+                        {postSong.song_title}
+                      </div>
+                      <div className="text-[11px] truncate" style={{ color: 'var(--nz-text-muted)' }}>
+                        {postSong.song_artist} · Terdengar untuk semua
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setMusicPickerTarget('post')}
+                      className="px-2.5 py-1 rounded-[10px] text-[11px] font-bold border nz-press"
+                      style={{
+                        background: 'var(--nz-card)',
+                        borderColor: 'var(--nz-border)',
+                        color: 'var(--nz-text)',
+                      }}
+                    >
+                      Ganti
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        audioController.pause('composer:post');
+                        setPostSong(null);
+                      }}
+                      className="w-7 h-7 rounded-full flex items-center justify-center"
+                      style={{ background: 'var(--nz-card)', color: 'var(--nz-text-muted)' }}
+                      aria-label="Hapus lagu postingan"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setMusicPickerTarget('post')}
+                    className="h-10 px-3.5 rounded-[14px] border flex items-center justify-between gap-2 text-[12.5px] font-semibold nz-press"
+                    style={{
+                      background: 'var(--nz-elevated)',
+                      borderColor: 'var(--nz-border)',
+                      color: 'var(--nz-text)',
+                    }}
+                  >
+                    <span className="flex items-center gap-2">
+                      <Music className="w-4 h-4" style={{ color: 'var(--nz-accent-text)' }} />
+                      <span>Tambah Lagu Musik (Opsional)</span>
+                    </span>
+                    <span className="text-[11px]" style={{ color: 'var(--nz-accent-text)' }}>
+                      Pilih Lagu
+                    </span>
+                  </button>
+                )}
               </>
             ) : (
               <>
@@ -1275,84 +1376,98 @@ export const CreateModal: React.FC<CreateModalProps> = ({
                   </div>
                 </div>
 
-                {/* Optional Collapsible Music Section */}
-                <div>
+                {/* Story Music Picker Section */}
+                {storySong ? (
+                  <div
+                    className="p-2.5 rounded-[16px] border flex items-center gap-2.5"
+                    style={{
+                      background: 'color-mix(in srgb, var(--nz-accent) 10%, var(--nz-elevated))',
+                      borderColor: 'color-mix(in srgb, var(--nz-accent) 36%, var(--nz-border))',
+                    }}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => void audioController.toggle('composer:story', storySong.song_url)}
+                      className="relative w-10 h-10 rounded-[10px] overflow-hidden shrink-0 flex items-center justify-center border"
+                      style={{ background: 'var(--nz-card)', borderColor: 'var(--nz-border)' }}
+                      aria-label="Putar lagu story"
+                    >
+                      {storySong.song_cover_url ? (
+                        <img
+                          src={storySong.song_cover_url}
+                          alt={storySong.song_title}
+                          className="w-full h-full object-cover"
+                          referrerPolicy="no-referrer"
+                        />
+                      ) : (
+                        <Disc3
+                          className={`w-4 h-4 ${
+                            audioState.activeKey === 'composer:story' && audioState.isPlaying ? 'animate-spin' : ''
+                          }`}
+                          style={{ color: 'var(--nz-accent-text)' }}
+                        />
+                      )}
+                      <span className="absolute inset-0 bg-black/35 flex items-center justify-center text-white">
+                        {audioState.activeKey === 'composer:story' && audioState.isPlaying ? (
+                          <Pause className="w-3.5 h-3.5 fill-current" />
+                        ) : (
+                          <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
+                        )}
+                      </span>
+                    </button>
+                    <div className="min-w-0 flex-1">
+                      <div className="text-[12.5px] font-bold truncate" style={{ color: 'var(--nz-text)' }}>
+                        {storySong.song_title}
+                      </div>
+                      <div className="text-[11px] truncate" style={{ color: 'var(--nz-text-muted)' }}>
+                        {storySong.song_artist} · Musik Story
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setMusicPickerTarget('story')}
+                      className="px-2.5 py-1 rounded-[10px] text-[11px] font-bold border nz-press"
+                      style={{
+                        background: 'var(--nz-card)',
+                        borderColor: 'var(--nz-border)',
+                        color: 'var(--nz-text)',
+                      }}
+                    >
+                      Ganti
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        audioController.pause('composer:story');
+                        setStorySong(null);
+                      }}
+                      className="w-7 h-7 rounded-full flex items-center justify-center"
+                      style={{ background: 'var(--nz-card)', color: 'var(--nz-text-muted)' }}
+                      aria-label="Hapus musik story"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ) : (
                   <button
                     type="button"
-                    onClick={() => setShowMusic((v) => !v)}
-                    className="text-[12px] font-semibold flex items-center gap-1.5 py-1 hover:underline"
-                    style={{ color: 'var(--nz-accent-text)' }}
+                    onClick={() => setMusicPickerTarget('story')}
+                    className="h-10 px-3.5 rounded-[14px] border flex items-center justify-between gap-2 text-[12.5px] font-semibold nz-press"
+                    style={{
+                      background: 'var(--nz-elevated)',
+                      borderColor: 'var(--nz-border)',
+                      color: 'var(--nz-text)',
+                    }}
                   >
-                    <Music className="w-3.5 h-3.5" strokeWidth={1.75} />
-                    <span>{showMusic ? 'Tutup Musik Story' : '+ Tambah Musik Story (Opsional)'}</span>
+                    <span className="flex items-center gap-2">
+                      <Music className="w-4 h-4" style={{ color: 'var(--nz-accent-text)' }} />
+                      <span>Tambah Musik Story (Opsional)</span>
+                    </span>
+                    <span className="text-[11px]" style={{ color: 'var(--nz-accent-text)' }}>
+                      Pilih Lagu
+                    </span>
                   </button>
-
-                  {showMusic && (
-                    <div
-                      className="mt-2 p-3.5 rounded-[16px] border flex flex-col gap-2.5"
-                      style={{ background: 'var(--nz-elevated)', borderColor: 'var(--nz-border)' }}
-                    >
-                      <div className="flex items-center justify-between">
-                        <span className="text-[12px] font-semibold" style={{ color: 'var(--nz-text)' }}>
-                          Musik Latar
-                        </span>
-                        <input
-                          ref={songFileRef}
-                          type="file"
-                          accept="audio/*"
-                          onChange={handleUploadSongFile}
-                          className="hidden"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => songFileRef.current?.click()}
-                          className="text-[11.5px] font-semibold hover:underline"
-                          style={{ color: 'var(--nz-accent-text)' }}
-                        >
-                          Upload Audio
-                        </button>
-                      </div>
-                      <div className="grid grid-cols-2 gap-2">
-                        <input
-                          type="text"
-                          value={songTitle}
-                          onChange={(e) => setSongTitle(e.target.value)}
-                          placeholder="Judul lagu"
-                          className="border rounded-[10px] px-3 py-2 text-[12px] focus:outline-none"
-                          style={{
-                            background: 'var(--nz-card)',
-                            borderColor: 'var(--nz-border)',
-                            color: 'var(--nz-text)',
-                          }}
-                        />
-                        <input
-                          type="text"
-                          value={songArtist}
-                          onChange={(e) => setSongArtist(e.target.value)}
-                          placeholder="Artis"
-                          className="border rounded-[10px] px-3 py-2 text-[12px] focus:outline-none"
-                          style={{
-                            background: 'var(--nz-card)',
-                            borderColor: 'var(--nz-border)',
-                            color: 'var(--nz-text)',
-                          }}
-                        />
-                      </div>
-                      <input
-                        type="url"
-                        value={songUrl}
-                        onChange={(e) => setSongUrl(e.target.value)}
-                        placeholder="URL audio (.mp3 / .m4a)"
-                        className="border rounded-[10px] px-3 py-2 text-[12px] focus:outline-none"
-                        style={{
-                          background: 'var(--nz-card)',
-                          borderColor: 'var(--nz-border)',
-                          color: 'var(--nz-text)',
-                        }}
-                      />
-                    </div>
-                  )}
-                </div>
+                )}
               </>
             )}
           </div>
@@ -1384,6 +1499,20 @@ export const CreateModal: React.FC<CreateModalProps> = ({
           </div>
         </form>
       </div>
+
+      <MusicPickerModal
+        open={musicPickerTarget !== null}
+        title={musicPickerTarget === 'post' ? 'Pilih Lagu Postingan' : 'Pilih Lagu Story'}
+        initialTrack={musicPickerTarget === 'post' ? postSong : storySong}
+        onClose={() => setMusicPickerTarget(null)}
+        onSelect={(track) => {
+          if (musicPickerTarget === 'post') {
+            setPostSong(track);
+          } else {
+            setStorySong(track);
+          }
+        }}
+      />
     </div>
   );
 };

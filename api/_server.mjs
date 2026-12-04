@@ -46,6 +46,8 @@ var REQUIRED_CHANNEL_URL = "https://t.me/infonongkrongzone";
 var channelMemberCache = /* @__PURE__ */ new Map();
 var gateStatusCache = /* @__PURE__ */ new Map();
 var bordersCatalogCache = null;
+var catalogStateCache = null;
+var playerSongCache = /* @__PURE__ */ new Map();
 var ownerRowCache = null;
 var playerAuthRowCache = /* @__PURE__ */ new Map();
 var blockedSetCache = /* @__PURE__ */ new Map();
@@ -57,6 +59,10 @@ function invalidatePlayerAuthCache(playerId) {
   } else {
     playerAuthRowCache.clear();
   }
+}
+function invalidateCatalogStateCache() {
+  catalogStateCache = null;
+  bordersCatalogCache = null;
 }
 function invalidateFeedCache() {
   homeFeedRawCache = null;
@@ -640,7 +646,8 @@ function compactPlayerForClient(player, opts) {
     ...player.follows_owner !== void 0 ? { follows_owner: player.follows_owner } : {},
     ...player.joined_channel !== void 0 ? { joined_channel: player.joined_channel } : {},
     ...player.channel_check_reason !== void 0 ? { channel_check_reason: player.channel_check_reason } : {},
-    ...player.channel_check_error !== void 0 ? { channel_check_error: player.channel_check_error } : {}
+    ...player.channel_check_error !== void 0 ? { channel_check_error: player.channel_check_error } : {},
+    ...player.profile_song !== void 0 ? { profile_song: player.profile_song } : {}
   };
 }
 var SYNTHETIC_ROCKSTAR_BORDER = {
@@ -667,14 +674,89 @@ function findSyntheticBorderById(borderId) {
   if (upper === "ROCKSTAR_PINK") return SYNTHETIC_ROCKSTAR_PINK_BORDER;
   return null;
 }
-async function getCachedBorders(sb) {
+async function fetchCatalogStateMap(sb) {
+  if (catalogStateCache && Date.now() - catalogStateCache.ts < 3e4) {
+    return catalogStateCache.states;
+  }
+  const { data: rows } = await sb.from("notifications").select("title, message, created_at").eq("type", "catalog_item_state").order("created_at", { ascending: false }).limit(500);
+  const states = /* @__PURE__ */ new Map();
+  for (const r of rows || []) {
+    const key = typeof r.title === "string" ? r.title.trim() : "";
+    const val = typeof r.message === "string" ? r.message.trim() : "";
+    if (!key || states.has(key)) continue;
+    if (val === "archived" || val === "deleted") {
+      states.set(key, val);
+    }
+  }
+  catalogStateCache = { ts: Date.now(), states };
+  return states;
+}
+async function setCatalogItemState(sb, ownerId, kind, itemId, state) {
+  const key = `${kind}:${itemId}`;
+  await sb.from("notifications").delete().eq("type", "catalog_item_state").eq("title", key);
+  const { error } = await sb.from("notifications").insert({
+    user_id: null,
+    to_player_id: null,
+    from_player_id: ownerId,
+    type: "catalog_item_state",
+    title: key,
+    message: state,
+    post_id: null,
+    is_read: true
+  });
+  if (error) throw error;
+  invalidateCatalogStateCache();
+}
+async function clearCatalogItemState(sb, kind, itemId) {
+  const key = `${kind}:${itemId}`;
+  await sb.from("notifications").delete().eq("type", "catalog_item_state").eq("title", key);
+  invalidateCatalogStateCache();
+}
+function sanitizeProfileSongPayload(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const url = sanitizeUrl(raw.song_url);
+  if (!url) return null;
+  const title = typeof raw.song_title === "string" && raw.song_title.trim() ? raw.song_title.trim().slice(0, 120) : "Lagu Pilihan";
+  const artist = typeof raw.song_artist === "string" && raw.song_artist.trim() ? raw.song_artist.trim().slice(0, 100) : "Nongkrong Zone";
+  const cover = sanitizeUrl(raw.song_cover_url);
+  return {
+    song_title: title,
+    song_artist: artist,
+    song_url: url,
+    song_cover_url: cover
+  };
+}
+async function fetchPlayerSong(sb, playerId) {
+  const cached = playerSongCache.get(playerId);
+  if (cached && Date.now() - cached.ts < 6e4) {
+    return cached.song;
+  }
+  const { data: row } = await sb.from("notifications").select("message, created_at").eq("type", "player_song").eq("from_player_id", playerId).order("created_at", { ascending: false }).limit(1).maybeSingle();
+  let parsedSong = null;
+  if (row && typeof row.message === "string") {
+    try {
+      parsedSong = sanitizeProfileSongPayload(JSON.parse(row.message));
+    } catch {
+      parsedSong = null;
+    }
+  }
+  playerSongCache.set(playerId, { ts: Date.now(), song: parsedSong });
+  return parsedSong;
+}
+async function getRawBorders(sb) {
   if (bordersCatalogCache && Date.now() - bordersCatalogCache.ts < 6e4) {
     return { data: bordersCatalogCache.rows, error: null };
   }
-  const res = await sb.from("borders").select("*").order("price_coins", { ascending: true });
+  const [res, catalogStates] = await Promise.all([
+    sb.from("borders").select("*").order("price_coins", { ascending: true }),
+    fetchCatalogStateMap(sb)
+  ]);
   let rows = Array.isArray(res.data) ? [...res.data] : [];
   if (!res.error) {
     const ensureSyntheticBorder = async (synth) => {
+      if (catalogStates.get(`border:${synth.id}`) === "deleted") {
+        return;
+      }
       const exists = rows.some(
         (b) => String(b?.id || "").toUpperCase() === synth.id || String(b?.name || "").toUpperCase() === synth.name
       );
@@ -696,6 +778,15 @@ async function getCachedBorders(sb) {
     bordersCatalogCache = { ts: Date.now(), rows };
   }
   return { data: rows, error: res.error };
+}
+async function getCachedBorders(sb) {
+  const [rawRes, catalogStates] = await Promise.all([getRawBorders(sb), fetchCatalogStateMap(sb)]);
+  const filtered = (rawRes.data || []).filter((b) => {
+    const bid = String(b?.id || "").trim();
+    const st = catalogStates.get(`border:${bid}`);
+    return st !== "archived" && st !== "deleted";
+  });
+  return { data: filtered, error: rawRes.error };
 }
 async function getCachedOwnerRow(sb) {
   if (ownerRowCache && Date.now() - ownerRowCache.ts < 6e4 && ownerRowCache.row) {
@@ -920,7 +1011,7 @@ function sanitizeUrl(val) {
   if (typeof val !== "string") return null;
   const trimmed = val.trim();
   if (!trimmed) return null;
-  if (trimmed.startsWith("/uploads/") || trimmed.startsWith("/src/assets/")) {
+  if (trimmed.startsWith("/uploads/") || trimmed.startsWith("/src/assets/") || trimmed.startsWith("/api/media/")) {
     return trimmed;
   }
   if (trimmed.length <= 14e5 && /^data:(image\/(png|jpe?g|webp|gif)|audio\/(webm|ogg|mp4|mpeg|mp3|wav|aac|x-m4a|flac)(;[^;,]+)?);base64,[A-Za-z0-9+/=]+$/i.test(
@@ -1906,6 +1997,7 @@ async function enrichPlayerStats(sb, targetPlayer, viewerId) {
       has_blocked_me: true
     };
   }
+  const profileSong = await fetchPlayerSong(sb, normalizedTarget.id).catch(() => null);
   return {
     ...normalizedTarget,
     followers_count: followersCount || 0,
@@ -1914,7 +2006,8 @@ async function enrichPlayerStats(sb, targetPlayer, viewerId) {
     is_following: Boolean(followRes?.data),
     follows_me: Boolean(followsMeRes?.data),
     is_blocked_by_me: blocks.blockedByMe.has(normalizedTarget.id),
-    has_blocked_me: blocks.blockedMe.has(normalizedTarget.id)
+    has_blocked_me: blocks.blockedMe.has(normalizedTarget.id),
+    profile_song: profileSong
   };
 }
 async function checkTelegramChannelMembership(telegramId, forceRefresh = false) {
@@ -2413,10 +2506,11 @@ async function createApp() {
       if (!sb) return res.status(503).json({ error: "SUPABASE_NOT_CONFIGURED" });
       try {
         const me = await resolveViewerOrGuest(sb, req);
-        const [bordersRes, pbRes, ownedMetaRes] = await Promise.all([
+        const [bordersRes, pbRes, ownedMetaRes, catalogStates] = await Promise.all([
           getCachedBorders(sb),
           me?.id ? sb.from("player_borders").select("*, borders(*)").eq("player_id", me.id) : Promise.resolve({ data: [], error: null }),
-          me?.id ? sb.from("notifications").select("title").eq("type", "border_owned").eq("from_player_id", me.id) : Promise.resolve({ data: [], error: null })
+          me?.id ? sb.from("notifications").select("title").eq("type", "border_owned").eq("from_player_id", me.id) : Promise.resolve({ data: [], error: null }),
+          fetchCatalogStateMap(sb)
         ]);
         if (bordersRes.error) {
           console.error("[GET /api/borders] borders table query failed:", bordersRes.error);
@@ -2435,14 +2529,28 @@ async function createApp() {
           const upperId = String(b.id || "").trim().toUpperCase();
           if (bannedNames.has(upperName)) return false;
           if (upperName.includes("NOBAR")) return false;
+          const st = catalogStates.get(`border:${String(b.id || "").trim()}`);
+          if (st === "archived" || st === "deleted") return false;
           const isFaizOwnerCard = upperId === "FAIZ_OWNER" || upperName === "FAIZ GANTENG";
           if (isFaizOwnerCard && !me?.is_owner) return false;
           return true;
         });
         const ownedRows = pbRes.data || [];
-        const ownedSet = new Set(ownedRows.map((r) => String(r.border_id)));
+        const activeBorderIdSet = new Set(allBorders.map((b) => String(b.id)));
+        const ownedSet = new Set(
+          ownedRows.map((r) => String(r.border_id)).filter((id) => {
+            const st = catalogStates.get(`border:${id}`);
+            return st !== "deleted" && st !== "archived" && activeBorderIdSet.has(id);
+          })
+        );
         for (const meta of ownedMetaRes.data || []) {
-          if (meta?.title) ownedSet.add(String(meta.title));
+          if (meta?.title) {
+            const id = String(meta.title);
+            const st = catalogStates.get(`border:${id}`);
+            if (st !== "deleted" && st !== "archived" && activeBorderIdSet.has(id)) {
+              ownedSet.add(id);
+            }
+          }
         }
         if (me?.is_owner) {
           for (const b of allBorders) {
@@ -2466,7 +2574,7 @@ async function createApp() {
           }
         } else {
           for (const r of ownedRows) {
-            const item = r.borders || allBorders.find((b) => String(b.id) === String(r.border_id));
+            const item = allBorders.find((b) => String(b.id) === String(r.border_id));
             if (item) collectionMap.set(String(item.id), { ...item, owned: true });
           }
           for (const bid of ownedSet) {
@@ -2481,7 +2589,7 @@ async function createApp() {
           borders,
           collectionBorders,
           ownedIds: Array.from(ownedSet),
-          equippedBorderId: me?.border_id || null,
+          equippedBorderId: me?.border_id && activeBorderIdSet.has(String(me.border_id)) ? me.border_id : null,
           coins: me?.is_owner ? OWNER_COINS : Number(me?.coins || 0),
           rawCount: allRawBorders.length,
           rlsHint: allRawBorders.length === 0 && !process.env.SUPABASE_SERVICE_ROLE_KEY ? "Tabel borders mengembalikan 0 baris ke anon key. Pastikan RLS tabel borders dimatikan atau buat policy SELECT using (true)." : null
@@ -2507,6 +2615,11 @@ async function createApp() {
         }
         const borderId = typeof req.body?.border_id === "string" ? req.body.border_id.trim() : "";
         if (!borderId) return res.status(400).json({ error: "Border tidak valid" });
+        const catalogStates = await fetchCatalogStateMap(sb);
+        const bState = catalogStates.get(`border:${borderId}`);
+        if (bState === "archived" || bState === "deleted") {
+          return res.status(404).json({ error: "Border sedang diarsipkan atau sudah dihapus" });
+        }
         let { data: border, error: bErr } = await sb.from("borders").select("*").eq("id", borderId).maybeSingle();
         if (bErr) throw bErr;
         if (!border) {
@@ -3340,6 +3453,11 @@ async function createApp() {
         if (!Number.isInteger(maxWinners) || maxWinners <= 0 || maxWinners > 1e4) {
           return res.status(400).json({ error: "Jumlah penerima minimal 1 dan maksimal 10.000 orang" });
         }
+        const catalogStates = await fetchCatalogStateMap(sb);
+        const bState = catalogStates.get(`border:${borderId}`);
+        if (bState === "archived" || bState === "deleted") {
+          return res.status(404).json({ error: "Border sedang diarsipkan atau sudah dihapus" });
+        }
         let { data: border, error: bErr } = await sb.from("borders").select("*").eq("id", borderId).maybeSingle();
         if (bErr) throw bErr;
         if (!border) {
@@ -3411,8 +3529,10 @@ async function createApp() {
           return res.status(400).json({ error: "Pilih gift terlebih dahulu" });
         }
         const gift = SERVER_GIFT_BY_ID.get(giftId);
-        if (!gift) {
-          return res.status(404).json({ error: "Gift tidak ditemukan" });
+        const catalogStates = await fetchCatalogStateMap(sb);
+        const gState = catalogStates.get(`gift:${giftId}`);
+        if (!gift || gState === "archived" || gState === "deleted") {
+          return res.status(404).json({ error: "Gift tidak tersedia" });
         }
         if (!Number.isInteger(maxWinners) || maxWinners <= 0 || maxWinners > 1e4) {
           return res.status(400).json({ error: "Jumlah penerima minimal 1 dan maksimal 10.000 orang" });
@@ -3680,6 +3800,25 @@ async function createApp() {
                 });
               }
             });
+            if (ownerPlayerRow?.id && ownerPlayerRow.id !== me.id) {
+              const ownerAlertMsg = `@${me.username} mengambil border "${targetBorder.name}" dari Bagi-Bagi Border`;
+              void insertNotificationSafe(sb, {
+                toPlayerId: ownerPlayerRow.id,
+                fromPlayerId: me.id,
+                type: "giveaway_claim",
+                title: "Klaim Bagi-Bagi Border",
+                message: ownerAlertMsg
+              }).then((ownerNotif) => {
+                if (ownerNotif) {
+                  broadcastToPlayer(ownerPlayerRow.id, "notification:new", {
+                    ...ownerNotif,
+                    title: ownerNotif.title || "Klaim Bagi-Bagi Border",
+                    message: ownerNotif.message || ownerAlertMsg,
+                    from_player: compactPlayerForClient(normalizePlayer(me))
+                  });
+                }
+              });
+            }
             if (nextCount >= giveaway.max_winners) {
               await cleanupGiveawayById(sb, giveawayId);
             }
@@ -3734,6 +3873,25 @@ async function createApp() {
               note: null,
               notification_id: notif2?.id || null
             });
+            if (ownerPlayerRow?.id && ownerPlayerRow.id !== me.id) {
+              const ownerAlertMsg = `@${me.username} mengambil gift "${targetGift.name}" dari Bagi-Bagi Gift`;
+              void insertNotificationSafe(sb, {
+                toPlayerId: ownerPlayerRow.id,
+                fromPlayerId: me.id,
+                type: "giveaway_claim",
+                title: "Klaim Bagi-Bagi Gift",
+                message: ownerAlertMsg
+              }).then((ownerNotif) => {
+                if (ownerNotif) {
+                  broadcastToPlayer(ownerPlayerRow.id, "notification:new", {
+                    ...ownerNotif,
+                    title: ownerNotif.title || "Klaim Bagi-Bagi Gift",
+                    message: ownerNotif.message || ownerAlertMsg,
+                    from_player: compactSelf
+                  });
+                }
+              });
+            }
             if (nextCount >= giveaway.max_winners) {
               await cleanupGiveawayById(sb, giveawayId);
             }
@@ -3799,6 +3957,25 @@ async function createApp() {
             title: "Terima Coin",
             message: notifMessage
           });
+          if (ownerPlayerRow?.id && ownerPlayerRow.id !== me.id) {
+            const ownerAlertMsg = `@${me.username} mengambil +${formatCoinsId(giveaway.amount_per_user)} coin dari Bagi-Bagi Coin`;
+            void insertNotificationSafe(sb, {
+              toPlayerId: ownerPlayerRow.id,
+              fromPlayerId: me.id,
+              type: "giveaway_claim",
+              title: "Klaim Bagi-Bagi Coin",
+              message: ownerAlertMsg
+            }).then((ownerNotif) => {
+              if (ownerNotif) {
+                broadcastToPlayer(ownerPlayerRow.id, "notification:new", {
+                  ...ownerNotif,
+                  title: ownerNotif.title || "Klaim Bagi-Bagi Coin",
+                  message: ownerNotif.message || ownerAlertMsg,
+                  from_player: compactPlayerForClient(normalizePlayer(me))
+                });
+              }
+            });
+          }
           if (nextCount >= giveaway.max_winners) {
             await cleanupGiveawayById(sb, giveawayId);
           }
@@ -4229,6 +4406,243 @@ async function createApp() {
         return res.status(500).json({ error: err?.message || "Gagal update profil" });
       }
     });
+    app.put("/api/players/me/song", async (req, res) => {
+      const sb = getSupabase();
+      if (!sb) return res.status(503).json({ error: "SUPABASE_NOT_CONFIGURED" });
+      try {
+        const me = await ensureOwnerAndResolvePlayer(sb, req);
+        if (me.is_guest) {
+          return res.status(401).json({ error: "Silakan login terlebih dahulu" });
+        }
+        const cleanSong = sanitizeProfileSongPayload(req.body);
+        if (!cleanSong) {
+          return res.status(400).json({ error: "Pilih lagu yang valid terlebih dahulu" });
+        }
+        await sb.from("notifications").delete().eq("type", "player_song").eq("from_player_id", me.id);
+        const { error: insErr } = await sb.from("notifications").insert({
+          user_id: null,
+          to_player_id: null,
+          from_player_id: me.id,
+          type: "player_song",
+          title: "profile_song",
+          message: JSON.stringify(cleanSong),
+          post_id: null,
+          is_read: true
+        });
+        if (insErr) throw insErr;
+        playerSongCache.set(me.id, { ts: Date.now(), song: cleanSong });
+        invalidatePlayerAuthCache(me.id);
+        const [enriched, ownerState] = await Promise.all([
+          enrichPlayerStats(sb, me, me.id),
+          resolveOwnerAndFollowStatus(sb, me)
+        ]);
+        const fullUpdatedPlayer = compactPlayerForClient(
+          attachPresenceToPlayer(
+            {
+              ...enriched,
+              follows_owner: ownerState.followsOwner,
+              joined_channel: ownerState.joinedChannel,
+              channel_check_reason: ownerState.channelCheckReason,
+              channel_check_error: ownerState.channelCheckError,
+              profile_song: cleanSong
+            },
+            me
+          ),
+          { includePrivate: true }
+        );
+        broadcastToAll("player:updated", { player: compactPlayerForClient(fullUpdatedPlayer) });
+        return res.json({ ok: true, profile_song: cleanSong, player: fullUpdatedPlayer });
+      } catch (err) {
+        return res.status(500).json({ error: err?.message || "Gagal menyimpan lagu profil" });
+      }
+    });
+    app.delete("/api/players/me/song", async (req, res) => {
+      const sb = getSupabase();
+      if (!sb) return res.status(503).json({ error: "SUPABASE_NOT_CONFIGURED" });
+      try {
+        const me = await ensureOwnerAndResolvePlayer(sb, req);
+        await sb.from("notifications").delete().eq("type", "player_song").eq("from_player_id", me.id);
+        playerSongCache.set(me.id, { ts: Date.now(), song: null });
+        invalidatePlayerAuthCache(me.id);
+        const [enriched, ownerState] = await Promise.all([
+          enrichPlayerStats(sb, me, me.id),
+          resolveOwnerAndFollowStatus(sb, me)
+        ]);
+        const fullUpdatedPlayer = compactPlayerForClient(
+          attachPresenceToPlayer(
+            {
+              ...enriched,
+              follows_owner: ownerState.followsOwner,
+              joined_channel: ownerState.joinedChannel,
+              channel_check_reason: ownerState.channelCheckReason,
+              channel_check_error: ownerState.channelCheckError,
+              profile_song: null
+            },
+            me
+          ),
+          { includePrivate: true }
+        );
+        broadcastToAll("player:updated", { player: compactPlayerForClient(fullUpdatedPlayer) });
+        return res.json({ ok: true, profile_song: null, player: fullUpdatedPlayer });
+      } catch (err) {
+        return res.status(500).json({ error: err?.message || "Gagal menghapus lagu profil" });
+      }
+    });
+    app.get("/api/music/search", async (req, res) => {
+      try {
+        const rawQ = typeof req.query.q === "string" ? req.query.q.trim() : "";
+        const term = rawQ || "tulus maher zain bernadya juici luicy pop indonesia";
+        const fetchItunes = async (country, searchTerm) => {
+          const url = `https://itunes.apple.com/search?media=music&entity=song&country=${country}&limit=25&term=${encodeURIComponent(searchTerm)}`;
+          const r = await fetch(url, {
+            headers: { Accept: "application/json", "User-Agent": "NongkrongZone/1.0" },
+            signal: AbortSignal.timeout(5e3)
+          });
+          if (!r.ok) return [];
+          const data = await r.json().catch(() => ({}));
+          const results = Array.isArray(data?.results) ? data.results : [];
+          return results.filter((item) => typeof item?.previewUrl === "string" && item.previewUrl.startsWith("https://")).map((item) => ({
+            id: String(item.trackId || `${item.trackName}-${item.artistName}`),
+            song_title: String(item.trackName || "Unknown Track").slice(0, 120),
+            song_artist: String(item.artistName || "Unknown Artist").slice(0, 100),
+            song_url: String(item.previewUrl),
+            song_cover_url: typeof item.artworkUrl100 === "string" ? item.artworkUrl100.replace("100x100bb", "300x300bb") : typeof item.artworkUrl60 === "string" ? item.artworkUrl60 : null,
+            duration_ms: Number(item.trackTimeMillis || 3e4)
+          }));
+        };
+        let tracks = await fetchItunes("ID", term);
+        if (tracks.length === 0) {
+          tracks = await fetchItunes("US", rawQ || "top hits pop");
+        }
+        return res.json({ tracks });
+      } catch (err) {
+        return res.status(200).json({ tracks: [], error: err?.message || "Gagal mencari lagu" });
+      }
+    });
+    app.get("/api/owner/catalog", async (req, res) => {
+      const sb = getSupabase();
+      if (!sb) return res.status(503).json({ error: "SUPABASE_NOT_CONFIGURED" });
+      try {
+        const me = await ensureOwnerAndResolvePlayer(sb, req);
+        if (!isUnlimitedOwner(me)) {
+          return res.status(403).json({ error: "Hanya Owner yang dapat mengelola katalog" });
+        }
+        const [rawBordersRes, catalogStates] = await Promise.all([
+          getRawBorders(sb),
+          fetchCatalogStateMap(sb)
+        ]);
+        const bannedNames = /* @__PURE__ */ new Set(["RAJIN CHECK-IN", "MISI SELESAI"]);
+        const allBorders = (rawBordersRes.data || []).filter((b) => {
+          const upperName = String(b.name || "").trim().toUpperCase();
+          if (bannedNames.has(upperName) || upperName.includes("NOBAR")) return false;
+          return true;
+        });
+        const activeBorders = [];
+        const archivedBorders = [];
+        for (const b of allBorders) {
+          const st = catalogStates.get(`border:${String(b.id).trim()}`);
+          if (st === "deleted") continue;
+          if (st === "archived") {
+            archivedBorders.push({ ...b, catalog_status: "archived" });
+          } else {
+            activeBorders.push({ ...b, catalog_status: "active" });
+          }
+        }
+        const activeGifts = [];
+        const archivedGifts = [];
+        for (const g of SERVER_GIFT_CATALOG) {
+          const st = catalogStates.get(`gift:${g.id}`);
+          if (st === "deleted") continue;
+          if (st === "archived") {
+            archivedGifts.push({ ...g, catalog_status: "archived" });
+          } else {
+            activeGifts.push({ ...g, catalog_status: "active" });
+          }
+        }
+        return res.json({
+          activeBorders,
+          archivedBorders,
+          activeGifts,
+          archivedGifts
+        });
+      } catch (err) {
+        return res.status(err?.status || 500).json({ error: err?.message || "Gagal memuat katalog Owner" });
+      }
+    });
+    app.post("/api/owner/catalog/:kind/:id/archive", async (req, res) => {
+      const sb = getSupabase();
+      if (!sb) return res.status(503).json({ error: "SUPABASE_NOT_CONFIGURED" });
+      try {
+        const me = await ensureOwnerAndResolvePlayer(sb, req);
+        if (!isUnlimitedOwner(me)) {
+          return res.status(403).json({ error: "Hanya Owner yang dapat mengarsipkan item" });
+        }
+        const kind = req.params.kind === "gift" ? "gift" : req.params.kind === "border" ? "border" : null;
+        const itemId = String(req.params.id || "").trim();
+        if (!kind || !itemId) return res.status(400).json({ error: "Parameter katalog tidak valid" });
+        await setCatalogItemState(sb, me.id, kind, itemId, "archived");
+        broadcastToAll("catalog:updated", { kind, id: itemId, action: "archived" });
+        return res.json({ ok: true, kind, id: itemId, state: "archived" });
+      } catch (err) {
+        return res.status(err?.status || 500).json({ error: err?.message || "Gagal mengarsipkan item" });
+      }
+    });
+    app.post("/api/owner/catalog/:kind/:id/restore", async (req, res) => {
+      const sb = getSupabase();
+      if (!sb) return res.status(503).json({ error: "SUPABASE_NOT_CONFIGURED" });
+      try {
+        const me = await ensureOwnerAndResolvePlayer(sb, req);
+        if (!isUnlimitedOwner(me)) {
+          return res.status(403).json({ error: "Hanya Owner yang dapat memunculkan kembali item" });
+        }
+        const kind = req.params.kind === "gift" ? "gift" : req.params.kind === "border" ? "border" : null;
+        const itemId = String(req.params.id || "").trim();
+        if (!kind || !itemId) return res.status(400).json({ error: "Parameter katalog tidak valid" });
+        const states = await fetchCatalogStateMap(sb);
+        if (states.get(`${kind}:${itemId}`) === "deleted") {
+          return res.status(400).json({ error: "Item ini sudah dihapus permanen dan tidak ada di arsip" });
+        }
+        await clearCatalogItemState(sb, kind, itemId);
+        broadcastToAll("catalog:updated", { kind, id: itemId, action: "restored" });
+        return res.json({ ok: true, kind, id: itemId, state: "active" });
+      } catch (err) {
+        return res.status(err?.status || 500).json({ error: err?.message || "Gagal memunculkan item dari arsip" });
+      }
+    });
+    app.delete("/api/owner/catalog/:kind/:id", async (req, res) => {
+      const sb = getSupabase();
+      if (!sb) return res.status(503).json({ error: "SUPABASE_NOT_CONFIGURED" });
+      try {
+        const me = await ensureOwnerAndResolvePlayer(sb, req);
+        if (!isUnlimitedOwner(me)) {
+          return res.status(403).json({ error: "Hanya Owner yang dapat menghapus permanen item" });
+        }
+        const kind = req.params.kind === "gift" ? "gift" : req.params.kind === "border" ? "border" : null;
+        const itemId = String(req.params.id || "").trim();
+        if (!kind || !itemId) return res.status(400).json({ error: "Parameter katalog tidak valid" });
+        await setCatalogItemState(sb, me.id, kind, itemId, "deleted");
+        if (kind === "border") {
+          await Promise.allSettled([
+            sb.from("players").update({ border_id: null }).eq("border_id", itemId),
+            sb.from("player_borders").delete().eq("border_id", itemId),
+            sb.from("notifications").delete().eq("type", "border_owned").eq("title", itemId),
+            sb.from("borders").delete().eq("id", itemId)
+          ]);
+          invalidatePlayerAuthCache();
+          invalidateFeedCache();
+          invalidateStoriesCache();
+        } else {
+          await Promise.allSettled([
+            sb.from("notifications").delete().eq("type", "gift_received").eq("title", itemId),
+            sb.from("notifications").delete().eq("type", "gift_bag").eq("title", itemId)
+          ]);
+        }
+        broadcastToAll("catalog:updated", { kind, id: itemId, action: "deleted" });
+        return res.json({ ok: true, kind, id: itemId, state: "deleted" });
+      } catch (err) {
+        return res.status(err?.status || 500).json({ error: err?.message || "Gagal menghapus item secara permanen" });
+      }
+    });
     app.get("/api/players", async (req, res) => {
       const sb = getSupabase();
       if (!sb) return res.status(503).json({ error: "SUPABASE_NOT_CONFIGURED" });
@@ -4642,7 +5056,7 @@ async function createApp() {
       const origRowsPromise = origIds.length > 0 && caps.postsOriginalPostId ? sb.from("posts").select("*").in("id", origIds) : Promise.resolve({ data: [] });
       const postViewsTablePromise = caps.hasPostViewsTable ? sb.from("post_views").select("post_id, player_id").in("post_id", postIds) : Promise.resolve({ data: [] });
       const allPossiblePinIds = Array.from(/* @__PURE__ */ new Set([...postIds, ...origIds]));
-      const notifPromise = sb.from("notifications").select("post_id, from_player_id, type, title, created_at").in("post_id", allPossiblePinIds);
+      const notifPromise = sb.from("notifications").select("post_id, from_player_id, type, title, message, created_at").in("post_id", allPossiblePinIds);
       const likesPromise = caps.likesPlayerId ? sb.from("post_likes").select("post_id, player_id").in("post_id", postIds) : viewer?.telegram_id && caps.likesTelegramId ? sb.from("post_likes").select("post_id, telegram_id").in("post_id", postIds) : Promise.resolve({ data: [] });
       const commentsPromise = caps.commentsPlayerId || !caps.postsCommentsCount ? sb.from("post_comments").select("post_id, player_id").in("post_id", postIds) : Promise.resolve({ data: [] });
       const repostsPromise = caps.postsOriginalPostId && caps.postsPlayerId ? sb.from("posts").select("original_post_id, player_id").in("original_post_id", postIds) : Promise.resolve({ data: [] });
@@ -4699,9 +5113,13 @@ async function createApp() {
       }
       const pinMap = /* @__PURE__ */ new Map();
       const textPosMap = /* @__PURE__ */ new Map();
+      const postSongMap = /* @__PURE__ */ new Map();
       const skippedViewTypes = /* @__PURE__ */ new Set([
         "post_pin",
         "post_meta",
+        "story_meta",
+        "player_song",
+        "catalog_item_state",
         "chat_pin",
         "chat_hidden",
         "border_drop_meta",
@@ -4733,6 +5151,12 @@ async function createApp() {
         if (r.type === "post_meta") {
           if (r.title === "top" || r.title === "bottom") {
             textPosMap.set(r.post_id, r.title);
+          } else if (r.title === "post_song" && typeof r.message === "string") {
+            try {
+              const parsed = sanitizeProfileSongPayload(JSON.parse(r.message));
+              if (parsed) postSongMap.set(r.post_id, parsed);
+            } catch {
+            }
           }
           continue;
         }
@@ -4771,12 +5195,17 @@ async function createApp() {
         const colViews = Number(p.views_count ?? 0);
         const pinInfo = pinMap.get(p.id) || null;
         const textPos = textPosMap.get(p.id) || (p.text_position === "top" ? "top" : "bottom");
+        const postSong = postSongMap.get(p.id) || null;
         const { media_url: _omitMediaUrl, ...restPost } = p;
         return {
           ...restPost,
           player_id: p.player_id || author?.id || "",
           media_urls: mediaUrls,
           text_position: textPos,
+          song_title: postSong?.song_title || p.song_title || null,
+          song_artist: postSong?.song_artist || p.song_artist || null,
+          song_url: postSong?.song_url || p.song_url || null,
+          song_cover_url: postSong?.song_cover_url || p.song_cover_url || null,
           tagged_usernames: Array.isArray(p.tagged_usernames) ? p.tagged_usernames : [],
           likes_count: Number(p.likes_count ?? p.likes ?? 0),
           comments_count: Number(p.comments_count ?? commentCountsMap.get(p.id) ?? 0),
@@ -5005,6 +5434,7 @@ async function createApp() {
         if (caps.postsCommentsCount) insertPayload.comments_count = 0;
         const { data: inserted, error } = await sb.from("posts").insert(insertPayload).select("*").single();
         if (error) throw error;
+        const postSong = sanitizeProfileSongPayload(req.body);
         if (mediaUrls.length > 0 && caption) {
           await sb.from("notifications").insert({
             user_id: null,
@@ -5013,6 +5443,21 @@ async function createApp() {
             type: "post_meta",
             title: textPosition,
             message: "post_text_pos",
+            post_id: inserted.id,
+            is_read: true
+          }).then(
+            () => null,
+            () => null
+          );
+        }
+        if (postSong) {
+          await sb.from("notifications").insert({
+            user_id: null,
+            to_player_id: null,
+            from_player_id: me.id,
+            type: "post_meta",
+            title: "post_song",
+            message: JSON.stringify(postSong),
             post_id: inserted.id,
             is_read: true
           }).then(
@@ -5041,7 +5486,11 @@ async function createApp() {
         }
         const blocks = await getBlockedSet(sb, me.id);
         const [hydratedRaw] = await hydratePosts(sb, [inserted], me, blocks.anyBlocked);
-        const hydrated = hydratedRaw ? { ...hydratedRaw, text_position: textPosition } : hydratedRaw;
+        const hydrated = hydratedRaw ? {
+          ...hydratedRaw,
+          text_position: textPosition,
+          ...postSong || {}
+        } : hydratedRaw;
         invalidateFeedCache();
         broadcastToAll("post:created", hydrated);
         return res.status(201).json({ post: hydrated });
@@ -5665,11 +6114,22 @@ async function createApp() {
         const storyIds = activeStories.map((s) => s.id);
         const playerIds = activeStories.map((s) => s.player_id).filter(Boolean);
         const tgIds = activeStories.map((s) => Number(s.telegram_id)).filter((n) => Number.isFinite(n) && n > 0);
-        const [playersMap, viewsRes, reactsRes] = await Promise.all([
+        const [playersMap, viewsRes, reactsRes, storyMetaRes] = await Promise.all([
           getPlayersMap(sb, playerIds, tgIds),
           sb.from("story_views").select("story_id, player_id").in("story_id", storyIds).then((r) => r, () => ({ data: [] })),
-          sb.from("story_reacts").select("*").in("story_id", storyIds).order("created_at", { ascending: true }).then((r) => r, () => ({ data: [] }))
+          sb.from("story_reacts").select("*").in("story_id", storyIds).order("created_at", { ascending: true }).then((r) => r, () => ({ data: [] })),
+          sb.from("notifications").select("title, message").eq("type", "story_meta").in("title", storyIds).then((r) => r, () => ({ data: [] }))
         ]);
+        const storySongMap = /* @__PURE__ */ new Map();
+        for (const sm of storyMetaRes?.data || []) {
+          if (typeof sm.title === "string" && typeof sm.message === "string") {
+            try {
+              const parsed = sanitizeProfileSongPayload(JSON.parse(sm.message));
+              if (parsed) storySongMap.set(sm.title, parsed);
+            } catch {
+            }
+          }
+        }
         const missingReactIds = (reactsRes.data || []).map((r) => r.player_id).filter((pid) => pid && !playersMap.has(pid));
         if (missingReactIds.length > 0) {
           const extraReactPlayers = await getPlayersMap(sb, missingReactIds);
@@ -5697,6 +6157,7 @@ async function createApp() {
           if (!rawPlayer) continue;
           const player = compactPlayerForClient(rawPlayer);
           const storyText = s.text ?? s.caption ?? null;
+          const storySongMeta = storySongMap.get(s.id) || null;
           const compactMediaUrl = s.id ? toCompactMediaRef(s.media_url, `/api/media/story/${s.id}`) : s.media_url;
           baseStories.push({
             ...s,
@@ -5706,6 +6167,10 @@ async function createApp() {
             caption: storyText,
             bg_color: s.bg_color || null,
             duration_hours: s.duration_hours || null,
+            song_title: storySongMeta?.song_title || s.song_title || null,
+            song_artist: storySongMeta?.song_artist || s.song_artist || null,
+            song_url: storySongMeta?.song_url || s.song_url || null,
+            song_cover_url: storySongMeta?.song_cover_url || null,
             player,
             reacts: reactsByStory.get(s.id) || []
           });
@@ -5786,8 +6251,29 @@ async function createApp() {
           storyInsert.song_artist = songArtist;
           storyInsert.song_url = songUrl;
         }
+        const songCoverUrl = sanitizeUrl(req.body?.song_cover_url);
         const { data: story, error } = await sb.from("stories").insert(storyInsert).select("*").single();
         if (error) throw error;
+        if (songUrl) {
+          await sb.from("notifications").insert({
+            user_id: null,
+            to_player_id: null,
+            from_player_id: me.id,
+            type: "story_meta",
+            title: story.id,
+            message: JSON.stringify({
+              song_title: songTitle || "Lagu Pilihan",
+              song_artist: songArtist || "Nongkrong Zone",
+              song_url: songUrl,
+              song_cover_url: songCoverUrl
+            }),
+            post_id: null,
+            is_read: true
+          }).then(
+            () => null,
+            () => null
+          );
+        }
         invalidateStoriesCache();
         broadcastToAll("story:updated", { reason: "created", player_id: me.id });
         return res.status(201).json({
@@ -5797,6 +6283,10 @@ async function createApp() {
             caption: story.caption ?? story.text ?? (rawText || null),
             bg_color: story.bg_color ?? bgColor,
             duration_hours: story.duration_hours ?? durationHours,
+            song_title: story.song_title ?? songTitle,
+            song_artist: story.song_artist ?? songArtist,
+            song_url: story.song_url ?? songUrl,
+            song_cover_url: songCoverUrl,
             player: me
           }
         });
@@ -6319,8 +6809,12 @@ async function createApp() {
         }
         const { data: rawMsgs, error } = await sb.from("messages").select("*").is("group_id", null).or(`and(sender_id.eq.${me.id},receiver_id.eq.${peerId}),and(sender_id.eq.${peerId},receiver_id.eq.${me.id})`).order("created_at", { ascending: true }).limit(200);
         if (error) throw error;
-        const messages = await hydrateMessages(sb, rawMsgs || [], me.id);
-        return res.json({ peer: normalizedPeer, messages, blocked: false });
+        const roomKey = resolveRoomAppearanceKey(me.id, "dm", peerId);
+        const [messages, appearance] = await Promise.all([
+          hydrateMessages(sb, rawMsgs || [], me.id),
+          loadRoomChatAppearance(sb, roomKey)
+        ]);
+        return res.json({ peer: normalizedPeer, messages, blocked: false, appearance, roomKey });
       } catch (err) {
         return res.status(500).json({ error: err?.message || "Gagal memuat chat" });
       }
@@ -6335,10 +6829,12 @@ async function createApp() {
         if (!isUuid(groupId)) return res.status(400).json({ error: "ID grup tidak valid" });
         const { data: membership } = await sb.from("group_members").select("id").eq("group_id", groupId).eq("player_id", me.id).maybeSingle();
         if (!membership) return res.status(403).json({ error: "Kamu bukan anggota grup ini" });
-        const [{ data: group }, { data: memberRows }, { data: rawMsgs }] = await Promise.all([
+        const groupRoomKey = resolveRoomAppearanceKey(me.id, "group", groupId);
+        const [{ data: group }, { data: memberRows }, { data: rawMsgs }, appearance] = await Promise.all([
           sb.from("chat_groups").select("*").eq("id", groupId).maybeSingle(),
           sb.from("group_members").select("player_id").eq("group_id", groupId),
-          sb.from("messages").select("*").eq("group_id", groupId).order("created_at", { ascending: true }).limit(200)
+          sb.from("messages").select("*").eq("group_id", groupId).order("created_at", { ascending: true }).limit(200),
+          loadRoomChatAppearance(sb, groupRoomKey)
         ]);
         if (!group) return res.status(404).json({ error: "Grup tidak ditemukan" });
         const playersMap = await getPlayersMap(
@@ -6347,9 +6843,156 @@ async function createApp() {
         );
         const members = Array.from(playersMap.values()).map((m) => attachPresenceToPlayer(m, me));
         const messages = await hydrateMessages(sb, rawMsgs || [], me.id);
-        return res.json({ group: { ...group, members }, messages });
+        return res.json({
+          group: { ...group, members },
+          messages,
+          appearance,
+          roomKey: groupRoomKey
+        });
       } catch (err) {
         return res.status(500).json({ error: err?.message || "Gagal memuat grup" });
+      }
+    });
+    const ALLOWED_CHAT_THEME_IDS = /* @__PURE__ */ new Set([
+      "cotton-candy",
+      "sakura-milk",
+      "peach-boba",
+      "lavender-cloud",
+      "matcha-berry",
+      "midnight-cyber",
+      "emerald-tactical",
+      "crimson-carbon",
+      "cobalt-storm",
+      "noir-gold"
+    ]);
+    const ALLOWED_CHAT_WALLPAPER_IDS = /* @__PURE__ */ new Set([
+      "wp-sweet-ribbon",
+      "wp-fluffy-cloud",
+      "wp-sakura-breeze",
+      "wp-strawberry-boba",
+      "wp-butterfly-garden",
+      "wp-topo-stealth",
+      "wp-nebula-orbit",
+      "wp-ocean-waves",
+      "wp-cyber-trace",
+      "wp-arctic-aurora"
+    ]);
+    function resolveRoomAppearanceKey(myId, targetType, targetId) {
+      if (targetType === "group") return `group:${targetId}`;
+      return `dm:${[myId, targetId].sort().join(":")}`;
+    }
+    function sanitizeChatAppearanceInput(raw) {
+      const rawWallpaper = typeof raw?.wallpaperId === "string" ? raw.wallpaperId.trim() : "";
+      const customWallpaperUrl = sanitizeUrl(raw?.customWallpaperUrl);
+      const wallpaperDim = typeof raw?.wallpaperDim === "boolean" ? raw.wallpaperDim : true;
+      const wallpaperId = !customWallpaperUrl && rawWallpaper && ALLOWED_CHAT_WALLPAPER_IDS.has(rawWallpaper) ? rawWallpaper : null;
+      return {
+        chatThemeId: null,
+        wallpaperId,
+        customWallpaperUrl,
+        wallpaperDim
+      };
+    }
+    async function loadRoomChatAppearance(sb, roomKey) {
+      const { data: row } = await sb.from("notifications").select("message, from_player_id, created_at").eq("type", "chat_appearance").eq("title", roomKey).order("created_at", { ascending: false }).limit(1).maybeSingle();
+      if (!row || typeof row.message !== "string") return null;
+      try {
+        const parsed = JSON.parse(row.message);
+        return sanitizeChatAppearanceInput(parsed);
+      } catch {
+        return null;
+      }
+    }
+    app.get("/api/chat/appearance", async (req, res) => {
+      const sb = getSupabase();
+      if (!sb) return res.status(503).json({ error: "SUPABASE_NOT_CONFIGURED" });
+      try {
+        const me = await ensureOwnerAndResolvePlayer(sb, req);
+        const targetType = String(req.query.target_type || "").trim();
+        const targetId = String(req.query.target_id || "").trim();
+        if (targetType !== "dm" && targetType !== "group" || !isUuid(targetId)) {
+          return res.status(400).json({ error: "Target obrolan tidak valid" });
+        }
+        if (targetType === "group") {
+          const { data: membership } = await sb.from("group_members").select("id").eq("group_id", targetId).eq("player_id", me.id).maybeSingle();
+          if (!membership) return res.status(403).json({ error: "Kamu bukan anggota grup ini" });
+        } else {
+          const { data: peer } = await sb.from("players").select("id").eq("id", targetId).maybeSingle();
+          if (!peer) return res.status(404).json({ error: "Pengguna tidak ditemukan" });
+        }
+        const roomKey = resolveRoomAppearanceKey(me.id, targetType, targetId);
+        const appearance = await loadRoomChatAppearance(sb, roomKey);
+        return res.json({ appearance, roomKey });
+      } catch (err) {
+        if (err?.status === 401) return res.status(401).json({ error: err.message });
+        return res.status(500).json({ error: err?.message || "Gagal memuat tampilan obrolan" });
+      }
+    });
+    app.put("/api/chat/appearance", async (req, res) => {
+      const sb = getSupabase();
+      if (!sb) return res.status(503).json({ error: "SUPABASE_NOT_CONFIGURED" });
+      try {
+        const me = await ensureOwnerAndResolvePlayer(sb, req);
+        if (me.is_guest) {
+          return res.status(401).json({ error: "Silakan login terlebih dahulu" });
+        }
+        const targetType = String(req.body?.target_type || "").trim();
+        const targetId = String(req.body?.target_id || "").trim();
+        if (targetType !== "dm" && targetType !== "group" || !isUuid(targetId)) {
+          return res.status(400).json({ error: "Target obrolan tidak valid" });
+        }
+        let recipientIds = [];
+        if (targetType === "group") {
+          const { data: membership } = await sb.from("group_members").select("id").eq("group_id", targetId).eq("player_id", me.id).maybeSingle();
+          if (!membership) return res.status(403).json({ error: "Kamu bukan anggota grup ini" });
+          const { data: memberRows } = await sb.from("group_members").select("player_id").eq("group_id", targetId);
+          recipientIds = Array.from(
+            /* @__PURE__ */ new Set([me.id, ...(memberRows || []).map((m) => String(m.player_id)).filter(Boolean)])
+          );
+        } else {
+          const { data: peer } = await sb.from("players").select("id").eq("id", targetId).maybeSingle();
+          if (!peer) return res.status(404).json({ error: "Pengguna tidak ditemukan" });
+          const blocks = await getBlockedSet(sb, me.id);
+          if (blocks.anyBlocked.has(targetId)) {
+            return res.status(403).json({ error: "Tidak dapat mengubah tema obrolan yang diblokir" });
+          }
+          recipientIds = Array.from(/* @__PURE__ */ new Set([me.id, targetId]));
+        }
+        const appearance = sanitizeChatAppearanceInput(req.body);
+        const roomKey = resolveRoomAppearanceKey(me.id, targetType, targetId);
+        const isDefaultReset = !appearance.chatThemeId && !appearance.wallpaperId && !appearance.customWallpaperUrl;
+        await sb.from("notifications").delete().eq("type", "chat_appearance").eq("title", roomKey);
+        const savedPayload = {
+          ...appearance,
+          updatedBy: me.id,
+          updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+        };
+        const { error: insertErr } = await sb.from("notifications").insert({
+          user_id: null,
+          to_player_id: null,
+          from_player_id: me.id,
+          type: "chat_appearance",
+          title: roomKey,
+          message: JSON.stringify(savedPayload),
+          post_id: null,
+          is_read: true
+        });
+        if (insertErr) throw insertErr;
+        const wsPayload = {
+          roomKey,
+          target_type: targetType,
+          target_id: targetId,
+          appearance,
+          is_reset: isDefaultReset,
+          updated_by: compactPlayerForClient(me)
+        };
+        for (const pid of recipientIds) {
+          broadcastToPlayer(pid, "chat:appearance", wsPayload);
+        }
+        return res.json({ ok: true, roomKey, appearance });
+      } catch (err) {
+        if (err?.status === 401) return res.status(401).json({ error: err.message });
+        return res.status(500).json({ error: err?.message || "Gagal menyinkronkan tema obrolan" });
       }
     });
     app.post("/api/chat/groups", async (req, res) => {
@@ -6601,8 +7244,12 @@ async function createApp() {
       "post_view",
       "post_pin",
       "post_meta",
+      "story_meta",
+      "player_song",
+      "catalog_item_state",
       "chat_pin",
       "chat_hidden",
+      "chat_appearance",
       "border_drop_meta",
       "gift_drop_meta",
       "gift_bag",
@@ -6616,7 +7263,7 @@ async function createApp() {
       "nobar_msg",
       "nobar_msg_react"
     ]);
-    const INTERNAL_NOTIF_FILTER = "type.is.null,type.not.in.(post_view,post_pin,post_meta,chat_pin,chat_hidden,border_drop_meta,gift_drop_meta,gift_bag,gift_pin,gift_order,msg_react,presence_seen,presence_privacy,border_owned,nobar_room,nobar_msg,nobar_msg_react)";
+    const INTERNAL_NOTIF_FILTER = "type.is.null,type.not.in.(post_view,post_pin,post_meta,story_meta,player_song,catalog_item_state,chat_pin,chat_hidden,chat_appearance,border_drop_meta,gift_drop_meta,gift_bag,gift_pin,gift_order,msg_react,presence_seen,presence_privacy,border_owned,nobar_room,nobar_msg,nobar_msg_react)";
     app.get("/api/notifications", async (req, res) => {
       const sb = getSupabase();
       if (!sb) return res.status(503).json({ error: "SUPABASE_NOT_CONFIGURED" });
@@ -7254,6 +7901,50 @@ async function createApp() {
         secondary_color: "#67E8F9",
         glow_color: "rgba(236, 72, 153, 0.54)",
         description: "Kaos kaki Fresh Socks Spider-Gwen 3D putih pink pastel dengan jaring laba-laba, aksen cyan & emblem topeng Gwen"
+      },
+      {
+        id: "tas_cowo",
+        name: "Carbon Crossbody Cool",
+        price_coins: 1200,
+        category: "Cowo",
+        tag: "3D Tas Streetwear",
+        accent_color: "#38BDF8",
+        secondary_color: "#0F172A",
+        glow_color: "rgba(56, 189, 248, 0.56)",
+        description: "Tas selempang 3D carbon-fiber hitam matte & aksen biru kobalt dengan gesper titanium, resleting detail & kilau cahaya realistis untuk cowo"
+      },
+      {
+        id: "tas_cewe",
+        name: "Pearl Quilted Bag",
+        price_coins: 1200,
+        category: "Cewe",
+        tag: "3D Tas Luxury Cute",
+        accent_color: "#F472B6",
+        secondary_color: "#FDF2F8",
+        glow_color: "rgba(244, 114, 182, 0.54)",
+        description: "Tas tangan 3D kulit pink pastel berlapis jahitan quilted dengan tali mutiara, pita satin, gembok hati emas & gantungan gemas untuk cewe"
+      },
+      {
+        id: "eskrim_cewe",
+        name: "Es Krim Berry Cute",
+        price_coins: 550,
+        category: "Cewe",
+        tag: "3D Es Krim Cute",
+        accent_color: "#FB7185",
+        secondary_color: "#FBCFE8",
+        glow_color: "rgba(251, 113, 133, 0.54)",
+        description: "Es krim swirl 3D stroberi & krim pink manis dengan buah ceri, taburan sprinkle & efek kilau gemas untuk cewe"
+      },
+      {
+        id: "eskrim_cowo",
+        name: "Cyber Frost Cone",
+        price_coins: 550,
+        category: "Cowo",
+        tag: "3D Es Krim Cool",
+        accent_color: "#22D3EE",
+        secondary_color: "#0F172A",
+        glow_color: "rgba(34, 211, 238, 0.54)",
+        description: "Es krim cone dark cokelat & kristal es biru neon dingin beranimasi 3D keren untuk cowo"
       }
     ];
     const SERVER_GIFT_BY_ID = new Map(
@@ -7277,13 +7968,20 @@ async function createApp() {
     }
     function resolveGiftIdFromRow(row) {
       const rawTitle = String(row?.title || "").trim();
-      if (SERVER_GIFT_BY_ID.has(rawTitle)) return rawTitle;
+      const rawTitleLower = rawTitle.toLowerCase();
       const rawMsg = String(row?.message || "").trim().toLowerCase();
-      if (rawTitle.toLowerCase() === "bunga mawar" || rawMsg.includes("gift bunga mawar")) {
+      if (rawTitleLower === "motor_cowo" || rawTitleLower === "turbo superbike" || rawMsg.includes("gift turbo superbike")) {
+        return "tas_cowo";
+      }
+      if (rawTitleLower === "motor_cewe" || rawTitleLower === "vespa pink cute" || rawMsg.includes("gift vespa pink cute")) {
+        return "tas_cewe";
+      }
+      if (SERVER_GIFT_BY_ID.has(rawTitle)) return rawTitle;
+      if (rawTitleLower === "bunga mawar" || rawMsg.includes("gift bunga mawar")) {
         return "bunga";
       }
       for (const g of SERVER_GIFT_CATALOG) {
-        if (rawTitle.toLowerCase() === g.name.toLowerCase()) return g.id;
+        if (rawTitleLower === g.name.toLowerCase()) return g.id;
         if (rawMsg.includes(`gift ${g.name.toLowerCase()}`)) return g.id;
       }
       return null;
@@ -7348,12 +8046,36 @@ async function createApp() {
       const sb = getSupabase();
       if (!sb) return res.status(503).json({ error: "SUPABASE_NOT_CONFIGURED" });
       try {
-        const me = await resolveViewerOrGuest(sb, req);
+        const [me, catalogStates] = await Promise.all([
+          resolveViewerOrGuest(sb, req),
+          fetchCatalogStateMap(sb)
+        ]);
+        const archivedGiftIds = [];
+        const deletedGiftIds = [];
+        for (const g of SERVER_GIFT_CATALOG) {
+          const st = catalogStates.get(`gift:${g.id}`);
+          if (st === "archived") archivedGiftIds.push(g.id);
+          if (st === "deleted") deletedGiftIds.push(g.id);
+        }
+        const hiddenGiftIds = [...archivedGiftIds, ...deletedGiftIds];
+        const hiddenSet = new Set(hiddenGiftIds);
+        const visibleGifts = SERVER_GIFT_CATALOG.filter((g) => !hiddenSet.has(g.id));
         if (!me) {
-          return res.json({ bagCounts: {}, coins: 0 });
+          return res.json({
+            gifts: visibleGifts,
+            hiddenGiftIds,
+            archivedGiftIds,
+            deletedGiftIds,
+            bagCounts: {},
+            coins: 0
+          });
         }
         const bagCounts = await fetchPlayerGiftBagCounts(sb, me.id);
         return res.json({
+          gifts: visibleGifts,
+          hiddenGiftIds,
+          archivedGiftIds,
+          deletedGiftIds,
           bagCounts,
           coins: resolveRowBalance(me)
         });
@@ -7420,9 +8142,13 @@ async function createApp() {
         const summaryByGift = {};
         const recentGifts = [];
         let receivedCount = 0;
+        const catalogStates = await fetchCatalogStateMap(sb);
+        const deletedGiftSet = new Set(
+          SERVER_GIFT_CATALOG.filter((g) => catalogStates.get(`gift:${g.id}`) === "deleted").map((g) => g.id)
+        );
         for (const r of list) {
           const gid = resolveGiftIdFromRow(r);
-          if (!gid) continue;
+          if (!gid || deletedGiftSet.has(gid)) continue;
           receivedCount += 1;
           summaryByGift[gid] = (summaryByGift[gid] || 0) + 1;
           const { cleanMessage, note } = parseGiftNotificationMessage(r.message);
@@ -7468,7 +8194,7 @@ async function createApp() {
         if (isSelfViewer) {
           for (const r of bagRows) {
             const gid = resolveGiftIdFromRow(r);
-            if (!gid) continue;
+            if (!gid || deletedGiftSet.has(gid)) continue;
             bagCounts[gid] = (bagCounts[gid] || 0) + 1;
             const pinnedAt = pinMap.get(r.id) || null;
             bagItems.push({
@@ -7644,8 +8370,10 @@ async function createApp() {
         }
         const giftId = String(req.body?.gift_id || "").trim();
         const gift = SERVER_GIFT_BY_ID.get(giftId);
-        if (!gift) {
-          return res.status(400).json({ error: "Gift tidak ditemukan" });
+        const catalogStates = await fetchCatalogStateMap(sb);
+        const gState = catalogStates.get(`gift:${giftId}`);
+        if (!gift || gState === "archived" || gState === "deleted") {
+          return res.status(400).json({ error: "Gift tidak tersedia atau telah diarsipkan" });
         }
         const rawQty = Number(req.body?.quantity ?? 1);
         const quantity = Number.isFinite(rawQty) ? Math.max(1, Math.min(20, Math.trunc(rawQty))) : 1;
@@ -7689,8 +8417,10 @@ async function createApp() {
         const me = await ensureOwnerAndResolvePlayer(sb, req);
         const giftId = String(req.body?.gift_id || "").trim();
         const gift = SERVER_GIFT_BY_ID.get(giftId);
-        if (!gift) {
-          return res.status(400).json({ error: "Gift tidak ditemukan" });
+        const catalogStates = await fetchCatalogStateMap(sb);
+        const gState = catalogStates.get(`gift:${giftId}`);
+        if (!gift || gState === "archived" || gState === "deleted") {
+          return res.status(400).json({ error: "Gift tidak tersedia atau telah diarsipkan" });
         }
         const rawToId = typeof req.body?.to_player_id === "string" ? req.body.to_player_id.trim() : "";
         const rawToUsername = typeof req.body?.to_username === "string" ? req.body.to_username.trim().replace(/^@/, "") : "";

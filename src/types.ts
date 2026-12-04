@@ -31,6 +31,20 @@ export interface Player {
   last_seen_at?: string | null;
   show_online_status?: boolean;
   online_status_hidden?: boolean;
+  profile_song?: ProfileSong | null;
+}
+
+export interface ProfileSong {
+  song_title: string;
+  song_artist: string;
+  song_url: string;
+  song_cover_url?: string | null;
+}
+
+export interface MusicTrack extends ProfileSong {
+  id: string;
+  duration_ms?: number;
+  is_full?: boolean;
 }
 
 export interface BorderItem {
@@ -52,6 +66,10 @@ export interface Post {
   media_type: 'text' | 'image' | 'video' | 'carousel' | string;
   text_position?: 'top' | 'bottom';
   tagged_usernames: string[] | null;
+  song_title?: string | null;
+  song_artist?: string | null;
+  song_url?: string | null;
+  song_cover_url?: string | null;
   original_post_id: string | null;
   repost_caption: string | null;
   is_deleted: boolean;
@@ -103,6 +121,7 @@ export interface Story {
   song_title: string | null;
   song_url: string | null;
   song_artist: string | null;
+  song_cover_url?: string | null;
   is_deleted: boolean;
   expires_at: string;
   created_at: string;
@@ -200,6 +219,7 @@ export interface NotificationItem {
     | 'transfer'
     | 'coin_drop'
     | 'gift_received'
+    | 'giveaway_claim'
     | string;
   title: string;
   message?: string | null;

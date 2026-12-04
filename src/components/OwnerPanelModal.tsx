@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  Archive,
   ArrowUpDown,
   Award,
   Ban,
@@ -9,7 +10,9 @@ import {
   Coins,
   Crown,
   Edit3,
+  Eye,
   Gift,
+  Layers,
   Megaphone,
   Plus,
   Power,
@@ -55,7 +58,7 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
   onViewProfile,
   onTransferToUser,
 }) => {
-  const [tab, setTab] = useState<'broadcast' | 'giveaway' | 'border_giveaway' | 'gift_giveaway' | 'users'>('broadcast');
+  const [tab, setTab] = useState<'broadcast' | 'giveaway' | 'border_giveaway' | 'gift_giveaway' | 'catalog' | 'users'>('broadcast');
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   // Owner users coin list state
@@ -65,6 +68,17 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
   const [userSearch, setUserSearch] = useState('');
   const [userSort, setUserSort] = useState<'highest' | 'lowest' | 'newest'>('highest');
   const [usersLoadedOnce, setUsersLoadedOnce] = useState(false);
+
+  // Owner catalog archive & permanent delete state
+  const [catalogBorders, setCatalogBorders] = useState<Array<BorderItem & { status: 'active' | 'archived' | 'deleted' }>>([]);
+  const [catalogGifts, setCatalogGifts] = useState<Array<import('../types').GiftItem & { status: 'active' | 'archived' | 'deleted' }>>([]);
+  const [catalogLoading, setCatalogLoading] = useState(false);
+  const [catalogBusyKey, setCatalogBusyKey] = useState<string | null>(null);
+  const [catalogError, setCatalogError] = useState<string | null>(null);
+  const [catalogScope, setCatalogScope] = useState<'active' | 'archive'>('active');
+  const [catalogKindFilter, setCatalogKindFilter] = useState<'all' | 'border' | 'gift'>('all');
+  const [catalogSearch, setCatalogSearch] = useState('');
+  const [confirmPermDeleteKey, setConfirmPermDeleteKey] = useState<string | null>(null);
 
   // Broadcast form state
   const initialWib = useMemo(() => getWibParts(Date.now()), []);
@@ -128,14 +142,39 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
     }
   };
 
-  const loadSelectableBorders = async () => {
-    if (availableBorders.length > 0 || bordersLoading) return;
+  const loadCatalogData = async () => {
+    setCatalogLoading(true);
+    setCatalogError(null);
+    try {
+      const res = await api.getOwnerCatalog();
+      setCatalogBorders([
+        ...(res.activeBorders || []).map((b) => ({ ...b, status: 'active' as const })),
+        ...(res.archivedBorders || []).map((b) => ({ ...b, status: 'archived' as const })),
+      ]);
+      const nextGifts = [
+        ...(res.activeGifts || []).map((g) => ({ ...g, status: 'active' as const })),
+        ...(res.archivedGifts || []).map((g) => ({ ...g, status: 'archived' as const })),
+      ];
+      setCatalogGifts(nextGifts);
+      const activeIds = (res.activeGifts || []).map((g) => g.id);
+      if (activeIds.length > 0 && !activeIds.includes(selectedGiftId)) {
+        setSelectedGiftId(activeIds[0]);
+      }
+    } catch (err: any) {
+      setCatalogError(err?.message || 'Gagal memuat katalog border & gift');
+    } finally {
+      setCatalogLoading(false);
+    }
+  };
+
+  const loadSelectableBorders = async (force = false) => {
+    if (!force && (availableBorders.length > 0 || bordersLoading)) return;
     setBordersLoading(true);
     try {
       const res = await api.getBorders();
       const shareable = (res.borders || []).filter((b) => !b.is_owner_only);
       setAvailableBorders(shareable);
-      if (shareable.length > 0 && !selectedBorderId) {
+      if (shareable.length > 0 && !shareable.some((b) => b.id === selectedBorderId)) {
         setSelectedBorderId(shareable[0].id);
       }
     } catch {
@@ -149,7 +188,9 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
     if (tab === 'users') {
       loadUsersCoins();
     } else if (tab === 'border_giveaway') {
-      loadSelectableBorders();
+      loadSelectableBorders(true);
+    } else if (tab === 'gift_giveaway' || tab === 'catalog') {
+      loadCatalogData();
     }
   }, [tab, stats?.totalCoinsCirculating, stats?.totalUsers]);
 
@@ -204,16 +245,75 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
     );
   }, [availableBorders, borderSearch]);
 
+  const activeGiftPool = useMemo(() => {
+    if (catalogGifts.length === 0) return GIFT_CATALOG;
+    const hiddenSet = new Set(
+      catalogGifts.filter((g) => g.status !== 'active').map((g) => g.id)
+    );
+    return GIFT_CATALOG.filter((g) => !hiddenSet.has(g.id));
+  }, [catalogGifts]);
+
   const filteredGifts = useMemo(() => {
     const q = giftSearch.trim().toLowerCase();
-    if (!q) return GIFT_CATALOG;
-    return GIFT_CATALOG.filter(
+    if (!q) return activeGiftPool;
+    return activeGiftPool.filter(
       (g) =>
         g.name.toLowerCase().includes(q) ||
         g.category.toLowerCase().includes(q) ||
         String(g.tag || '').toLowerCase().includes(q)
     );
-  }, [giftSearch]);
+  }, [activeGiftPool, giftSearch]);
+
+  const handleArchiveCatalog = async (kind: 'border' | 'gift', id: string) => {
+    const key = `${kind}:${id}`;
+    setCatalogBusyKey(key);
+    setCatalogError(null);
+    setConfirmPermDeleteKey(null);
+    try {
+      await api.archiveCatalogItem(kind, id);
+      await loadCatalogData();
+      await loadSelectableBorders(true);
+      await onStateChanged();
+    } catch (err: any) {
+      setCatalogError(err?.message || 'Gagal mengarsipkan item');
+    } finally {
+      setCatalogBusyKey(null);
+    }
+  };
+
+  const handleRestoreCatalog = async (kind: 'border' | 'gift', id: string) => {
+    const key = `${kind}:${id}`;
+    setCatalogBusyKey(key);
+    setCatalogError(null);
+    setConfirmPermDeleteKey(null);
+    try {
+      await api.restoreCatalogItem(kind, id);
+      await loadCatalogData();
+      await loadSelectableBorders(true);
+      await onStateChanged();
+    } catch (err: any) {
+      setCatalogError(err?.message || 'Gagal memunculkan item lagi');
+    } finally {
+      setCatalogBusyKey(null);
+    }
+  };
+
+  const handlePermanentDeleteCatalog = async (kind: 'border' | 'gift', id: string) => {
+    const key = `${kind}:${id}`;
+    setCatalogBusyKey(key);
+    setCatalogError(null);
+    setConfirmPermDeleteKey(null);
+    try {
+      await api.permanentDeleteCatalogItem(kind, id);
+      await loadCatalogData();
+      await loadSelectableBorders(true);
+      await onStateChanged();
+    } catch (err: any) {
+      setCatalogError(err?.message || 'Gagal menghapus permanen item');
+    } finally {
+      setCatalogBusyKey(null);
+    }
+  };
 
   const isActiveGiveaway = (g: Giveaway) =>
     g.status !== 'cancelled' &&
@@ -648,6 +748,24 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
             <Gift className="w-3.5 h-3.5 shrink-0" strokeWidth={1.8} />
             <span>Bagi Gift</span>
             {tab === 'gift_giveaway' && (
+              <span
+                className="absolute bottom-0 left-2 right-2 h-[2px] rounded-full"
+                style={{ background: 'var(--nz-btn-bg)' }}
+              />
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setTab('catalog')}
+            className="h-11 flex-1 min-w-[78px] shrink-0 flex items-center justify-center gap-1 text-[11.5px] font-semibold relative transition-colors px-2 whitespace-nowrap"
+            style={{
+              color: tab === 'catalog' ? 'var(--nz-text)' : 'var(--nz-text-muted)',
+            }}
+          >
+            <Layers className="w-3.5 h-3.5 shrink-0" strokeWidth={1.8} />
+            <span>Katalog</span>
+            {tab === 'catalog' && (
               <span
                 className="absolute bottom-0 left-2 right-2 h-[2px] rounded-full"
                 style={{ background: 'var(--nz-btn-bg)' }}
@@ -1998,6 +2116,302 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
                 )}
               </div>
             </>
+          ) : tab === 'catalog' ? (
+            /* Kelola Katalog Border & Gift (Arsip & Hapus Permanen) */
+            <div className="flex flex-col gap-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCatalogScope('active');
+                      setConfirmPermDeleteKey(null);
+                    }}
+                    className="h-7 px-3 rounded-lg border text-[11.5px] font-semibold transition-colors"
+                    style={
+                      catalogScope === 'active'
+                        ? { background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)', borderColor: 'transparent' }
+                        : { background: 'var(--nz-card)', borderColor: 'var(--nz-border)', color: 'var(--nz-text-muted)' }
+                    }
+                  >
+                    Tampil ({catalogBorders.filter((b) => b.status === 'active').length + catalogGifts.filter((g) => g.status === 'active').length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCatalogScope('archive');
+                      setConfirmPermDeleteKey(null);
+                    }}
+                    className="h-7 px-2.5 rounded-lg border text-[11px] font-medium flex items-center gap-1 transition-colors"
+                    style={
+                      catalogScope === 'archive'
+                        ? { background: 'var(--nz-elevated)', color: 'var(--nz-text)', borderColor: 'var(--nz-accent)' }
+                        : { background: 'var(--nz-card)', borderColor: 'var(--nz-border)', color: 'var(--nz-text-muted)' }
+                    }
+                  >
+                    <Archive className="w-3 h-3" />
+                    <span>arsip ({catalogBorders.filter((b) => b.status === 'archived').length + catalogGifts.filter((g) => g.status === 'archived').length})</span>
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-1">
+                  {(['all', 'border', 'gift'] as const).map((k) => (
+                    <button
+                      key={k}
+                      type="button"
+                      onClick={() => setCatalogKindFilter(k)}
+                      className="h-7 px-2 rounded-lg border text-[11px] font-semibold"
+                      style={
+                        catalogKindFilter === k
+                          ? { background: 'var(--nz-elevated)', borderColor: 'var(--nz-accent)', color: 'var(--nz-text)' }
+                          : { background: 'var(--nz-card)', borderColor: 'var(--nz-border)', color: 'var(--nz-text-muted)' }
+                      }
+                    >
+                      {k === 'all' ? 'Semua' : k === 'border' ? 'Border' : 'Gift'}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div
+                className="flex items-center gap-2 px-3 h-9 rounded-xl border"
+                style={{ background: 'var(--nz-card)', borderColor: 'var(--nz-border)' }}
+              >
+                <Search className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--nz-text-muted)' }} />
+                <input
+                  type="text"
+                  value={catalogSearch}
+                  onChange={(e) => setCatalogSearch(e.target.value)}
+                  placeholder="Cari border atau gift..."
+                  className="flex-1 bg-transparent text-[12.5px] focus:outline-none min-w-0"
+                  style={{ color: 'var(--nz-text)' }}
+                />
+                {catalogSearch && (
+                  <button
+                    type="button"
+                    onClick={() => setCatalogSearch('')}
+                    style={{ color: 'var(--nz-text-muted)' }}
+                    aria-label="Hapus pencarian katalog"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+
+              {catalogError && (
+                <div className="p-2.5 rounded-xl border border-[#FF453A]/35 bg-[#FF453A]/10 text-[12px] text-[#FF453A] font-medium">
+                  {catalogError}
+                </div>
+              )}
+
+              {catalogLoading && catalogBorders.length === 0 && catalogGifts.length === 0 ? (
+                <div className="py-10 text-center text-[12.5px]" style={{ color: 'var(--nz-text-muted)' }}>
+                  Memuat daftar border & gift...
+                </div>
+              ) : (
+                <div className="flex flex-col gap-2">
+                  {(() => {
+                    const q = catalogSearch.trim().toLowerCase();
+                    const targetStatus = catalogScope === 'archive' ? 'archived' : 'active';
+                    const matchingBorders =
+                      catalogKindFilter === 'gift'
+                        ? []
+                        : catalogBorders.filter(
+                            (b) =>
+                              b.status === targetStatus &&
+                              (!q || b.name.toLowerCase().includes(q) || String(b.category || '').toLowerCase().includes(q))
+                          );
+                    const matchingGifts =
+                      catalogKindFilter === 'border'
+                        ? []
+                        : catalogGifts.filter(
+                            (g) =>
+                              g.status === targetStatus &&
+                              (!q || g.name.toLowerCase().includes(q) || String(g.category || '').toLowerCase().includes(q))
+                          );
+
+                    if (matchingBorders.length === 0 && matchingGifts.length === 0) {
+                      return (
+                        <div
+                          className="py-8 text-center rounded-xl border text-[12px]"
+                          style={{ background: 'var(--nz-card)', borderColor: 'var(--nz-border)', color: 'var(--nz-text-muted)' }}
+                        >
+                          {catalogScope === 'archive'
+                            ? 'Belum ada border atau gift di arsip'
+                            : 'Tidak ada item yang cocok'}
+                        </div>
+                      );
+                    }
+
+                    return (
+                      <>
+                        {matchingBorders.map((b) => {
+                          const itemKey = `border:${b.id}`;
+                          const isBusy = catalogBusyKey === itemKey;
+                          const isConfirmingPerm = confirmPermDeleteKey === itemKey;
+                          const visual = resolveBorderVisual(b);
+                          return (
+                            <div
+                              key={itemKey}
+                              className="p-2.5 rounded-xl border flex items-center justify-between gap-2.5"
+                              style={{ background: 'var(--nz-card)', borderColor: 'var(--nz-border)' }}
+                            >
+                              <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                                <div
+                                  className="w-8 h-8 rounded-full p-[2px] shrink-0"
+                                  style={{ background: visual.conicGradient, boxShadow: visual.ringShadow }}
+                                >
+                                  <div
+                                    className="w-full h-full rounded-full flex items-center justify-center"
+                                    style={{ background: 'var(--nz-elevated)' }}
+                                  >
+                                    <Award className="w-3.5 h-3.5" style={{ color: visual.primaryColor }} />
+                                  </div>
+                                </div>
+                                <div className="min-w-0 flex-1">
+                                  <div className="text-[12.5px] font-bold truncate" style={{ color: 'var(--nz-text)' }}>
+                                    {b.name}
+                                  </div>
+                                  <div className="text-[10.5px] truncate" style={{ color: 'var(--nz-text-muted)' }}>
+                                    Border · {b.category || 'Umum'} · {formatNumber(b.price_coins)} coin
+                                  </div>
+                                </div>
+                              </div>
+
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                {catalogScope === 'archive' ? (
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    onClick={() => handleRestoreCatalog('border', b.id)}
+                                    className="h-7 px-2.5 rounded-lg border text-[11px] font-semibold flex items-center gap-1 disabled:opacity-50"
+                                    style={{ background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)', borderColor: 'transparent' }}
+                                  >
+                                    <Eye className="w-3 h-3" />
+                                    <span>Munculkan</span>
+                                  </button>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    onClick={() => handleArchiveCatalog('border', b.id)}
+                                    className="h-7 px-2.5 rounded-lg border text-[11px] font-medium flex items-center gap-1 disabled:opacity-50"
+                                    style={{ background: 'var(--nz-elevated)', borderColor: 'var(--nz-border)', color: 'var(--nz-text-muted)' }}
+                                  >
+                                    <Archive className="w-3 h-3" />
+                                    <span>arsip</span>
+                                  </button>
+                                )}
+
+                                {isConfirmingPerm ? (
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    onClick={() => handlePermanentDeleteCatalog('border', b.id)}
+                                    className="h-7 px-2 rounded-lg bg-[#FF453A] text-white text-[10.5px] font-bold disabled:opacity-50"
+                                  >
+                                    Yakin Permanen?
+                                  </button>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    onClick={() => setConfirmPermDeleteKey(itemKey)}
+                                    className="h-7 px-2 rounded-lg border border-[#FF453A]/35 text-[#FF453A] text-[10.5px] font-semibold flex items-center gap-1 hover:bg-[#FF453A]/10 disabled:opacity-50"
+                                    title="Hapus permanen selamanya"
+                                  >
+                                    <Trash2 className="w-3 h-3" />
+                                    <span>Permanen</span>
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+
+                        {matchingGifts.map((g) => {
+                          const itemKey = `gift:${g.id}`;
+                          const isBusy = catalogBusyKey === itemKey;
+                          const isConfirmingPerm = confirmPermDeleteKey === itemKey;
+                          return (
+                            <div
+                              key={itemKey}
+                              className="p-2.5 rounded-xl border flex items-center justify-between gap-2.5"
+                              style={{ background: 'var(--nz-card)', borderColor: 'var(--nz-border)' }}
+                            >
+                              <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                                <div
+                                  className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0"
+                                  style={{ background: 'var(--nz-elevated)' }}
+                                >
+                                  <GiftVisual giftId={g.id} size={28} animate={false} />
+                                </div>
+                                <div className="min-w-0 flex-1">
+                                  <div className="text-[12.5px] font-bold truncate" style={{ color: 'var(--nz-text)' }}>
+                                    {g.name}
+                                  </div>
+                                  <div className="text-[10.5px] truncate" style={{ color: 'var(--nz-text-muted)' }}>
+                                    Gift · {g.category} · {formatNumber(g.price_coins)} coin
+                                  </div>
+                                </div>
+                              </div>
+
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                {catalogScope === 'archive' ? (
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    onClick={() => handleRestoreCatalog('gift', g.id)}
+                                    className="h-7 px-2.5 rounded-lg border text-[11px] font-semibold flex items-center gap-1 disabled:opacity-50"
+                                    style={{ background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)', borderColor: 'transparent' }}
+                                  >
+                                    <Eye className="w-3 h-3" />
+                                    <span>Munculkan</span>
+                                  </button>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    onClick={() => handleArchiveCatalog('gift', g.id)}
+                                    className="h-7 px-2.5 rounded-lg border text-[11px] font-medium flex items-center gap-1 disabled:opacity-50"
+                                    style={{ background: 'var(--nz-elevated)', borderColor: 'var(--nz-border)', color: 'var(--nz-text-muted)' }}
+                                  >
+                                    <Archive className="w-3 h-3" />
+                                    <span>arsip</span>
+                                  </button>
+                                )}
+
+                                {isConfirmingPerm ? (
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    onClick={() => handlePermanentDeleteCatalog('gift', g.id)}
+                                    className="h-7 px-2 rounded-lg bg-[#FF453A] text-white text-[10.5px] font-bold disabled:opacity-50"
+                                  >
+                                    Yakin Permanen?
+                                  </button>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    onClick={() => setConfirmPermDeleteKey(itemKey)}
+                                    className="h-7 px-2 rounded-lg border border-[#FF453A]/35 text-[#FF453A] text-[10.5px] font-semibold flex items-center gap-1 hover:bg-[#FF453A]/10 disabled:opacity-50"
+                                    title="Hapus permanen selamanya"
+                                  >
+                                    <Trash2 className="w-3 h-3" />
+                                    <span>Permanen</span>
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </>
+                    );
+                  })()}
+                </div>
+              )}
+            </div>
           ) : (
             /* Coin Semua User (Owner Only) */
             <div className="flex flex-col gap-3">

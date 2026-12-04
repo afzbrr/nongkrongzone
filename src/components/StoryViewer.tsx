@@ -2,8 +2,10 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   ChevronLeft,
   ChevronRight,
+  Disc3,
   Eye,
   Music,
+  Play,
   Send,
   Smile,
   Trash2,
@@ -13,6 +15,7 @@ import {
 } from 'lucide-react';
 import type { Player, StoryGroup, StoryReact, StoryView } from '../types';
 import { api } from '../services/api';
+import { audioController } from '../utils/audioController';
 import { formatRemainingTime, sanitizeMediaUrl } from '../utils/format';
 import { THEMES } from '../context/ThemeContext';
 import { AppleEmoji, AppleEmojiText } from './AppleEmoji';
@@ -67,6 +70,12 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
   const [sendingReply, setSendingReply] = useState(false);
   const [replySentPeer, setReplySentPeer] = useState<Player | null>(null);
   const [muted, setMuted] = useState(false);
+  const [autoplayBlocked, setAutoplayBlocked] = useState(false);
+  const [songEnded, setSongEnded] = useState(false);
+  const [songProgress, setSongProgress] = useState<{ current: number; duration: number }>({
+    current: 0,
+    duration: 0,
+  });
   const [viewersOpen, setViewersOpen] = useState(false);
   const [viewers, setViewers] = useState<StoryView[]>([]);
   const [reacts, setReacts] = useState<StoryReact[]>([]);
@@ -77,10 +86,17 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
   const currentStory = currentGroup?.stories[storyIdx];
 
   useEffect(() => {
+    audioController.stopAll();
+  }, []);
+
+  useEffect(() => {
     if (!currentStory) return;
     setReacts(currentStory.reacts || []);
     setReplySentPeer(null);
     setViewersOpen(false);
+    setAutoplayBlocked(false);
+    setSongEnded(false);
+    setSongProgress({ current: 0, duration: 0 });
     onStoryViewed?.(currentStory.id);
     api.viewStory(currentStory.id).catch(() => {});
     api
@@ -93,12 +109,20 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
   }, [currentStory?.id]);
 
   useEffect(() => {
-    if (!audioRef.current) return;
-    audioRef.current.muted = muted;
-    if (currentStory?.song_url && !muted) {
-      audioRef.current.play().catch(() => {});
+    const el = audioRef.current;
+    if (!el) return;
+    el.muted = muted;
+    el.volume = 0.85;
+    if (currentStory?.song_url && !muted && !songEnded) {
+      el.play()
+        .then(() => {
+          setAutoplayBlocked(false);
+        })
+        .catch(() => {
+          setAutoplayBlocked(true);
+        });
     }
-  }, [currentStory?.id, muted]);
+  }, [currentStory?.id, currentStory?.song_url, muted, songEnded]);
 
   if (!currentGroup || !currentStory) return null;
 
@@ -160,7 +184,34 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
   return (
     <div className="fixed inset-0 z-50 bg-[#000000] flex items-center justify-center">
       <div className="relative w-full max-w-[480px] h-full bg-[#0B0B0D] flex flex-col overflow-hidden">
-        {songUrl && <audio ref={audioRef} src={songUrl} autoPlay loop muted={muted} />}
+        {songUrl && (
+          <audio
+            key={currentStory.id}
+            ref={audioRef}
+            src={songUrl}
+            autoPlay
+            playsInline
+            preload="auto"
+            muted={muted}
+            onLoadedMetadata={(e) => {
+              const dur = e.currentTarget.duration;
+              if (Number.isFinite(dur) && dur > 0) {
+                setSongProgress((prev) => ({ ...prev, duration: dur }));
+              }
+            }}
+            onTimeUpdate={(e) => {
+              const cur = e.currentTarget.currentTime;
+              const dur = e.currentTarget.duration;
+              setSongProgress({
+                current: Number.isFinite(cur) ? cur : 0,
+                duration: Number.isFinite(dur) ? dur : 0,
+              });
+            }}
+            onEnded={() => {
+              setSongEnded(true);
+            }}
+          />
+        )}
 
         {/* Top Progress Bars & Header */}
         <div className="absolute top-0 inset-x-0 z-20 p-3 bg-gradient-to-b from-black/80 via-black/40 to-transparent">
@@ -237,14 +288,59 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
             </div>
           </div>
 
-          {currentStory.song_title && (
-            <div className="mt-2 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[8px] bg-[#141417]/85 border border-[#232328] text-[12px] text-[#F4F4F5] max-w-full">
-              <Music className="w-3.5 h-3.5 text-[#8B5CF6] shrink-0" strokeWidth={1.5} />
+          {(currentStory.song_title || songUrl) && (
+            <button
+              type="button"
+              onClick={() => {
+                const el = audioRef.current;
+                if (!el || !songUrl) return;
+                if (songEnded || el.ended) {
+                  el.currentTime = 0;
+                  setSongEnded(false);
+                  setMuted(false);
+                  el.muted = false;
+                  el.play()
+                    .then(() => setAutoplayBlocked(false))
+                    .catch(() => {});
+                } else if (autoplayBlocked || el.paused) {
+                  setMuted(false);
+                  el.muted = false;
+                  el.play()
+                    .then(() => setAutoplayBlocked(false))
+                    .catch(() => {});
+                } else {
+                  setMuted((m) => !m);
+                }
+              }}
+              className="mt-2 inline-flex items-center gap-2 px-2.5 py-1 rounded-[10px] bg-[#141417]/88 border border-[#232328] text-[12px] text-[#F4F4F5] max-w-full nz-press"
+            >
+              {currentStory.song_cover_url ? (
+                <img
+                  src={currentStory.song_cover_url}
+                  alt={currentStory.song_title || 'Cover lagu'}
+                  className="w-5 h-5 rounded-[5px] object-cover shrink-0"
+                  referrerPolicy="no-referrer"
+                />
+              ) : (
+                <Disc3 className={`w-3.5 h-3.5 text-[#8B5CF6] shrink-0 ${!muted && !autoplayBlocked && !songEnded ? 'animate-spin' : ''}`} />
+              )}
+              <Music className="w-3 h-3 text-[#8B5CF6] shrink-0" strokeWidth={1.7} />
               <span className="truncate">
-                {currentStory.song_title}
+                {currentStory.song_title || 'Musik Story'}
                 {currentStory.song_artist ? ` — ${currentStory.song_artist}` : ''}
               </span>
-            </div>
+              {songProgress.duration > 0 && (
+                <span className="text-[10.5px] text-[#D4D4D8] tabular-nums shrink-0">
+                  {Math.floor(songProgress.current / 60)}:{String(Math.floor(songProgress.current % 60)).padStart(2, '0')} / {Math.floor(songProgress.duration / 60)}:{String(Math.floor(songProgress.duration % 60)).padStart(2, '0')}
+                </span>
+              )}
+              {(autoplayBlocked || songEnded) && (
+                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-[#8B5CF6] text-white text-[10px] font-bold shrink-0">
+                  <Play className="w-2.5 h-2.5 fill-current" />
+                  <span>{songEnded ? 'Putar Ulang' : 'Putar Musik'}</span>
+                </span>
+              )}
+            </button>
           )}
         </div>
 

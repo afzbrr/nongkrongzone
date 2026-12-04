@@ -485,6 +485,9 @@ export default function App() {
         'gift_pin',
         'gift_order',
         'post_meta',
+        'story_meta',
+        'player_song',
+        'catalog_item_state',
         'msg_react',
         'presence_seen',
         'presence_privacy',
@@ -508,7 +511,9 @@ export default function App() {
         });
 
       const isCoinNotif = (n: NotificationItem) =>
-        n.type === 'transfer' || n.type === 'coin_drop' || n.title === 'Terima Coin';
+        !String(n.title || '').startsWith('Klaim Bagi-Bagi') &&
+        n.type !== 'giveaway_claim' &&
+        (n.type === 'transfer' || n.type === 'coin_drop' || n.title === 'Terima Coin');
 
       if (!initialNotifLoadedRef.current) {
         initialNotifLoadedRef.current = true;
@@ -1214,6 +1219,9 @@ export default function App() {
                 'gift_pin',
                 'gift_order',
                 'post_meta',
+                'story_meta',
+                'player_song',
+                'catalog_item_state',
                 'msg_react',
                 'presence_seen',
                 'presence_privacy',
@@ -1237,6 +1245,8 @@ export default function App() {
                 );
               }
               if (
+                notif.type !== 'giveaway_claim' &&
+                !String(notif.title || '').startsWith('Klaim Bagi-Bagi') &&
                 (notif.type === 'transfer' ||
                   notif.type === 'coin_drop' ||
                   notif.title === 'Terima Coin') &&
@@ -1534,6 +1544,9 @@ export default function App() {
                     'gift_pin',
                     'gift_order',
                     'post_meta',
+                    'story_meta',
+                    'player_song',
+                    'catalog_item_state',
                     'msg_react',
                     'presence_seen',
                     'presence_privacy',
@@ -1572,7 +1585,7 @@ export default function App() {
                     payload: {
                       roomKey,
                       appearance: {
-                        chatThemeId: parsed.chatThemeId ?? null,
+                        chatThemeId: null,
                         wallpaperId: parsed.wallpaperId ?? null,
                         customWallpaperUrl: parsed.customWallpaperUrl ?? null,
                         wallpaperDim: typeof parsed.wallpaperDim === 'boolean' ? parsed.wallpaperDim : true,

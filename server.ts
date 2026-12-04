@@ -5,6 +5,7 @@ import path from 'path';
 import fs from 'fs';
 import crypto from 'crypto';
 import zlib from 'zlib';
+import { Readable } from 'stream';
 import { WebSocketServer, WebSocket } from 'ws';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 
@@ -67,6 +68,11 @@ const REQUIRED_CHANNEL_URL = 'https://t.me/infonongkrongzone';
 const channelMemberCache = new Map<number, { ts: number; joined: boolean; status: string }>();
 const gateStatusCache = new Map<string, { ts: number; ok: boolean }>();
 let bordersCatalogCache: { ts: number; rows: any[] } | null = null;
+let catalogStateCache: { ts: number; states: Map<string, 'archived' | 'deleted'> } | null = null;
+const playerSongCache = new Map<
+  string,
+  { ts: number; song: { song_title: string; song_artist: string; song_url: string; song_cover_url: string | null } | null }
+>();
 let ownerRowCache: { ts: number; row: any | null } | null = null;
 const playerAuthRowCache = new Map<string, { ts: number; row: any }>();
 const blockedSetCache = new Map<
@@ -91,6 +97,10 @@ function invalidatePlayerAuthCache(playerId?: string | null) {
   } else {
     playerAuthRowCache.clear();
   }
+}
+function invalidateCatalogStateCache() {
+  catalogStateCache = null;
+  bordersCatalogCache = null;
 }
 function invalidateFeedCache() {
   homeFeedRawCache = null;
@@ -515,6 +525,16 @@ async function insertNotificationSafe(
     },
     {
       user_id: opts.toPlayerId,
+      to_player_id: opts.toPlayerId,
+      from_player_id: opts.fromPlayerId ?? null,
+      type: 'transfer',
+      title: opts.title,
+      message: opts.message ?? opts.title,
+      post_id: opts.postId ?? null,
+      is_read: false,
+    },
+    {
+      user_id: opts.toPlayerId,
       title: opts.title,
       message: opts.message ?? opts.title,
       is_read: false,
@@ -522,7 +542,7 @@ async function insertNotificationSafe(
     {
       to_player_id: opts.toPlayerId,
       from_player_id: opts.fromPlayerId ?? null,
-      type: opts.type || 'transfer',
+      type: 'transfer',
       title: opts.message || opts.title,
       post_id: opts.postId ?? null,
       is_read: false,
@@ -533,12 +553,86 @@ async function insertNotificationSafe(
     const { data, error } = await sb.from('notifications').insert(payload).select('*').maybeSingle();
     if (!error && data) return data;
     const msg = String(error?.message || '');
-    if (!/column|schema cache|PGRST204|null value/i.test(msg)) {
+    if (!/column|schema cache|PGRST204|null value|check constraint|violates|23514|enum|invalid input/i.test(msg)) {
       console.warn('[notifications] Insert warning:', msg);
       return null;
     }
   }
   return null;
+}
+
+async function notifyOwnerGiveawayClaim(
+  sb: SupabaseClient,
+  opts: {
+    ownerPlayerRow: any | null;
+    giveawayCreatedBy?: string | null;
+    claimer: any;
+    title: string;
+    message: string;
+  }
+) {
+  const targetOwnerIds = new Set<string>();
+  if (opts.ownerPlayerRow?.id && isUuid(opts.ownerPlayerRow.id)) {
+    targetOwnerIds.add(String(opts.ownerPlayerRow.id));
+  }
+  if (opts.giveawayCreatedBy && isUuid(opts.giveawayCreatedBy)) {
+    targetOwnerIds.add(String(opts.giveawayCreatedBy));
+  }
+  try {
+    const { data: ownerRows } = await sb
+      .from('players')
+      .select('id')
+      .or('is_owner.eq.true,role.eq.owner')
+      .limit(10);
+    for (const r of ownerRows || []) {
+      if (r?.id && isUuid(r.id)) {
+        targetOwnerIds.add(String(r.id));
+      }
+    }
+  } catch {
+    // non-fatal owner lookup
+  }
+
+  const compactClaimer = compactPlayerForClient(normalizePlayer(opts.claimer));
+  const claimerId = String(opts.claimer?.id || '');
+  const tasks: Promise<void>[] = [];
+  for (const ownerId of targetOwnerIds) {
+    if (!ownerId || ownerId === claimerId) continue;
+    tasks.push(
+      insertNotificationSafe(sb, {
+        toPlayerId: ownerId,
+        fromPlayerId: claimerId || null,
+        type: 'giveaway_claim',
+        title: opts.title,
+        message: opts.message,
+      })
+        .catch(() => null)
+        .then((ownerNotif) => {
+          const payload = ownerNotif
+            ? {
+                ...ownerNotif,
+                type: 'giveaway_claim',
+                title: ownerNotif.title || opts.title,
+                message: ownerNotif.message || opts.message,
+                from_player: compactClaimer,
+              }
+            : {
+                id: crypto.randomUUID(),
+                user_id: ownerId,
+                to_player_id: ownerId,
+                from_player_id: claimerId || null,
+                type: 'giveaway_claim',
+                title: opts.title,
+                message: opts.message,
+                is_read: false,
+                created_at: new Date().toISOString(),
+                from_player: compactClaimer,
+              };
+          broadcastToPlayer(ownerId, 'notification:new', payload);
+        })
+    );
+  }
+  await Promise.allSettled(tasks);
 }
 
 async function recordTransferTransaction(
@@ -828,6 +922,7 @@ function compactPlayerForClient(player: any, opts?: { includePrivate?: boolean }
     ...(player.joined_channel !== undefined ? { joined_channel: player.joined_channel } : {}),
     ...(player.channel_check_reason !== undefined ? { channel_check_reason: player.channel_check_reason } : {}),
     ...(player.channel_check_error !== undefined ? { channel_check_error: player.channel_check_error } : {}),
+    ...(player.profile_song !== undefined ? { profile_song: player.profile_song } : {}),
   };
 }
 
@@ -858,14 +953,124 @@ function findSyntheticBorderById(borderId: string): any | null {
   return null;
 }
 
-async function getCachedBorders(sb: SupabaseClient): Promise<{ data: any[]; error: any }> {
+async function fetchCatalogStateMap(sb: SupabaseClient): Promise<Map<string, 'archived' | 'deleted'>> {
+  if (catalogStateCache && Date.now() - catalogStateCache.ts < 30_000) {
+    return catalogStateCache.states;
+  }
+  const { data: rows } = await sb
+    .from('notifications')
+    .select('title, message, created_at')
+    .eq('type', 'catalog_item_state')
+    .order('created_at', { ascending: false })
+    .limit(500);
+  const states = new Map<string, 'archived' | 'deleted'>();
+  for (const r of rows || []) {
+    const key = typeof r.title === 'string' ? r.title.trim() : '';
+    const val = typeof r.message === 'string' ? r.message.trim() : '';
+    if (!key || states.has(key)) continue;
+    if (val === 'archived' || val === 'deleted') {
+      states.set(key, val);
+    }
+  }
+  catalogStateCache = { ts: Date.now(), states };
+  return states;
+}
+
+async function setCatalogItemState(
+  sb: SupabaseClient,
+  ownerId: string,
+  kind: 'border' | 'gift',
+  itemId: string,
+  state: 'archived' | 'deleted'
+) {
+  const key = `${kind}:${itemId}`;
+  await sb.from('notifications').delete().eq('type', 'catalog_item_state').eq('title', key);
+  const { error } = await sb.from('notifications').insert({
+    user_id: null,
+    to_player_id: null,
+    from_player_id: ownerId,
+    type: 'catalog_item_state',
+    title: key,
+    message: state,
+    post_id: null,
+    is_read: true,
+  });
+  if (error) throw error;
+  invalidateCatalogStateCache();
+}
+
+async function clearCatalogItemState(sb: SupabaseClient, kind: 'border' | 'gift', itemId: string) {
+  const key = `${kind}:${itemId}`;
+  await sb.from('notifications').delete().eq('type', 'catalog_item_state').eq('title', key);
+  invalidateCatalogStateCache();
+}
+
+function sanitizeProfileSongPayload(raw: any): {
+  song_title: string;
+  song_artist: string;
+  song_url: string;
+  song_cover_url: string | null;
+} | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const url = sanitizeUrl(raw.song_url);
+  if (!url) return null;
+  const title =
+    typeof raw.song_title === 'string' && raw.song_title.trim()
+      ? raw.song_title.trim().slice(0, 120)
+      : 'Lagu Pilihan';
+  const artist =
+    typeof raw.song_artist === 'string' && raw.song_artist.trim()
+      ? raw.song_artist.trim().slice(0, 100)
+      : 'Nongkrong Zone';
+  const cover = sanitizeUrl(raw.song_cover_url);
+  return {
+    song_title: title,
+    song_artist: artist,
+    song_url: url,
+    song_cover_url: cover,
+  };
+}
+
+async function fetchPlayerSong(sb: SupabaseClient, playerId: string) {
+  const cached = playerSongCache.get(playerId);
+  if (cached && Date.now() - cached.ts < 60_000) {
+    return cached.song;
+  }
+  const { data: row } = await sb
+    .from('notifications')
+    .select('message, created_at')
+    .eq('type', 'player_song')
+    .eq('from_player_id', playerId)
+    .order('created_at', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  let parsedSong: ReturnType<typeof sanitizeProfileSongPayload> = null;
+  if (row && typeof row.message === 'string') {
+    try {
+      parsedSong = sanitizeProfileSongPayload(JSON.parse(row.message));
+    } catch {
+      parsedSong = null;
+    }
+  }
+  playerSongCache.set(playerId, { ts: Date.now(), song: parsedSong });
+  return parsedSong;
+}
+
+async function getRawBorders(sb: SupabaseClient): Promise<{ data: any[]; error: any }> {
   if (bordersCatalogCache && Date.now() - bordersCatalogCache.ts < 60_000) {
     return { data: bordersCatalogCache.rows, error: null };
   }
-  const res = await sb.from('borders').select('*').order('price_coins', { ascending: true });
+  const [res, catalogStates] = await Promise.all([
+    sb.from('borders').select('*').order('price_coins', { ascending: true }),
+    fetchCatalogStateMap(sb),
+  ]);
   let rows = Array.isArray(res.data) ? [...res.data] : [];
   if (!res.error) {
     const ensureSyntheticBorder = async (synth: typeof SYNTHETIC_ROCKSTAR_BORDER) => {
+      if (catalogStates.get(`border:${synth.id}`) === 'deleted') {
+        return;
+      }
       const exists = rows.some(
         (b: any) =>
           String(b?.id || '').toUpperCase() === synth.id ||
@@ -889,6 +1094,16 @@ async function getCachedBorders(sb: SupabaseClient): Promise<{ data: any[]; erro
     bordersCatalogCache = { ts: Date.now(), rows };
   }
   return { data: rows, error: res.error };
+}
+
+async function getCachedBorders(sb: SupabaseClient): Promise<{ data: any[]; error: any }> {
+  const [rawRes, catalogStates] = await Promise.all([getRawBorders(sb), fetchCatalogStateMap(sb)]);
+  const filtered = (rawRes.data || []).filter((b: any) => {
+    const bid = String(b?.id || '').trim();
+    const st = catalogStates.get(`border:${bid}`);
+    return st !== 'archived' && st !== 'deleted';
+  });
+  return { data: filtered, error: rawRes.error };
 }
 
 async function getCachedOwnerRow(sb: SupabaseClient): Promise<any | null> {
@@ -1158,7 +1373,12 @@ function sanitizeUrl(val: unknown): string | null {
   if (typeof val !== 'string') return null;
   const trimmed = val.trim();
   if (!trimmed) return null;
-  if (trimmed.startsWith('/uploads/') || trimmed.startsWith('/src/assets/')) {
+  if (
+    trimmed.startsWith('/uploads/') ||
+    trimmed.startsWith('/src/assets/') ||
+    trimmed.startsWith('/api/media/') ||
+    trimmed.startsWith('/api/music/stream/')
+  ) {
     return trimmed;
   }
   if (
@@ -2430,6 +2650,7 @@ async function enrichPlayerStats(sb: SupabaseClient, targetPlayer: any, viewerId
     };
   }
 
+  const profileSong = await fetchPlayerSong(sb, normalizedTarget.id).catch(() => null);
   return {
     ...normalizedTarget,
     followers_count: followersCount || 0,
@@ -2439,6 +2660,7 @@ async function enrichPlayerStats(sb: SupabaseClient, targetPlayer: any, viewerId
     follows_me: Boolean(followsMeRes?.data),
     is_blocked_by_me: blocks.blockedByMe.has(normalizedTarget.id),
     has_blocked_me: blocks.blockedMe.has(normalizedTarget.id),
+    profile_song: profileSong,
   };
 }
 
@@ -2804,7 +3026,12 @@ export async function createApp(): Promise<express.Express> {
   // Lightweight gzip compression for JSON/text responses > 1KB
   app.use((req: Request, res: Response, next: (e?: any) => void) => {
     const acceptEnc = String(req.headers['accept-encoding'] || '');
-    if (!/\bgzip\b/i.test(acceptEnc) || req.path.startsWith('/api/media/') || req.path.startsWith('/uploads/')) {
+    if (
+      !/\bgzip\b/i.test(acceptEnc) ||
+      req.path.startsWith('/api/media/') ||
+      req.path.startsWith('/api/music/stream/') ||
+      req.path.startsWith('/uploads/')
+    ) {
       return next();
     }
     const origJson = res.json.bind(res);
@@ -2841,7 +3068,7 @@ export async function createApp(): Promise<express.Express> {
   });
 
   app.use('/api', (req: Request, res: Response, next: (e?: any) => void) => {
-    if (req.path.startsWith('/media/')) {
+    if (req.path.startsWith('/media/') || req.path.startsWith('/music/stream/')) {
       return next();
     }
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
@@ -3067,7 +3294,7 @@ export async function createApp(): Promise<express.Express> {
     if (!sb) return res.status(503).json({ error: 'SUPABASE_NOT_CONFIGURED' });
     try {
       const me = await resolveViewerOrGuest(sb, req);
-      const [bordersRes, pbRes, ownedMetaRes] = await Promise.all([
+      const [bordersRes, pbRes, ownedMetaRes, catalogStates] = await Promise.all([
         getCachedBorders(sb),
         me?.id
           ? sb.from('player_borders').select('*, borders(*)').eq('player_id', me.id)
@@ -3079,6 +3306,7 @@ export async function createApp(): Promise<express.Express> {
               .eq('type', 'border_owned')
               .eq('from_player_id', me.id)
           : Promise.resolve({ data: [] as any[], error: null }),
+        fetchCatalogStateMap(sb),
       ]);
 
       if (bordersRes.error) {
@@ -3100,6 +3328,8 @@ export async function createApp(): Promise<express.Express> {
         const upperId = String(b.id || '').trim().toUpperCase();
         if (bannedNames.has(upperName)) return false;
         if (upperName.includes('NOBAR')) return false;
+        const st = catalogStates.get(`border:${String(b.id || '').trim()}`);
+        if (st === 'archived' || st === 'deleted') return false;
         const isFaizOwnerCard = upperId === 'FAIZ_OWNER' || upperName === 'FAIZ GANTENG';
         if (isFaizOwnerCard && !me?.is_owner) return false;
         // FAIZ_SPIDERMAN stays visible to everyone so regular users see "KHUSUS OWNER" and Owner gets it free
@@ -3107,9 +3337,23 @@ export async function createApp(): Promise<express.Express> {
       });
 
       const ownedRows = pbRes.data || [];
-      const ownedSet = new Set<string>(ownedRows.map((r: any) => String(r.border_id)));
+      const activeBorderIdSet = new Set<string>(allBorders.map((b: any) => String(b.id)));
+      const ownedSet = new Set<string>(
+        ownedRows
+          .map((r: any) => String(r.border_id))
+          .filter((id: string) => {
+            const st = catalogStates.get(`border:${id}`);
+            return st !== 'deleted' && st !== 'archived' && activeBorderIdSet.has(id);
+          })
+      );
       for (const meta of ownedMetaRes.data || []) {
-        if (meta?.title) ownedSet.add(String(meta.title));
+        if (meta?.title) {
+          const id = String(meta.title);
+          const st = catalogStates.get(`border:${id}`);
+          if (st !== 'deleted' && st !== 'archived' && activeBorderIdSet.has(id)) {
+            ownedSet.add(id);
+          }
+        }
       }
       if (me?.is_owner) {
         for (const b of allBorders) {
@@ -3140,7 +3384,7 @@ export async function createApp(): Promise<express.Express> {
         }
       } else {
         for (const r of ownedRows) {
-          const item = r.borders || allBorders.find((b: any) => String(b.id) === String(r.border_id));
+          const item = allBorders.find((b: any) => String(b.id) === String(r.border_id));
           if (item) collectionMap.set(String(item.id), { ...item, owned: true });
         }
         for (const bid of ownedSet) {
@@ -3156,7 +3400,8 @@ export async function createApp(): Promise<express.Express> {
         borders,
         collectionBorders,
         ownedIds: Array.from(ownedSet),
-        equippedBorderId: me?.border_id || null,
+        equippedBorderId:
+          me?.border_id && activeBorderIdSet.has(String(me.border_id)) ? me.border_id : null,
         coins: me?.is_owner ? OWNER_COINS : Number(me?.coins || 0),
         rawCount: allRawBorders.length,
         rlsHint:
@@ -3187,6 +3432,11 @@ export async function createApp(): Promise<express.Express> {
       const borderId = typeof req.body?.border_id === 'string' ? req.body.border_id.trim() : '';
       if (!borderId) return res.status(400).json({ error: 'Border tidak valid' });
 
+      const catalogStates = await fetchCatalogStateMap(sb);
+      const bState = catalogStates.get(`border:${borderId}`);
+      if (bState === 'archived' || bState === 'deleted') {
+        return res.status(404).json({ error: 'Border sedang diarsipkan atau sudah dihapus' });
+      }
       let { data: border, error: bErr } = await sb
         .from('borders')
         .select('*')
@@ -4240,6 +4490,11 @@ export async function createApp(): Promise<express.Express> {
         return res.status(400).json({ error: 'Jumlah penerima minimal 1 dan maksimal 10.000 orang' });
       }
 
+      const catalogStates = await fetchCatalogStateMap(sb);
+      const bState = catalogStates.get(`border:${borderId}`);
+      if (bState === 'archived' || bState === 'deleted') {
+        return res.status(404).json({ error: 'Border sedang diarsipkan atau sudah dihapus' });
+      }
       let { data: border, error: bErr } = await sb
         .from('borders')
         .select('*')
@@ -4334,8 +4589,10 @@ export async function createApp(): Promise<express.Express> {
         return res.status(400).json({ error: 'Pilih gift terlebih dahulu' });
       }
       const gift = SERVER_GIFT_BY_ID.get(giftId);
-      if (!gift) {
-        return res.status(404).json({ error: 'Gift tidak ditemukan' });
+      const catalogStates = await fetchCatalogStateMap(sb);
+      const gState = catalogStates.get(`gift:${giftId}`);
+      if (!gift || gState === 'archived' || gState === 'deleted') {
+        return res.status(404).json({ error: 'Gift tidak tersedia' });
       }
       if (!Number.isInteger(maxWinners) || maxWinners <= 0 || maxWinners > 10_000) {
         return res.status(400).json({ error: 'Jumlah penerima minimal 1 dan maksimal 10.000 orang' });
@@ -4665,6 +4922,13 @@ export async function createApp(): Promise<express.Express> {
               });
             }
           });
+          await notifyOwnerGiveawayClaim(sb, {
+            ownerPlayerRow,
+            giveawayCreatedBy: giveaway.created_by,
+            claimer: me,
+            title: 'Klaim Bagi-Bagi Border',
+            message: `@${me.username} mengambil border "${targetBorder.name}" dari Bagi-Bagi Border`,
+          });
           if (nextCount >= giveaway.max_winners) {
             await cleanupGiveawayById(sb, giveawayId);
           }
@@ -4721,6 +4985,13 @@ export async function createApp(): Promise<express.Express> {
             recipient_username: me.username,
             note: null,
             notification_id: notif?.id || null,
+          });
+          await notifyOwnerGiveawayClaim(sb, {
+            ownerPlayerRow,
+            giveawayCreatedBy: giveaway.created_by,
+            claimer: me,
+            title: 'Klaim Bagi-Bagi Gift',
+            message: `@${me.username} mengambil gift "${targetGift.name}" dari Bagi-Bagi Gift`,
           });
           if (nextCount >= giveaway.max_winners) {
             await cleanupGiveawayById(sb, giveawayId);
@@ -4795,6 +5066,13 @@ export async function createApp(): Promise<express.Express> {
           notification_id: notif?.id || null,
           title: 'Terima Coin',
           message: notifMessage,
+        });
+        await notifyOwnerGiveawayClaim(sb, {
+          ownerPlayerRow,
+          giveawayCreatedBy: giveaway.created_by,
+          claimer: me,
+          title: 'Klaim Bagi-Bagi Coin',
+          message: `@${me.username} mengambil +${formatCoinsId(giveaway.amount_per_user)} coin dari Bagi-Bagi Coin`,
         });
         if (nextCount >= giveaway.max_winners) {
           await cleanupGiveawayById(sb, giveawayId);
@@ -5381,6 +5659,372 @@ export async function createApp(): Promise<express.Express> {
     }
   });
 
+  // Update / Add Profile Song (globally synced to all visitors)
+  app.put('/api/players/me/song', async (req: Request, res: Response) => {
+    const sb = getSupabase();
+    if (!sb) return res.status(503).json({ error: 'SUPABASE_NOT_CONFIGURED' });
+    try {
+      const me = await ensureOwnerAndResolvePlayer(sb, req);
+      if ((me as any).is_guest) {
+        return res.status(401).json({ error: 'Silakan login terlebih dahulu' });
+      }
+      const cleanSong = sanitizeProfileSongPayload(req.body);
+      if (!cleanSong) {
+        return res.status(400).json({ error: 'Pilih lagu yang valid terlebih dahulu' });
+      }
+      await sb
+        .from('notifications')
+        .delete()
+        .eq('type', 'player_song')
+        .eq('from_player_id', me.id);
+
+      const { error: insErr } = await sb.from('notifications').insert({
+        user_id: null,
+        to_player_id: null,
+        from_player_id: me.id,
+        type: 'player_song',
+        title: 'profile_song',
+        message: JSON.stringify(cleanSong),
+        post_id: null,
+        is_read: true,
+      });
+      if (insErr) throw insErr;
+
+      playerSongCache.set(me.id, { ts: Date.now(), song: cleanSong });
+      invalidatePlayerAuthCache(me.id);
+      const [enriched, ownerState] = await Promise.all([
+        enrichPlayerStats(sb, me, me.id),
+        resolveOwnerAndFollowStatus(sb, me),
+      ]);
+      const fullUpdatedPlayer = compactPlayerForClient(
+        attachPresenceToPlayer(
+          {
+            ...enriched,
+            follows_owner: ownerState.followsOwner,
+            joined_channel: ownerState.joinedChannel,
+            channel_check_reason: ownerState.channelCheckReason,
+            channel_check_error: ownerState.channelCheckError,
+            profile_song: cleanSong,
+          },
+          me
+        ),
+        { includePrivate: true }
+      );
+      broadcastToAll('player:updated', { player: compactPlayerForClient(fullUpdatedPlayer) });
+      return res.json({ ok: true, profile_song: cleanSong, player: fullUpdatedPlayer });
+    } catch (err: any) {
+      return res.status(500).json({ error: err?.message || 'Gagal menyimpan lagu profil' });
+    }
+  });
+
+  app.delete('/api/players/me/song', async (req: Request, res: Response) => {
+    const sb = getSupabase();
+    if (!sb) return res.status(503).json({ error: 'SUPABASE_NOT_CONFIGURED' });
+    try {
+      const me = await ensureOwnerAndResolvePlayer(sb, req);
+      await sb
+        .from('notifications')
+        .delete()
+        .eq('type', 'player_song')
+        .eq('from_player_id', me.id);
+      playerSongCache.set(me.id, { ts: Date.now(), song: null });
+      invalidatePlayerAuthCache(me.id);
+      const [enriched, ownerState] = await Promise.all([
+        enrichPlayerStats(sb, me, me.id),
+        resolveOwnerAndFollowStatus(sb, me),
+      ]);
+      const fullUpdatedPlayer = compactPlayerForClient(
+        attachPresenceToPlayer(
+          {
+            ...enriched,
+            follows_owner: ownerState.followsOwner,
+            joined_channel: ownerState.joinedChannel,
+            channel_check_reason: ownerState.channelCheckReason,
+            channel_check_error: ownerState.channelCheckError,
+            profile_song: null,
+          },
+          me
+        ),
+        { includePrivate: true }
+      );
+      broadcastToAll('player:updated', { player: compactPlayerForClient(fullUpdatedPlayer) });
+      return res.json({ ok: true, profile_song: null, player: fullUpdatedPlayer });
+    } catch (err: any) {
+      return res.status(500).json({ error: err?.message || 'Gagal menghapus lagu profil' });
+    }
+  });
+
+  // Proxy full-length Audius audio stream with HTTP Range support for smooth seeking & full playback
+  app.get('/api/music/stream/:trackId', async (req: Request, res: Response) => {
+    const trackId = String(req.params.trackId || '').trim();
+    if (!/^[A-Za-z0-9_-]{3,40}$/.test(trackId)) {
+      return res.status(400).json({ error: 'Invalid track ID' });
+    }
+    try {
+      const headers: Record<string, string> = {
+        Accept: 'audio/*,*/*',
+        'User-Agent': 'NongkrongZone/1.0',
+      };
+      if (typeof req.headers.range === 'string' && req.headers.range.trim()) {
+        headers.Range = req.headers.range.trim();
+      }
+      const upstream = await fetch(
+        `https://api.audius.co/v1/tracks/${encodeURIComponent(trackId)}/stream?app_name=nongkrongzone`,
+        {
+          headers,
+          signal: AbortSignal.timeout(15000),
+        }
+      );
+      if (!upstream.ok && upstream.status !== 206) {
+        return res.status(upstream.status || 502).end();
+      }
+      const contentType = upstream.headers.get('content-type') || 'audio/mpeg';
+      const contentLength = upstream.headers.get('content-length');
+      const contentRange = upstream.headers.get('content-range');
+      const acceptRanges = upstream.headers.get('accept-ranges') || 'bytes';
+      res.status(upstream.status === 206 ? 206 : 200);
+      res.setHeader('Content-Type', contentType);
+      res.setHeader('Accept-Ranges', acceptRanges);
+      res.setHeader('Cache-Control', 'public, max-age=3600');
+      if (contentLength) res.setHeader('Content-Length', contentLength);
+      if (contentRange) res.setHeader('Content-Range', contentRange);
+
+      if (!upstream.body) {
+        return res.end();
+      }
+      const nodeStream = Readable.fromWeb(upstream.body as any);
+      req.on('close', () => {
+        nodeStream.destroy();
+      });
+      nodeStream.on('error', () => {
+        if (!res.headersSent) res.status(502);
+        res.end();
+      });
+      return nodeStream.pipe(res);
+    } catch {
+      if (!res.headersSent) return res.status(502).end();
+      return res.end();
+    }
+  });
+
+  // Search full-length playable songs (Audius full tracks prioritized) + iTunes catalog fallback
+  app.get('/api/music/search', async (req: Request, res: Response) => {
+    try {
+      const rawQ = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+      const term = rawQ || 'tulus bernadya pop indonesia';
+
+      const fetchAudius = async (searchTerm: string) => {
+        const url = `https://api.audius.co/v1/tracks/search?query=${encodeURIComponent(searchTerm)}&app_name=nongkrongzone`;
+        const r = await fetch(url, {
+          headers: { Accept: 'application/json', 'User-Agent': 'NongkrongZone/1.0' },
+          signal: AbortSignal.timeout(5500),
+        });
+        if (!r.ok) return [];
+        const data: any = await r.json().catch(() => ({}));
+        const results = Array.isArray(data?.data) ? data.data : [];
+        return results
+          .filter((item: any) => {
+            const dur = Number(item?.duration || 0);
+            return Boolean(item?.id) && item?.is_streamable !== false && dur >= 45 && dur <= 720;
+          })
+          .slice(0, 15)
+          .map((item: any) => ({
+            id: `audius_${String(item.id)}`,
+            song_title: String(item.title || 'Unknown Track').slice(0, 120),
+            song_artist: String(item?.user?.name || item?.user?.handle || 'Artist').slice(0, 100),
+            song_url: `/api/music/stream/${encodeURIComponent(String(item.id))}`,
+            song_cover_url:
+              typeof item?.artwork?.['480x480'] === 'string'
+                ? item.artwork['480x480']
+                : typeof item?.artwork?.['150x150'] === 'string'
+                  ? item.artwork['150x150']
+                  : null,
+            duration_ms: Math.round(Number(item.duration || 180) * 1000),
+            is_full: true,
+          }));
+      };
+
+      const fetchItunes = async (country: string, searchTerm: string) => {
+        const url = `https://itunes.apple.com/search?media=music&entity=song&country=${country}&limit=20&term=${encodeURIComponent(searchTerm)}`;
+        const r = await fetch(url, {
+          headers: { Accept: 'application/json', 'User-Agent': 'NongkrongZone/1.0' },
+          signal: AbortSignal.timeout(5000),
+        });
+        if (!r.ok) return [];
+        const data: any = await r.json().catch(() => ({}));
+        const results = Array.isArray(data?.results) ? data.results : [];
+        return results
+          .filter((item: any) => typeof item?.previewUrl === 'string' && item.previewUrl.startsWith('https://'))
+          .map((item: any) => ({
+            id: String(item.trackId || `${item.trackName}-${item.artistName}`),
+            song_title: String(item.trackName || 'Unknown Track').slice(0, 120),
+            song_artist: String(item.artistName || 'Unknown Artist').slice(0, 100),
+            song_url: String(item.previewUrl),
+            song_cover_url:
+              typeof item.artworkUrl100 === 'string'
+                ? item.artworkUrl100.replace('100x100bb', '300x300bb')
+                : typeof item.artworkUrl60 === 'string'
+                  ? item.artworkUrl60
+                  : null,
+            duration_ms: 30000,
+            is_full: false,
+          }));
+      };
+
+      const [audiusSettled, itunesSettled] = await Promise.allSettled([
+        fetchAudius(term),
+        fetchItunes('ID', rawQ || 'tulus maher zain bernadya pop indonesia'),
+      ]);
+      const audiusTracks = audiusSettled.status === 'fulfilled' ? audiusSettled.value : [];
+      let itunesTracks = itunesSettled.status === 'fulfilled' ? itunesSettled.value : [];
+      if (itunesTracks.length === 0) {
+        itunesTracks = await fetchItunes('US', rawQ || 'top hits pop').catch(() => []);
+      }
+
+      const tracks = [...audiusTracks, ...itunesTracks];
+      return res.json({ tracks });
+    } catch (err: any) {
+      return res.status(200).json({ tracks: [], error: err?.message || 'Gagal mencari lagu' });
+    }
+  });
+
+  // Owner Catalog Management: Active & Archived Borders/Gifts + Archive / Restore / Permanent Delete
+  app.get('/api/owner/catalog', async (req: Request, res: Response) => {
+    const sb = getSupabase();
+    if (!sb) return res.status(503).json({ error: 'SUPABASE_NOT_CONFIGURED' });
+    try {
+      const me = await ensureOwnerAndResolvePlayer(sb, req);
+      if (!isUnlimitedOwner(me)) {
+        return res.status(403).json({ error: 'Hanya Owner yang dapat mengelola katalog' });
+      }
+      const [rawBordersRes, catalogStates] = await Promise.all([
+        getRawBorders(sb),
+        fetchCatalogStateMap(sb),
+      ]);
+      const bannedNames = new Set(['RAJIN CHECK-IN', 'MISI SELESAI']);
+      const allBorders = (rawBordersRes.data || []).filter((b: any) => {
+        const upperName = String(b.name || '').trim().toUpperCase();
+        if (bannedNames.has(upperName) || upperName.includes('NOBAR')) return false;
+        return true;
+      });
+
+      const activeBorders: any[] = [];
+      const archivedBorders: any[] = [];
+      for (const b of allBorders) {
+        const st = catalogStates.get(`border:${String(b.id).trim()}`);
+        if (st === 'deleted') continue;
+        if (st === 'archived') {
+          archivedBorders.push({ ...b, catalog_status: 'archived' });
+        } else {
+          activeBorders.push({ ...b, catalog_status: 'active' });
+        }
+      }
+
+      const activeGifts: any[] = [];
+      const archivedGifts: any[] = [];
+      for (const g of SERVER_GIFT_CATALOG) {
+        const st = catalogStates.get(`gift:${g.id}`);
+        if (st === 'deleted') continue;
+        if (st === 'archived') {
+          archivedGifts.push({ ...g, catalog_status: 'archived' });
+        } else {
+          activeGifts.push({ ...g, catalog_status: 'active' });
+        }
+      }
+
+      return res.json({
+        activeBorders,
+        archivedBorders,
+        activeGifts,
+        archivedGifts,
+      });
+    } catch (err: any) {
+      return res.status(err?.status || 500).json({ error: err?.message || 'Gagal memuat katalog Owner' });
+    }
+  });
+
+  app.post('/api/owner/catalog/:kind/:id/archive', async (req: Request, res: Response) => {
+    const sb = getSupabase();
+    if (!sb) return res.status(503).json({ error: 'SUPABASE_NOT_CONFIGURED' });
+    try {
+      const me = await ensureOwnerAndResolvePlayer(sb, req);
+      if (!isUnlimitedOwner(me)) {
+        return res.status(403).json({ error: 'Hanya Owner yang dapat mengarsipkan item' });
+      }
+      const kind = req.params.kind === 'gift' ? 'gift' : req.params.kind === 'border' ? 'border' : null;
+      const itemId = String(req.params.id || '').trim();
+      if (!kind || !itemId) return res.status(400).json({ error: 'Parameter katalog tidak valid' });
+
+      await setCatalogItemState(sb, me.id, kind, itemId, 'archived');
+      broadcastToAll('catalog:updated', { kind, id: itemId, action: 'archived' });
+      return res.json({ ok: true, kind, id: itemId, state: 'archived' });
+    } catch (err: any) {
+      return res.status(err?.status || 500).json({ error: err?.message || 'Gagal mengarsipkan item' });
+    }
+  });
+
+  app.post('/api/owner/catalog/:kind/:id/restore', async (req: Request, res: Response) => {
+    const sb = getSupabase();
+    if (!sb) return res.status(503).json({ error: 'SUPABASE_NOT_CONFIGURED' });
+    try {
+      const me = await ensureOwnerAndResolvePlayer(sb, req);
+      if (!isUnlimitedOwner(me)) {
+        return res.status(403).json({ error: 'Hanya Owner yang dapat memunculkan kembali item' });
+      }
+      const kind = req.params.kind === 'gift' ? 'gift' : req.params.kind === 'border' ? 'border' : null;
+      const itemId = String(req.params.id || '').trim();
+      if (!kind || !itemId) return res.status(400).json({ error: 'Parameter katalog tidak valid' });
+
+      const states = await fetchCatalogStateMap(sb);
+      if (states.get(`${kind}:${itemId}`) === 'deleted') {
+        return res.status(400).json({ error: 'Item ini sudah dihapus permanen dan tidak ada di arsip' });
+      }
+
+      await clearCatalogItemState(sb, kind, itemId);
+      broadcastToAll('catalog:updated', { kind, id: itemId, action: 'restored' });
+      return res.json({ ok: true, kind, id: itemId, state: 'active' });
+    } catch (err: any) {
+      return res.status(err?.status || 500).json({ error: err?.message || 'Gagal memunculkan item dari arsip' });
+    }
+  });
+
+  app.delete('/api/owner/catalog/:kind/:id', async (req: Request, res: Response) => {
+    const sb = getSupabase();
+    if (!sb) return res.status(503).json({ error: 'SUPABASE_NOT_CONFIGURED' });
+    try {
+      const me = await ensureOwnerAndResolvePlayer(sb, req);
+      if (!isUnlimitedOwner(me)) {
+        return res.status(403).json({ error: 'Hanya Owner yang dapat menghapus permanen item' });
+      }
+      const kind = req.params.kind === 'gift' ? 'gift' : req.params.kind === 'border' ? 'border' : null;
+      const itemId = String(req.params.id || '').trim();
+      if (!kind || !itemId) return res.status(400).json({ error: 'Parameter katalog tidak valid' });
+
+      await setCatalogItemState(sb, me.id, kind, itemId, 'deleted');
+      if (kind === 'border') {
+        await Promise.allSettled([
+          sb.from('players').update({ border_id: null }).eq('border_id', itemId),
+          sb.from('player_borders').delete().eq('border_id', itemId),
+          sb.from('notifications').delete().eq('type', 'border_owned').eq('title', itemId),
+          sb.from('borders').delete().eq('id', itemId),
+        ]);
+        invalidatePlayerAuthCache();
+        invalidateFeedCache();
+        invalidateStoriesCache();
+      } else {
+        await Promise.allSettled([
+          sb.from('notifications').delete().eq('type', 'gift_received').eq('title', itemId),
+          sb.from('notifications').delete().eq('type', 'gift_bag').eq('title', itemId),
+        ]);
+      }
+
+      broadcastToAll('catalog:updated', { kind, id: itemId, action: 'deleted' });
+      return res.json({ ok: true, kind, id: itemId, state: 'deleted' });
+    } catch (err: any) {
+      return res.status(err?.status || 500).json({ error: err?.message || 'Gagal menghapus item secara permanen' });
+    }
+  });
+
   // Search / list players (Owner always included)
   app.get('/api/players', async (req: Request, res: Response) => {
     const sb = getSupabase();
@@ -5945,7 +6589,7 @@ export async function createApp(): Promise<express.Express> {
     const allPossiblePinIds = Array.from(new Set([...postIds, ...origIds]));
     const notifPromise = sb
       .from('notifications')
-      .select('post_id, from_player_id, type, title, created_at')
+      .select('post_id, from_player_id, type, title, message, created_at')
       .in('post_id', allPossiblePinIds);
 
     const likesPromise = caps.likesPlayerId
@@ -6023,9 +6667,16 @@ export async function createApp(): Promise<express.Express> {
 
     const pinMap = new Map<string, { pinned_at: string; pinned_scope: 'feed' | 'profile' }>();
     const textPosMap = new Map<string, 'top' | 'bottom'>();
+    const postSongMap = new Map<
+      string,
+      { song_title: string; song_artist: string; song_url: string; song_cover_url: string | null }
+    >();
     const skippedViewTypes = new Set([
       'post_pin',
       'post_meta',
+      'story_meta',
+      'player_song',
+      'catalog_item_state',
       'chat_pin',
       'chat_hidden',
       'border_drop_meta',
@@ -6057,6 +6708,13 @@ export async function createApp(): Promise<express.Express> {
       if (r.type === 'post_meta') {
         if (r.title === 'top' || r.title === 'bottom') {
           textPosMap.set(r.post_id, r.title);
+        } else if (r.title === 'post_song' && typeof r.message === 'string') {
+          try {
+            const parsed = sanitizeProfileSongPayload(JSON.parse(r.message));
+            if (parsed) postSongMap.set(r.post_id, parsed);
+          } catch {
+            // ignore malformed post_song json
+          }
         }
         continue;
       }
@@ -6107,12 +6765,17 @@ export async function createApp(): Promise<express.Express> {
       const pinInfo = pinMap.get(p.id) || null;
       const textPos: 'top' | 'bottom' =
         textPosMap.get(p.id) || (p.text_position === 'top' ? 'top' : 'bottom');
+      const postSong = postSongMap.get(p.id) || null;
       const { media_url: _omitMediaUrl, ...restPost } = p;
       return {
         ...restPost,
         player_id: p.player_id || author?.id || '',
         media_urls: mediaUrls,
         text_position: textPos,
+        song_title: postSong?.song_title || p.song_title || null,
+        song_artist: postSong?.song_artist || p.song_artist || null,
+        song_url: postSong?.song_url || p.song_url || null,
+        song_cover_url: postSong?.song_cover_url || p.song_cover_url || null,
         tagged_usernames: Array.isArray(p.tagged_usernames) ? p.tagged_usernames : [],
         likes_count: Number(p.likes_count ?? p.likes ?? 0),
         comments_count: Number(p.comments_count ?? commentCountsMap.get(p.id) ?? 0),
@@ -6408,6 +7071,7 @@ export async function createApp(): Promise<express.Express> {
 
       if (error) throw error;
 
+      const postSong = sanitizeProfileSongPayload(req.body);
       if (mediaUrls.length > 0 && caption) {
         await sb
           .from('notifications')
@@ -6418,6 +7082,24 @@ export async function createApp(): Promise<express.Express> {
             type: 'post_meta',
             title: textPosition,
             message: 'post_text_pos',
+            post_id: inserted.id,
+            is_read: true,
+          })
+          .then(
+            () => null,
+            () => null
+          );
+      }
+      if (postSong) {
+        await sb
+          .from('notifications')
+          .insert({
+            user_id: null,
+            to_player_id: null,
+            from_player_id: me.id,
+            type: 'post_meta',
+            title: 'post_song',
+            message: JSON.stringify(postSong),
             post_id: inserted.id,
             is_read: true,
           })
@@ -6457,7 +7139,13 @@ export async function createApp(): Promise<express.Express> {
 
       const blocks = await getBlockedSet(sb, me.id);
       const [hydratedRaw] = await hydratePosts(sb, [inserted], me, blocks.anyBlocked);
-      const hydrated = hydratedRaw ? { ...hydratedRaw, text_position: textPosition } : hydratedRaw;
+      const hydrated = hydratedRaw
+        ? {
+            ...hydratedRaw,
+            text_position: textPosition,
+            ...(postSong || {}),
+          }
+        : hydratedRaw;
       invalidateFeedCache();
       broadcastToAll('post:created', hydrated);
       return res.status(201).json({ post: hydrated });
@@ -7286,7 +7974,7 @@ export async function createApp(): Promise<express.Express> {
       const playerIds = activeStories.map((s) => s.player_id).filter(Boolean);
       const tgIds = activeStories.map((s) => Number(s.telegram_id)).filter((n) => Number.isFinite(n) && n > 0);
 
-      const [playersMap, viewsRes, reactsRes] = await Promise.all([
+      const [playersMap, viewsRes, reactsRes, storyMetaRes] = await Promise.all([
         getPlayersMap(sb, playerIds, tgIds),
         sb
           .from('story_views')
@@ -7299,7 +7987,25 @@ export async function createApp(): Promise<express.Express> {
           .in('story_id', storyIds)
           .order('created_at', { ascending: true })
           .then((r) => r, () => ({ data: [] as any[] })),
+        sb
+          .from('notifications')
+          .select('title, message')
+          .eq('type', 'story_meta')
+          .in('title', storyIds)
+          .then((r) => r, () => ({ data: [] as any[] })),
       ]);
+
+      const storySongMap = new Map<string, ReturnType<typeof sanitizeProfileSongPayload>>();
+      for (const sm of storyMetaRes?.data || []) {
+        if (typeof sm.title === 'string' && typeof sm.message === 'string') {
+          try {
+            const parsed = sanitizeProfileSongPayload(JSON.parse(sm.message));
+            if (parsed) storySongMap.set(sm.title, parsed);
+          } catch {
+            // ignore malformed story_meta
+          }
+        }
+      }
 
       const missingReactIds = (reactsRes.data || [])
         .map((r: any) => r.player_id)
@@ -7333,6 +8039,7 @@ export async function createApp(): Promise<express.Express> {
         if (!rawPlayer) continue;
         const player = compactPlayerForClient(rawPlayer);
         const storyText = s.text ?? s.caption ?? null;
+        const storySongMeta = storySongMap.get(s.id) || null;
         const compactMediaUrl = s.id ? toCompactMediaRef(s.media_url, `/api/media/story/${s.id}`) : s.media_url;
         baseStories.push({
           ...s,
@@ -7342,6 +8049,10 @@ export async function createApp(): Promise<express.Express> {
           caption: storyText,
           bg_color: s.bg_color || null,
           duration_hours: s.duration_hours || null,
+          song_title: storySongMeta?.song_title || s.song_title || null,
+          song_artist: storySongMeta?.song_artist || s.song_artist || null,
+          song_url: storySongMeta?.song_url || s.song_url || null,
+          song_cover_url: storySongMeta?.song_cover_url || null,
           player,
           reacts: reactsByStory.get(s.id) || [],
         });
@@ -7446,6 +8157,7 @@ export async function createApp(): Promise<express.Express> {
         storyInsert.song_url = songUrl;
       }
 
+      const songCoverUrl = sanitizeUrl(req.body?.song_cover_url);
       const { data: story, error } = await sb
         .from('stories')
         .insert(storyInsert)
@@ -7453,6 +8165,29 @@ export async function createApp(): Promise<express.Express> {
         .single();
 
       if (error) throw error;
+      if (songUrl) {
+        await sb
+          .from('notifications')
+          .insert({
+            user_id: null,
+            to_player_id: null,
+            from_player_id: me.id,
+            type: 'story_meta',
+            title: story.id,
+            message: JSON.stringify({
+              song_title: songTitle || 'Lagu Pilihan',
+              song_artist: songArtist || 'Nongkrong Zone',
+              song_url: songUrl,
+              song_cover_url: songCoverUrl,
+            }),
+            post_id: null,
+            is_read: true,
+          })
+          .then(
+            () => null,
+            () => null
+          );
+      }
       invalidateStoriesCache();
       broadcastToAll('story:updated', { reason: 'created', player_id: me.id });
       return res.status(201).json({
@@ -7462,6 +8197,10 @@ export async function createApp(): Promise<express.Express> {
           caption: story.caption ?? story.text ?? (rawText || null),
           bg_color: story.bg_color ?? bgColor,
           duration_hours: story.duration_hours ?? durationHours,
+          song_title: story.song_title ?? songTitle,
+          song_artist: story.song_artist ?? songArtist,
+          song_url: story.song_url ?? songUrl,
+          song_cover_url: songCoverUrl,
           player: me,
         },
       });
@@ -8272,19 +9011,18 @@ export async function createApp(): Promise<express.Express> {
   }
 
   function sanitizeChatAppearanceInput(raw: any) {
-    const rawTheme = typeof raw?.chatThemeId === 'string' ? raw.chatThemeId.trim() : '';
     const rawWallpaper = typeof raw?.wallpaperId === 'string' ? raw.wallpaperId.trim() : '';
     const customWallpaperUrl = sanitizeUrl(raw?.customWallpaperUrl);
     const wallpaperDim = typeof raw?.wallpaperDim === 'boolean' ? raw.wallpaperDim : true;
 
-    const chatThemeId = rawTheme && ALLOWED_CHAT_THEME_IDS.has(rawTheme) ? rawTheme : null;
     const wallpaperId =
       !customWallpaperUrl && rawWallpaper && ALLOWED_CHAT_WALLPAPER_IDS.has(rawWallpaper)
         ? rawWallpaper
         : null;
 
+    // Tema warna chat bersifat personal (lokal per user); hanya wallpaper yang disinkronkan
     return {
-      chatThemeId,
+      chatThemeId: null,
       wallpaperId,
       customWallpaperUrl,
       wallpaperDim,
@@ -8798,6 +9536,9 @@ export async function createApp(): Promise<express.Express> {
     'post_view',
     'post_pin',
     'post_meta',
+    'story_meta',
+    'player_song',
+    'catalog_item_state',
     'chat_pin',
     'chat_hidden',
     'chat_appearance',
@@ -8815,7 +9556,7 @@ export async function createApp(): Promise<express.Express> {
     'nobar_msg_react',
   ]);
   const INTERNAL_NOTIF_FILTER =
-    'type.is.null,type.not.in.(post_view,post_pin,post_meta,chat_pin,chat_hidden,chat_appearance,border_drop_meta,gift_drop_meta,gift_bag,gift_pin,gift_order,msg_react,presence_seen,presence_privacy,border_owned,nobar_room,nobar_msg,nobar_msg_react)';
+    'type.is.null,type.not.in.(post_view,post_pin,post_meta,story_meta,player_song,catalog_item_state,chat_pin,chat_hidden,chat_appearance,border_drop_meta,gift_drop_meta,gift_bag,gift_pin,gift_order,msg_react,presence_seen,presence_privacy,border_owned,nobar_room,nobar_msg,nobar_msg_react)';
 
   app.get('/api/notifications', async (req: Request, res: Response) => {
     const sb = getSupabase();
@@ -9494,6 +10235,50 @@ export async function createApp(): Promise<express.Express> {
       glow_color: 'rgba(236, 72, 153, 0.54)',
       description: 'Kaos kaki Fresh Socks Spider-Gwen 3D putih pink pastel dengan jaring laba-laba, aksen cyan & emblem topeng Gwen',
     },
+    {
+      id: 'tas_cowo',
+      name: 'Carbon Crossbody Cool',
+      price_coins: 1200,
+      category: 'Cowo',
+      tag: '3D Tas Streetwear',
+      accent_color: '#38BDF8',
+      secondary_color: '#0F172A',
+      glow_color: 'rgba(56, 189, 248, 0.56)',
+      description: 'Tas selempang 3D carbon-fiber hitam matte & aksen biru kobalt dengan gesper titanium, resleting detail & kilau cahaya realistis untuk cowo',
+    },
+    {
+      id: 'tas_cewe',
+      name: 'Pearl Quilted Bag',
+      price_coins: 1200,
+      category: 'Cewe',
+      tag: '3D Tas Luxury Cute',
+      accent_color: '#F472B6',
+      secondary_color: '#FDF2F8',
+      glow_color: 'rgba(244, 114, 182, 0.54)',
+      description: 'Tas tangan 3D kulit pink pastel berlapis jahitan quilted dengan tali mutiara, pita satin, gembok hati emas & gantungan gemas untuk cewe',
+    },
+    {
+      id: 'eskrim_cewe',
+      name: 'Es Krim Berry Cute',
+      price_coins: 550,
+      category: 'Cewe',
+      tag: '3D Es Krim Cute',
+      accent_color: '#FB7185',
+      secondary_color: '#FBCFE8',
+      glow_color: 'rgba(251, 113, 133, 0.54)',
+      description: 'Es krim swirl 3D stroberi & krim pink manis dengan buah ceri, taburan sprinkle & efek kilau gemas untuk cewe',
+    },
+    {
+      id: 'eskrim_cowo',
+      name: 'Cyber Frost Cone',
+      price_coins: 550,
+      category: 'Cowo',
+      tag: '3D Es Krim Cool',
+      accent_color: '#22D3EE',
+      secondary_color: '#0F172A',
+      glow_color: 'rgba(34, 211, 238, 0.54)',
+      description: 'Es krim cone dark cokelat & kristal es biru neon dingin beranimasi 3D keren untuk cowo',
+    },
   ] as const;
 
   const SERVER_GIFT_BY_ID = new Map<string, (typeof SERVER_GIFT_CATALOG)[number]>(
@@ -9526,13 +10311,20 @@ export async function createApp(): Promise<express.Express> {
 
   function resolveGiftIdFromRow(row: any): string | null {
     const rawTitle = String(row?.title || '').trim();
-    if (SERVER_GIFT_BY_ID.has(rawTitle)) return rawTitle;
+    const rawTitleLower = rawTitle.toLowerCase();
     const rawMsg = String(row?.message || '').trim().toLowerCase();
-    if (rawTitle.toLowerCase() === 'bunga mawar' || rawMsg.includes('gift bunga mawar')) {
+    if (rawTitleLower === 'motor_cowo' || rawTitleLower === 'turbo superbike' || rawMsg.includes('gift turbo superbike')) {
+      return 'tas_cowo';
+    }
+    if (rawTitleLower === 'motor_cewe' || rawTitleLower === 'vespa pink cute' || rawMsg.includes('gift vespa pink cute')) {
+      return 'tas_cewe';
+    }
+    if (SERVER_GIFT_BY_ID.has(rawTitle)) return rawTitle;
+    if (rawTitleLower === 'bunga mawar' || rawMsg.includes('gift bunga mawar')) {
       return 'bunga';
     }
     for (const g of SERVER_GIFT_CATALOG) {
-      if (rawTitle.toLowerCase() === g.name.toLowerCase()) return g.id;
+      if (rawTitleLower === g.name.toLowerCase()) return g.id;
       if (rawMsg.includes(`gift ${g.name.toLowerCase()}`)) return g.id;
     }
     return null;
@@ -9620,12 +10412,36 @@ export async function createApp(): Promise<express.Express> {
     const sb = getSupabase();
     if (!sb) return res.status(503).json({ error: 'SUPABASE_NOT_CONFIGURED' });
     try {
-      const me = await resolveViewerOrGuest(sb, req);
+      const [me, catalogStates] = await Promise.all([
+        resolveViewerOrGuest(sb, req),
+        fetchCatalogStateMap(sb),
+      ]);
+      const archivedGiftIds: string[] = [];
+      const deletedGiftIds: string[] = [];
+      for (const g of SERVER_GIFT_CATALOG) {
+        const st = catalogStates.get(`gift:${g.id}`);
+        if (st === 'archived') archivedGiftIds.push(g.id);
+        if (st === 'deleted') deletedGiftIds.push(g.id);
+      }
+      const hiddenGiftIds = [...archivedGiftIds, ...deletedGiftIds];
+      const hiddenSet = new Set(hiddenGiftIds);
+      const visibleGifts = SERVER_GIFT_CATALOG.filter((g) => !hiddenSet.has(g.id));
       if (!me) {
-        return res.json({ bagCounts: {}, coins: 0 });
+        return res.json({
+          gifts: visibleGifts,
+          hiddenGiftIds,
+          archivedGiftIds,
+          deletedGiftIds,
+          bagCounts: {},
+          coins: 0,
+        });
       }
       const bagCounts = await fetchPlayerGiftBagCounts(sb, me.id);
       return res.json({
+        gifts: visibleGifts,
+        hiddenGiftIds,
+        archivedGiftIds,
+        deletedGiftIds,
         bagCounts,
         coins: resolveRowBalance(me),
       });
@@ -9730,9 +10546,14 @@ export async function createApp(): Promise<express.Express> {
       const recentGifts: any[] = [];
       let receivedCount = 0;
 
+      const catalogStates = await fetchCatalogStateMap(sb);
+      const deletedGiftSet = new Set<string>(
+        SERVER_GIFT_CATALOG.filter((g) => catalogStates.get(`gift:${g.id}`) === 'deleted').map((g) => g.id)
+      );
+
       for (const r of list) {
         const gid = resolveGiftIdFromRow(r);
-        if (!gid) continue;
+        if (!gid || deletedGiftSet.has(gid)) continue;
         receivedCount += 1;
         summaryByGift[gid] = (summaryByGift[gid] || 0) + 1;
         const { cleanMessage, note } = parseGiftNotificationMessage(r.message);
@@ -9792,7 +10613,7 @@ export async function createApp(): Promise<express.Express> {
       if (isSelfViewer) {
         for (const r of bagRows) {
           const gid = resolveGiftIdFromRow(r);
-          if (!gid) continue;
+          if (!gid || deletedGiftSet.has(gid)) continue;
           bagCounts[gid] = (bagCounts[gid] || 0) + 1;
           const pinnedAt = pinMap.get(r.id) || null;
           bagItems.push({
@@ -10019,8 +10840,10 @@ export async function createApp(): Promise<express.Express> {
       }
       const giftId = String(req.body?.gift_id || '').trim();
       const gift = SERVER_GIFT_BY_ID.get(giftId);
-      if (!gift) {
-        return res.status(400).json({ error: 'Gift tidak ditemukan' });
+      const catalogStates = await fetchCatalogStateMap(sb);
+      const gState = catalogStates.get(`gift:${giftId}`);
+      if (!gift || gState === 'archived' || gState === 'deleted') {
+        return res.status(400).json({ error: 'Gift tidak tersedia atau telah diarsipkan' });
       }
       const rawQty = Number(req.body?.quantity ?? 1);
       const quantity = Number.isFinite(rawQty) ? Math.max(1, Math.min(20, Math.trunc(rawQty))) : 1;
@@ -10075,8 +10898,10 @@ export async function createApp(): Promise<express.Express> {
       const me = await ensureOwnerAndResolvePlayer(sb, req);
       const giftId = String(req.body?.gift_id || '').trim();
       const gift = SERVER_GIFT_BY_ID.get(giftId);
-      if (!gift) {
-        return res.status(400).json({ error: 'Gift tidak ditemukan' });
+      const catalogStates = await fetchCatalogStateMap(sb);
+      const gState = catalogStates.get(`gift:${giftId}`);
+      if (!gift || gState === 'archived' || gState === 'deleted') {
+        return res.status(400).json({ error: 'Gift tidak tersedia atau telah diarsipkan' });
       }
 
       const rawToId = typeof req.body?.to_player_id === 'string' ? req.body.to_player_id.trim() : '';

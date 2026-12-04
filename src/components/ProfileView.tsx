@@ -1,12 +1,16 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  ArrowDown,
   ArrowLeft,
+  ArrowRight,
+  ArrowUp,
   Ban,
   Check,
   ChevronLeft,
   ChevronRight,
   Coins,
   Crown,
+  Disc3,
   Edit3,
   Eye,
   EyeOff,
@@ -15,8 +19,12 @@ import {
   LayoutGrid,
   Lock,
   MessageCircle,
+  Move,
+  Music2,
   Palette,
+  Pause,
   Pin,
+  Play,
   Repeat2,
   RotateCcw,
   Send,
@@ -27,18 +35,20 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import type { GiftItem, GiftRecord, Player, Post } from '../types';
+import type { GiftItem, GiftRecord, Player, Post, ProfileSong } from '../types';
 import { api, uploadMediaFile } from '../services/api';
 import { GIFT_BY_ID, GIFT_CATALOG } from '../data/storeCatalog';
 import { compressImageFileToDataUrl, persistProfileEditsLocally } from '../services/telegramProfile';
 import { useBorders } from '../context/BordersContext';
 import { useKnownUsers } from '../context/KnownUsersContext';
 import { THEMES, useTheme } from '../context/ThemeContext';
+import { audioController, useGlobalAudioState } from '../utils/audioController';
 import { formatLastSeenWib, formatNumber, formatRelativeTime, getInitials, sanitizeMediaUrl } from '../utils/format';
 import { AppleEmojiText } from './AppleEmoji';
 import { AppleEmojiPicker } from './AppleEmojiPicker';
 import { Avatar } from './Avatar';
 import { GiftVisual } from './GiftVisual';
+import { MusicPickerModal } from './MusicPickerModal';
 import { CoinDisplay, OwnerBadge } from './PlayerBadges';
 import { PostCard } from './PostCard';
 import { RichCaption } from './RichCaption';
@@ -190,6 +200,10 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const [giftOrder, setGiftOrder] = useState<string[]>([]);
   const [savingGiftOrder, setSavingGiftOrder] = useState(false);
   const [draggedGiftKey, setDraggedGiftKey] = useState<string | null>(null);
+  const [reorderGiftsMode, setReorderGiftsMode] = useState(false);
+  const [musicPickerOpen, setMusicPickerOpen] = useState(false);
+  const [savingProfileSong, setSavingProfileSong] = useState(false);
+  const audioState = useGlobalAudioState();
   const [togglingPresence, setTogglingPresence] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [bioEmojiOpen, setBioEmojiOpen] = useState(false);
@@ -1171,6 +1185,93 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               className="mt-2"
             />
           )}
+
+          {!isBlockedByTarget && displayProfile.profile_song?.song_url && (() => {
+            const pSong = displayProfile.profile_song!;
+            const songKey = `profile:${displayProfile.id}`;
+            const isThisSong = audioState.activeKey === songKey;
+            const isPlayingSong = isThisSong && audioState.isPlaying;
+            const curSec = isThisSong ? Math.floor(audioState.currentTime || 0) : 0;
+            const durSec = isThisSong && audioState.duration > 0 ? Math.floor(audioState.duration) : 0;
+            const pct =
+              isThisSong && audioState.duration > 0
+                ? Math.min(100, Math.max(0, (audioState.currentTime / audioState.duration) * 100))
+                : 0;
+            return (
+              <div
+                className="relative overflow-hidden mt-2.5 p-2.5 rounded-[14px] border flex items-center gap-2.5"
+                style={{
+                  background: isThisSong
+                    ? 'color-mix(in srgb, var(--nz-accent) 12%, var(--nz-elevated))'
+                    : 'var(--nz-elevated)',
+                  borderColor: isThisSong
+                    ? 'color-mix(in srgb, var(--nz-accent) 38%, var(--nz-border))'
+                    : 'var(--nz-border)',
+                }}
+              >
+                <button
+                  type="button"
+                  onClick={() => void audioController.toggle(songKey, pSong.song_url)}
+                  className="relative w-10 h-10 rounded-[10px] overflow-hidden shrink-0 flex items-center justify-center border nz-press"
+                  style={{
+                    background: 'var(--nz-card)',
+                    borderColor: 'var(--nz-border)',
+                  }}
+                  aria-label={isPlayingSong ? 'Jeda lagu profil' : 'Putar lagu profil'}
+                >
+                  {pSong.song_cover_url ? (
+                    <img
+                      src={pSong.song_cover_url}
+                      alt={pSong.song_title}
+                      className={`w-full h-full object-cover ${isPlayingSong ? 'scale-105' : ''} transition-transform`}
+                      referrerPolicy="no-referrer"
+                    />
+                  ) : (
+                    <Disc3
+                      className={`w-5 h-5 ${isPlayingSong ? 'animate-spin' : ''}`}
+                      style={{ color: 'var(--nz-accent-text)' }}
+                    />
+                  )}
+                  <span className="absolute inset-0 bg-black/35 flex items-center justify-center text-white">
+                    {isPlayingSong ? (
+                      <Pause className="w-4 h-4 fill-current" />
+                    ) : (
+                      <Play className="w-4 h-4 fill-current ml-0.5" />
+                    )}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => void audioController.toggle(songKey, pSong.song_url)}
+                  className="min-w-0 flex-1 text-left"
+                >
+                  <div className="flex items-center gap-1.5">
+                    <Music2 className="w-3 h-3 shrink-0" style={{ color: 'var(--nz-accent-text)' }} />
+                    <span className="text-[12.5px] font-bold truncate" style={{ color: 'var(--nz-text)' }}>
+                      {pSong.song_title}
+                    </span>
+                  </div>
+                  <div className="text-[11px] truncate tabular-nums" style={{ color: 'var(--nz-text-muted)' }}>
+                    {pSong.song_artist}
+                    {durSec > 0
+                      ? ` · ${Math.floor(curSec / 60)}:${String(curSec % 60).padStart(2, '0')} / ${Math.floor(durSec / 60)}:${String(durSec % 60).padStart(2, '0')}`
+                      : isPlayingSong
+                        ? ' · Sedang diputar'
+                        : ''}
+                  </div>
+                </button>
+
+                {isThisSong && pct > 0 && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute left-0 bottom-0 h-[2px] transition-all duration-200"
+                    style={{ width: `${pct}%`, background: 'var(--nz-accent)' }}
+                  />
+                )}
+              </div>
+            );
+          })()}
         </div>
 
         {/* Action Buttons */}
@@ -1221,6 +1322,22 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   }}
                 />
               </label>
+
+              {!displayProfile.is_guest && (
+                <button
+                  type="button"
+                  onClick={() => setMusicPickerOpen(true)}
+                  className="h-9 px-3.5 rounded-[12px] border text-[12px] font-bold flex items-center gap-1.5 nz-press"
+                  style={{
+                    background: 'color-mix(in srgb, var(--nz-accent) 12%, var(--nz-elevated))',
+                    borderColor: 'color-mix(in srgb, var(--nz-accent) 32%, var(--nz-border))',
+                    color: 'var(--nz-accent-text)',
+                  }}
+                >
+                  <Music2 className="w-3.5 h-3.5" strokeWidth={1.9} />
+                  <span>Add Lagu</span>
+                </button>
+              )}
 
               {!displayProfile.is_guest && onOpenTransferCoin && (
                 <button
@@ -1597,6 +1714,23 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             setGiftOrder(keys);
           };
 
+          const shiftGiftTile = (tileKey: string, delta: -3 | 3 | -1 | 1) => {
+            const keys = [...orderedTileKeysRef.current];
+            const idx = keys.indexOf(tileKey);
+            if (idx === -1) return;
+            const targetIdx = idx + delta;
+            if (targetIdx < 0 || targetIdx >= keys.length) return;
+            const [moved] = keys.splice(idx, 1);
+            keys.splice(targetIdx, 0, moved);
+            orderedTileKeysRef.current = keys;
+            try {
+              (window as any).Telegram?.WebApp?.HapticFeedback?.selectionChanged?.();
+            } catch {
+              // ignore outside Telegram
+            }
+            void persistGiftOrder(keys);
+          };
+
           const totalBagCount =
             isMe && myBagItems.length > 0
               ? myBagItems.length
@@ -1607,7 +1741,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             <div className="p-3.5 flex flex-col gap-3.5">
               {/* Top Gift Summary Bar */}
               <div
-                className="p-3.5 rounded-[20px] nz-surface-card flex items-center justify-between gap-3"
+                className="p-3.5 rounded-[20px] nz-surface-card flex items-center justify-between gap-2.5 flex-wrap"
                 style={{
                   background:
                     'radial-gradient(circle at 12% 30%, rgba(255,45,85,0.16), var(--nz-card) 72%)',
@@ -1640,17 +1774,34 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     <span>Kirim Gift</span>
                   </button>
                 ) : (
-                  onOpenStore && (
-                    <button
-                      type="button"
-                      onClick={() => onOpenStore('gift')}
-                      className="h-9 px-3.5 rounded-[12px] text-[12px] font-bold inline-flex items-center gap-1.5 shrink-0 nz-press"
-                      style={{ background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }}
-                    >
-                      <ShoppingBag className="w-3.5 h-3.5" strokeWidth={2.1} />
-                      <span>Buka Store Gift</span>
-                    </button>
-                  )
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {telegramGiftTiles.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => setReorderGiftsMode((v) => !v)}
+                        className="h-9 px-3 rounded-[12px] border text-[12px] font-bold inline-flex items-center gap-1.5 nz-press"
+                        style={{
+                          background: reorderGiftsMode ? '#38BDF8' : 'var(--nz-elevated)',
+                          borderColor: reorderGiftsMode ? '#38BDF8' : 'var(--nz-border)',
+                          color: reorderGiftsMode ? '#09090B' : 'var(--nz-text)',
+                        }}
+                      >
+                        <Move className="w-3.5 h-3.5" strokeWidth={2} />
+                        <span>{reorderGiftsMode ? 'Selesai' : 'Atur'}</span>
+                      </button>
+                    )}
+                    {onOpenStore && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenStore('gift')}
+                        className="h-9 px-3.5 rounded-[12px] text-[12px] font-bold inline-flex items-center gap-1.5 shrink-0 nz-press"
+                        style={{ background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }}
+                      >
+                        <ShoppingBag className="w-3.5 h-3.5" strokeWidth={2.1} />
+                        <span>Buka Store Gift</span>
+                      </button>
+                    )}
+                  </div>
                 )}
               </div>
 
@@ -1709,10 +1860,14 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   className="grid grid-cols-3 gap-2"
                   style={draggedGiftKey ? { touchAction: 'none' } : undefined}
                 >
-                  {telegramGiftTiles.map((tile) => {
+                  {telegramGiftTiles.map((tile, tileIdx) => {
                     const tileAvatar = sanitizeMediaUrl(tile.avatarPlayer?.avatar_url);
                     const isTilePinned = Boolean(tile.record?.is_pinned);
                     const isDraggingThis = draggedGiftKey === tile.key;
+                    const canMoveUp = tileIdx - 3 >= 0;
+                    const canMoveDown = tileIdx + 3 < telegramGiftTiles.length;
+                    const canMoveLeft = tileIdx - 1 >= 0;
+                    const canMoveRight = tileIdx + 1 < telegramGiftTiles.length;
                     return (
                       <div
                         key={tile.key}
@@ -1721,7 +1876,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                           if (isMe && telegramGiftTiles.length > 1) e.preventDefault();
                         }}
                         onPointerDown={(e) => {
-                          if (!isMe || telegramGiftTiles.length <= 1 || e.button !== 0 || savingGiftOrder) return;
+                          if (reorderGiftsMode || !isMe || telegramGiftTiles.length <= 1 || e.button !== 0 || savingGiftOrder) return;
                           if (giftHoldTimerRef.current) clearTimeout(giftHoldTimerRef.current);
                           giftPointerStartRef.current = {
                             key: tile.key,
@@ -1756,6 +1911,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                         <button
                           type="button"
                           onClick={() => {
+                            if (reorderGiftsMode) return;
                             if (Date.now() < giftSuppressClickUntilRef.current) {
                               return;
                             }
@@ -1823,7 +1979,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                           className="w-full h-full p-2 border rounded-[14px] flex items-center justify-center hover:opacity-95 active:scale-95 transition-all"
                           style={{
                             background: `radial-gradient(circle at 50% 50%, ${tile.gift.glow_color} 0%, var(--nz-card) 82%)`,
-                            borderColor: isDraggingThis
+                            borderColor: isDraggingThis || reorderGiftsMode
                               ? '#38BDF8'
                               : isTilePinned
                                 ? '#FACC15'
@@ -1831,7 +1987,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                           }}
                           aria-label={tile.gift.name}
                         >
-                          {tile.avatarPlayer && (
+                          {tile.avatarPlayer && !reorderGiftsMode && (
                             <span
                               className="absolute top-1.5 left-1.5 w-5 h-5 rounded-full overflow-hidden border border-white/25 z-20 flex items-center justify-center text-[8.5px] font-bold shadow-sm"
                               style={{ background: 'var(--nz-elevated)', color: 'var(--nz-text)' }}
@@ -1848,7 +2004,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                               )}
                             </span>
                           )}
-                          {isTilePinned && (
+                          {isTilePinned && !reorderGiftsMode && (
                             <span
                               className="absolute top-1.5 right-1.5 w-5 h-5 rounded-full bg-[#FACC15] text-[#000000] z-20 flex items-center justify-center shadow"
                               title="Disematkan"
@@ -1856,8 +2012,61 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                               <Pin className="w-2.5 h-2.5 fill-current" strokeWidth={2.4} />
                             </span>
                           )}
-                          <GiftVisual giftId={tile.gift.id} size={68} animate={!draggedGiftKey} />
+                          <GiftVisual giftId={tile.gift.id} size={68} animate={!draggedGiftKey && !reorderGiftsMode} />
                         </button>
+
+                        {reorderGiftsMode && isMe && telegramGiftTiles.length > 1 && (
+                          <div className="pointer-events-none absolute inset-0 z-30">
+                            <button
+                              type="button"
+                              disabled={!canMoveUp}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                shiftGiftTile(tile.key, -3);
+                              }}
+                              className="pointer-events-auto absolute top-1 left-1/2 -translate-x-1/2 w-6 h-6 rounded-full bg-black/75 border border-white/25 text-white flex items-center justify-center shadow-md active:scale-90 disabled:opacity-25"
+                              aria-label="Pindah ke atas"
+                            >
+                              <ArrowUp className="w-3.5 h-3.5" strokeWidth={2.4} />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={!canMoveDown}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                shiftGiftTile(tile.key, 3);
+                              }}
+                              className="pointer-events-auto absolute bottom-1 left-1/2 -translate-x-1/2 w-6 h-6 rounded-full bg-black/75 border border-white/25 text-white flex items-center justify-center shadow-md active:scale-90 disabled:opacity-25"
+                              aria-label="Pindah ke bawah"
+                            >
+                              <ArrowDown className="w-3.5 h-3.5" strokeWidth={2.4} />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={!canMoveLeft}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                shiftGiftTile(tile.key, -1);
+                              }}
+                              className="pointer-events-auto absolute left-1 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-black/75 border border-white/25 text-white flex items-center justify-center shadow-md active:scale-90 disabled:opacity-25"
+                              aria-label="Pindah ke kiri"
+                            >
+                              <ArrowLeft className="w-3.5 h-3.5" strokeWidth={2.4} />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={!canMoveRight}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                shiftGiftTile(tile.key, 1);
+                              }}
+                              className="pointer-events-auto absolute right-1 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-black/75 border border-white/25 text-white flex items-center justify-center shadow-md active:scale-90 disabled:opacity-25"
+                              aria-label="Pindah ke kanan"
+                            >
+                              <ArrowRight className="w-3.5 h-3.5" strokeWidth={2.4} />
+                            </button>
+                          </div>
+                        )}
                       </div>
                     );
                   })}
@@ -3043,6 +3252,24 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           </div>
         );
       })()}
+      <MusicPickerModal
+        open={musicPickerOpen}
+        title="Pilih Lagu Profil"
+        initialTrack={displayProfile.profile_song || null}
+        onClose={() => setMusicPickerOpen(false)}
+        onSelect={async (track: ProfileSong) => {
+          setSavingProfileSong(true);
+          try {
+            audioController.pause(`profile:${displayProfile.id}`);
+            const res = await api.updateProfileSong(track);
+            profileCache.set(cacheKey, res.player);
+            setProfile(res.player);
+            onCurrentUserUpdated(res.player);
+          } finally {
+            setSavingProfileSong(false);
+          }
+        }}
+      />
     </div>
   );
 };

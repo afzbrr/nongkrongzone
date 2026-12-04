@@ -56,6 +56,17 @@ export const BordersProvider: React.FC<{
     refreshBorders();
   }, [refreshBorders]);
 
+  useEffect(() => {
+    const onWsEvent = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ event?: string }>)?.detail;
+      if (detail?.event === 'catalog:updated') {
+        refreshBorders();
+      }
+    };
+    window.addEventListener('nz-ws-event', onWsEvent);
+    return () => window.removeEventListener('nz-ws-event', onWsEvent);
+  }, [refreshBorders]);
+
   const bordersById = useMemo(() => {
     const map = new Map<string, BorderItem>();
     for (const b of allBorders) {

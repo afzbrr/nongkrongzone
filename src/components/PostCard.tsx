@@ -1,18 +1,24 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  Ban,
+  Disc3,
   Eye,
   Heart,
+  Loader2,
   MessageCircle,
   MoreHorizontal,
+  Music2,
+  Pause,
   Pin,
+  Play,
   Repeat2,
   Trash2,
   User,
-  Ban,
   X,
 } from 'lucide-react';
 import type { Player, Post, PostView } from '../types';
 import { api } from '../services/api';
+import { audioController, useGlobalAudioState } from '../utils/audioController';
 import { formatNumber, formatRelativeTime } from '../utils/format';
 import { AppleEmojiText } from './AppleEmoji';
 import { Avatar } from './Avatar';
@@ -107,6 +113,7 @@ const PostCardComponent: React.FC<PostCardProps> = ({
   const [viewersLoading, setViewersLoading] = useState(false);
   const [viewersNotice, setViewersNotice] = useState<string | null>(null);
   const articleRef = useRef<HTMLElement | null>(null);
+  const audioState = useGlobalAudioState();
 
   useEffect(() => {
     setViewsCount((prev) => Math.max(prev, Number(post.views_count || 0)));
@@ -198,6 +205,100 @@ const PostCardComponent: React.FC<PostCardProps> = ({
   ) {
     return null;
   }
+
+  const renderSongBar = (target: Post, compact = false) => {
+    const cleanUrl = (target.song_url || '').trim();
+    if (!cleanUrl) return null;
+    const trackKey = `post:${post.id}:${target.id}`;
+    const isActive = audioState.activeKey === trackKey;
+    const isPlaying = isActive && audioState.isPlaying;
+    const isLoadingAudio = isActive && audioState.isLoading;
+    const curSec = isActive ? Math.floor(audioState.currentTime || 0) : 0;
+    const durSec = isActive && audioState.duration > 0 ? Math.floor(audioState.duration) : 0;
+    const pct =
+      isActive && audioState.duration > 0
+        ? Math.min(100, Math.max(0, (audioState.currentTime / audioState.duration) * 100))
+        : 0;
+
+    return (
+      <div className={compact ? 'px-3 pb-2.5 pt-1' : 'px-3.5 pt-2 pb-0.5'}>
+        <button
+          type="button"
+          onClick={() => void audioController.toggle(trackKey, cleanUrl)}
+          className="relative overflow-hidden w-full p-2.5 rounded-[14px] border flex items-center gap-2.5 text-left transition-colors nz-press"
+          style={{
+            background: isActive
+              ? 'color-mix(in srgb, var(--nz-accent) 12%, var(--nz-elevated))'
+              : 'color-mix(in srgb, var(--nz-elevated) 78%, var(--nz-card))',
+            borderColor: isActive
+              ? 'color-mix(in srgb, var(--nz-accent) 44%, var(--nz-border))'
+              : 'var(--nz-border)',
+          }}
+          aria-label={isPlaying ? 'Jeda lagu postingan' : 'Putar lagu postingan'}
+        >
+          <span
+            className="relative w-10 h-10 rounded-[10px] overflow-hidden shrink-0 flex items-center justify-center border"
+            style={{ background: 'var(--nz-card)', borderColor: 'var(--nz-border)' }}
+          >
+            {target.song_cover_url ? (
+              <img
+                src={target.song_cover_url}
+                alt={target.song_title || 'Cover lagu'}
+                className="w-full h-full object-cover"
+                referrerPolicy="no-referrer"
+              />
+            ) : (
+              <Disc3
+                className={`w-4 h-4 ${isPlaying ? 'animate-spin' : ''}`}
+                style={{ color: 'var(--nz-accent-text)' }}
+              />
+            )}
+            <span className="absolute inset-0 bg-black/35 flex items-center justify-center text-white">
+              {isLoadingAudio ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : isPlaying ? (
+                <Pause className="w-3.5 h-3.5 fill-current" />
+              ) : (
+                <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
+              )}
+            </span>
+          </span>
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-1.5">
+              <Music2 className="w-3 h-3 shrink-0" style={{ color: 'var(--nz-accent-text)' }} />
+              <span className="text-[12.5px] font-bold truncate" style={{ color: 'var(--nz-text)' }}>
+                {target.song_title || 'Lagu Musik'}
+              </span>
+            </div>
+            <div className="text-[11px] truncate tabular-nums" style={{ color: 'var(--nz-text-muted)' }}>
+              {target.song_artist || 'Musik'}
+              {durSec > 0
+                ? ` · ${Math.floor(curSec / 60)}:${String(curSec % 60).padStart(2, '0')} / ${Math.floor(durSec / 60)}:${String(durSec % 60).padStart(2, '0')}`
+                : isPlaying
+                  ? ' · Sedang diputar'
+                  : ' · Ketuk untuk putar'}
+            </div>
+          </div>
+          <span
+            className="px-2.5 py-1 rounded-full text-[10.5px] font-bold shrink-0"
+            style={{
+              background: isPlaying ? 'var(--nz-accent)' : 'var(--nz-card)',
+              color: isPlaying ? '#ffffff' : 'var(--nz-accent-text)',
+            }}
+          >
+            {isPlaying ? 'Pause' : 'Play'}
+          </span>
+          {isActive && pct > 0 && (
+            <span
+              aria-hidden="true"
+              className="absolute left-0 bottom-0 h-[2px] transition-all duration-200"
+              style={{ width: `${pct}%`, background: 'var(--nz-accent)' }}
+            />
+          )}
+        </button>
+      </div>
+    );
+  };
 
   return (
     <article
@@ -528,6 +629,7 @@ const PostCardComponent: React.FC<PostCardProps> = ({
               <RichCaption text={orig.caption} onSelectUsername={onOpenProfile} />
             </div>
           )}
+          {renderSongBar(orig)}
         </>
       ) : isRepost ? (
         <>
@@ -577,6 +679,7 @@ const PostCardComponent: React.FC<PostCardProps> = ({
                     <RichCaption text={orig.caption} onSelectUsername={onOpenProfile} />
                   </div>
                 )}
+                {renderSongBar(orig, true)}
               </div>
             ) : (
               <div
@@ -616,6 +719,7 @@ const PostCardComponent: React.FC<PostCardProps> = ({
               <RichCaption text={post.caption} onSelectUsername={onOpenProfile} />
             </div>
           )}
+          {renderSongBar(post)}
         </>
       )}
 

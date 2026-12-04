@@ -548,6 +548,41 @@ export function saveChatAppearance(
   }
 }
 
+const PERSONAL_THEME_PREFIX = 'nz_personal_chat_theme_v1_';
+
+export function loadPersonalChatTheme(
+  playerId?: string | null,
+  roomKey?: string | null
+): string | null {
+  if (typeof window === 'undefined' || !playerId) return null;
+  try {
+    const suffix = roomKey ? `${playerId}_${roomKey}` : playerId;
+    const raw = window.localStorage.getItem(`${PERSONAL_THEME_PREFIX}${suffix}`);
+    if (!raw) return null;
+    return getChatThemeById(raw) ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
+export function savePersonalChatTheme(
+  playerId: string | null | undefined,
+  themeId: string | null,
+  roomKey?: string | null
+) {
+  if (typeof window === 'undefined' || !playerId) return;
+  try {
+    const suffix = roomKey ? `${playerId}_${roomKey}` : playerId;
+    if (themeId && getChatThemeById(themeId)) {
+      window.localStorage.setItem(`${PERSONAL_THEME_PREFIX}${suffix}`, themeId);
+    } else {
+      window.localStorage.removeItem(`${PERSONAL_THEME_PREFIX}${suffix}`);
+    }
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
 export function compressGalleryWallpaper(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();

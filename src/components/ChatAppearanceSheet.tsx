@@ -2,6 +2,7 @@ import React, { useMemo, useRef, useState } from 'react';
 import {
   Check,
   ImagePlus,
+  Lock,
   Moon,
   Palette,
   RefreshCw,
@@ -407,7 +408,22 @@ export const ChatAppearanceSheet: React.FC<ChatAppearanceSheetProps> = ({
 
         {/* Live Sync Info & Optional Target Switcher */}
         <div className="px-4 pt-2.5 flex flex-col gap-2 shrink-0">
-          {target ? (
+          {tab === 'themes' ? (
+            <div
+              className="px-3 py-2 rounded-[14px] border flex items-center justify-between gap-2 text-[11.5px]"
+              style={{
+                background: 'color-mix(in srgb, var(--nz-elevated) 75%, var(--nz-card))',
+                borderColor: 'var(--nz-border)',
+              }}
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <Lock className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--nz-accent-text)' }} />
+                <span className="truncate font-medium" style={{ color: 'var(--nz-text)' }}>
+                  Warna tema ini hanya untuk tampilan kamu sendiri
+                </span>
+              </div>
+            </div>
+          ) : target ? (
             <div
               className="px-3 py-2 rounded-[14px] border flex items-center justify-between gap-2 text-[11.5px]"
               style={{
@@ -426,8 +442,8 @@ export const ChatAppearanceSheet: React.FC<ChatAppearanceSheetProps> = ({
                 )}
                 <span className="truncate font-medium" style={{ color: 'var(--nz-text)' }}>
                   {target.type === 'group'
-                    ? `Sinkron untuk semua anggota grup "${target.label}"`
-                    : `Sinkron otomatis buat kamu & ${target.label}`}
+                    ? `Wallpaper sinkron untuk semua anggota grup "${target.label}"`
+                    : `Wallpaper sinkron berdua buat kamu & ${target.label}`}
                 </span>
               </div>
               {saving && (
@@ -445,7 +461,7 @@ export const ChatAppearanceSheet: React.FC<ChatAppearanceSheetProps> = ({
                 color: 'var(--nz-text-muted)',
               }}
             >
-              Mulai atau buka salah satu obrolan untuk menyinkronkan tema & wallpaper ke semua anggota chat.
+              Mulai atau buka salah satu obrolan untuk menyinkronkan wallpaper ke lawan chat atau grup.
             </div>
           )}
 

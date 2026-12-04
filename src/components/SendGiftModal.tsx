@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Check, Coins, Gift, Search, Send, Smile, X } from 'lucide-react';
 import type { GiftItem, Player } from '../types';
 import { GIFT_CATALOG } from '../data/storeCatalog';
@@ -35,6 +35,7 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
   onClose,
   onGiftSent,
 }) => {
+  const [hiddenGiftIds, setHiddenGiftIds] = useState<Set<string>>(new Set());
   const [selectedGiftId, setSelectedGiftId] = useState<string>(
     initialGiftId || GIFT_CATALOG[0].id
   );
@@ -45,9 +46,40 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  useEffect(() => {
+    let cancelled = false;
+    const syncCatalog = () => {
+      api
+        .getGiftCatalog()
+        .then((res) => {
+          if (!cancelled && Array.isArray(res.hiddenGiftIds)) {
+            setHiddenGiftIds(new Set(res.hiddenGiftIds));
+          }
+        })
+        .catch(() => {});
+    };
+    syncCatalog();
+    const onWsEvent = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ event?: string }>)?.detail;
+      if (detail?.event === 'catalog:updated') {
+        syncCatalog();
+      }
+    };
+    window.addEventListener('nz-ws-event', onWsEvent);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('nz-ws-event', onWsEvent);
+    };
+  }, []);
+
+  const visibleGifts = useMemo(
+    () => GIFT_CATALOG.filter((g) => !hiddenGiftIds.has(g.id)),
+    [hiddenGiftIds]
+  );
+
   const selectedGift = useMemo(
-    () => GIFT_CATALOG.find((g) => g.id === selectedGiftId) || GIFT_CATALOG[0],
-    [selectedGiftId]
+    () => visibleGifts.find((g) => g.id === selectedGiftId) || visibleGifts[0] || GIFT_CATALOG[0],
+    [visibleGifts, selectedGiftId]
   );
 
   const candidatePlayers = useMemo(() => {
@@ -236,7 +268,7 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
 
         {/* TikTok-Style Gift Grid */}
         <div className="flex-1 overflow-y-auto p-3 grid grid-cols-3 gap-2">
-          {GIFT_CATALOG.map((gift) => {
+          {visibleGifts.map((gift) => {
             const active = selectedGiftId === gift.id;
             return (
               <button

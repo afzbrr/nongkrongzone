@@ -1213,6 +1213,59 @@
   animation: gift-stage-pop 2.65s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
+@keyframes gift-bag-3d-cute {
+  0%, 100% {
+    transform: perspective(240px) rotateX(6deg) rotateY(-9deg) rotateZ(-2deg) translateY(0px) scale(1);
+  }
+  30% {
+    transform: perspective(240px) rotateX(-3deg) rotateY(5deg) rotateZ(1.5deg) translateY(-4.5px) scale(1.035);
+  }
+  65% {
+    transform: perspective(240px) rotateX(-5deg) rotateY(9deg) rotateZ(2deg) translateY(-2.5px) scale(1.025);
+  }
+}
+
+@keyframes gift-bag-3d-cool {
+  0%, 100% {
+    transform: perspective(260px) rotateX(7deg) rotateY(-8deg) translateY(0px) scale(1);
+  }
+  50% {
+    transform: perspective(260px) rotateX(-4deg) rotateY(9deg) translateY(-4px) scale(1.035);
+  }
+}
+
+@keyframes gift-bag-sheen {
+  0% {
+    transform: translateX(-46px) skewX(-18deg);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.72;
+  }
+  55% {
+    transform: translateX(62px) skewX(-18deg);
+    opacity: 0;
+  }
+  100% {
+    transform: translateX(62px) skewX(-18deg);
+    opacity: 0;
+  }
+}
+
+.nz-bag-3d-cute {
+  transform-style: preserve-3d;
+  animation: gift-bag-3d-cute 3.1s ease-in-out infinite;
+}
+
+.nz-bag-3d-cool {
+  transform-style: preserve-3d;
+  animation: gift-bag-3d-cool 3s ease-in-out infinite;
+}
+
+.nz-bag-sheen {
+  animation: gift-bag-sheen 3.2s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .nz-gift-3d-cool,
   .nz-gift-3d-cruiser,
@@ -1245,7 +1298,10 @@
   .nz-spider-sense,
   .nz-spider-webshoot,
   .nz-heartbeat,
-  .nz-spin-4s {
+  .nz-spin-4s,
+  .nz-bag-3d-cute,
+  .nz-bag-3d-cool,
+  .nz-bag-sheen {
     animation: none !important;
   }
 }

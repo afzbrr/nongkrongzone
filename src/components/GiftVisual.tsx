@@ -3503,6 +3503,597 @@ export const GiftVisual: React.FC<GiftVisualProps> = ({
           </svg>
         );
 
+      case 'motor_cowo':
+      case 'tas_cowo':
+        return (
+          <svg viewBox="0 0 80 80" className={`w-full h-full ${animate ? 'nz-bag-3d-cool' : ''}`} aria-hidden="true">
+            <defs>
+              <radialGradient id={`tcw-halo-${uid}`} cx="50%" cy="50%" r="54%">
+                <stop offset="0%" stopColor="#38BDF8" stopOpacity="0.46" />
+                <stop offset="56%" stopColor="#1D4ED8" stopOpacity="0.24" />
+                <stop offset="100%" stopColor="#020617" stopOpacity="0" />
+              </radialGradient>
+              <linearGradient id={`tcw-strap-${uid}`} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#475569" />
+                <stop offset="45%" stopColor="#1E293B" />
+                <stop offset="100%" stopColor="#020617" />
+              </linearGradient>
+              <linearGradient id={`tcw-shell-${uid}`} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#334155" />
+                <stop offset="38%" stopColor="#1E293B" />
+                <stop offset="78%" stopColor="#0F172A" />
+                <stop offset="100%" stopColor="#020617" />
+              </linearGradient>
+              <linearGradient id={`tcw-flap-${uid}`} x1="0.1" y1="0" x2="0.9" y2="1">
+                <stop offset="0%" stopColor="#475569" />
+                <stop offset="34%" stopColor="#1E293B" />
+                <stop offset="100%" stopColor="#090D16" />
+              </linearGradient>
+              <linearGradient id={`tcw-gusset-${uid}`} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#0F172A" />
+                <stop offset="55%" stopColor="#091124" />
+                <stop offset="100%" stopColor="#020617" />
+              </linearGradient>
+              <linearGradient id={`tcw-metal-${uid}`} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#F8FAFC" />
+                <stop offset="35%" stopColor="#94A3B8" />
+                <stop offset="75%" stopColor="#334155" />
+                <stop offset="100%" stopColor="#CBD5E1" />
+              </linearGradient>
+              <linearGradient id={`tcw-cobalt-${uid}`} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#7DD3FC" />
+                <stop offset="50%" stopColor="#2563EB" />
+                <stop offset="100%" stopColor="#1E3A8A" />
+              </linearGradient>
+              <linearGradient id={`tcw-sheen-${uid}`} x1="0" y1="0" x2="1" y2="0">
+                <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0" />
+                <stop offset="48%" stopColor="#E0F2FE" stopOpacity="0.28" />
+                <stop offset="54%" stopColor="#FFFFFF" stopOpacity="0.46" />
+                <stop offset="62%" stopColor="#38BDF8" stopOpacity="0.14" />
+                <stop offset="100%" stopColor="#FFFFFF" stopOpacity="0" />
+              </linearGradient>
+              <pattern id={`tcw-carbon-${uid}`} width="6" height="6" patternUnits="userSpaceOnUse">
+                <rect width="6" height="6" fill="transparent" />
+                <path d="M0 0h3v3H0zM3 3h3v3H3z" fill="#94A3B8" fillOpacity="0.1" />
+                <path d="M3 0h3v3H3zM0 3h3v3H0z" fill="#020617" fillOpacity="0.24" />
+              </pattern>
+              <clipPath id={`tcw-clip-${uid}`}>
+                <path d="M16 25 Q16 20 22 20 L51 20 Q56 20 58 24 L62 29 L62 60 Q62 65 56 66 L21 66 Q16 66 16 60 Z" />
+              </clipPath>
+            </defs>
+
+            <circle cx="40" cy="42" r="35" fill={`url(#tcw-halo-${uid})`} />
+
+            {/* Soft Ground Shadow with Cobalt Rim */}
+            <ellipse cx="40" cy="70.5" rx="23" ry="4.5" fill="#020617" opacity="0.65" />
+            <ellipse cx="40" cy="70" rx="16" ry="2.2" fill="#38BDF8" opacity="0.22" />
+
+            {/* 3D Crossbody Padded Webbing Strap */}
+            <path
+              d="M21 24 C20 6, 56 6, 58 26"
+              fill="none"
+              stroke={`url(#tcw-strap-${uid})`}
+              strokeWidth="5.4"
+              strokeLinecap="round"
+            />
+            <path
+              d="M21 24 C20 6, 56 6, 58 26"
+              fill="none"
+              stroke="#38BDF8"
+              strokeWidth="0.9"
+              strokeDasharray="2 2.2"
+              opacity="0.65"
+            />
+            {/* Top Padded Shoulder Pad */}
+            <path
+              d="M29 10.5 Q39 7.5 49 10.5"
+              fill="none"
+              stroke="#0F172A"
+              strokeWidth="7.4"
+              strokeLinecap="round"
+            />
+            <path
+              d="M30 10.2 Q39 7.8 48 10.2"
+              fill="none"
+              stroke="#64748B"
+              strokeWidth="1.2"
+              strokeLinecap="round"
+              opacity="0.7"
+            />
+
+            {/* 3D Side Gusset Depth Panel */}
+            <path
+              d="M52 21 L61 25 Q64 26.8 64 31 L63 59 Q63 64 57 65.5 L51 66 Z"
+              fill={`url(#tcw-gusset-${uid})`}
+              stroke="#1E293B"
+              strokeWidth="1"
+            />
+            {/* Cobalt Gusset Piping & Compression Strap */}
+            <path d="M55 24 L61 27 L61 59 Q61 62 56 63.5" fill="none" stroke="#38BDF8" strokeWidth="1.1" opacity="0.82" />
+            <rect x="55" y="42" width="8.5" height="3.2" rx="1" fill="#0F172A" stroke="#38BDF8" strokeWidth="0.75" />
+
+            {/* Left & Right Titanium Strap Hardware Mounts */}
+            <rect x="13.5" y="24.5" width="5.5" height="6.5" rx="1.6" fill={`url(#tcw-metal-${uid})`} stroke="#0F172A" strokeWidth="0.8" />
+            <rect x="57" y="25.5" width="5.2" height="6" rx="1.6" fill={`url(#tcw-metal-${uid})`} stroke="#0F172A" strokeWidth="0.8" />
+
+            {/* Main Structured Carbon-Fiber Front Body */}
+            <path
+              d="M16 25 Q16 20 22 20 L51 20 Q56 20 56 26 L56 60 Q56 66 50 66 L22 66 Q16 66 16 60 Z"
+              fill={`url(#tcw-shell-${uid})`}
+              stroke="#334155"
+              strokeWidth="1.15"
+            />
+            <path
+              d="M16 25 Q16 20 22 20 L51 20 Q56 20 56 26 L56 60 Q56 66 50 66 L22 66 Q16 66 16 60 Z"
+              fill={`url(#tcw-carbon-${uid})`}
+            />
+
+            {/* Molded Bottom Armor Base */}
+            <path
+              d="M16 57.5 Q36 60 56 57.5 L56 61 Q56 66 50 66 L22 66 Q16 66 16 61 Z"
+              fill="#020617"
+              opacity="0.78"
+            />
+            <path d="M18 60.5 Q36 62.6 54 60.5" fill="none" stroke="#38BDF8" strokeWidth="1.05" opacity="0.7" />
+
+            {/* Recessed Front Pocket & Waterproof Tech Zipper */}
+            <path
+              d="M20 48 L52 46 L52 57 Q52 60 48.5 60 L23.5 60 Q20 60 20 57 Z"
+              fill="#090D16"
+              stroke="#1E293B"
+              strokeWidth="0.9"
+            />
+            <path d="M21.5 50.5 L50.5 48.8" stroke="#475569" strokeWidth="2.1" strokeLinecap="round" />
+            <path d="M21.5 50.5 L50.5 48.8" stroke="#CBD5E1" strokeWidth="1.1" strokeDasharray="1.4 1.3" />
+
+            {/* Drop Shadow Cast Under Storm Flap */}
+            <path
+              d="M16.5 42.5 Q36 48.5 55.5 42.5 L55.5 46 Q36 52 16.5 46 Z"
+              fill="#020617"
+              opacity="0.72"
+            />
+
+            {/* 3D Angled Storm Flap with Beveled Edge */}
+            <path
+              d="M15.5 24.5 Q15.5 19.5 21 19.5 L51 19.5 Q56.5 19.5 56.5 24.5 L55.8 40.5 Q55.5 43.2 51 44 L36 46.2 L21 44 Q16.2 43.2 15.8 40.5 Z"
+              fill={`url(#tcw-flap-${uid})`}
+              stroke="#64748B"
+              strokeWidth="1.05"
+            />
+            <path
+              d="M15.5 24.5 Q15.5 19.5 21 19.5 L51 19.5 Q56.5 19.5 56.5 24.5 L55.8 40.5 Q55.5 43.2 51 44 L36 46.2 L21 44 Q16.2 43.2 15.8 40.5 Z"
+              fill={`url(#tcw-carbon-${uid})`}
+            />
+            {/* Flap Cobalt Stitching & Rim Specular */}
+            <path
+              d="M18.2 25 Q18.2 22 21.8 22 L50.2 22 Q53.8 22 53.8 25 L53.2 39.2 Q52.8 41 49.5 41.6 L36 43.5 L22.5 41.6 Q19 41 18.6 39.2 Z"
+              fill="none"
+              stroke="#38BDF8"
+              strokeWidth="0.95"
+              opacity="0.78"
+            />
+            <path d="M22 20.6 L49 20.6" stroke="#E0F2FE" strokeWidth="1.2" strokeLinecap="round" opacity="0.58" />
+
+            {/* Vertical Webbing Strap + Titanium Quick-Release Cobra Buckle */}
+            <rect x="32.5" y="21" width="7" height="28" rx="1.2" fill="#090D16" stroke="#334155" strokeWidth="0.7" />
+            <path d="M36 22v26" stroke="#38BDF8" strokeWidth="0.85" strokeDasharray="2 1.8" opacity="0.7" />
+            <g transform="translate(36, 42)">
+              {/* Cobalt Side Release Ears */}
+              <rect x="-7.6" y="-2.4" width="15.2" height="4.8" rx="1.4" fill={`url(#tcw-cobalt-${uid})`} stroke="#BAE6FD" strokeWidth="0.65" />
+              {/* Brushed Gunmetal Center Clasp */}
+              <rect x="-5.4" y="-4.3" width="10.8" height="8.6" rx="1.9" fill={`url(#tcw-metal-${uid})`} stroke="#0F172A" strokeWidth="0.85" />
+              <rect x="-3" y="-1.8" width="6" height="3.6" rx="0.9" fill="#0F172A" />
+              <circle cx="-3.6" cy="-2.7" r="0.6" fill="#E2E8F0" />
+              <circle cx="3.6" cy="-2.7" r="0.6" fill="#E2E8F0" />
+            </g>
+
+            {/* Sleek Metallic Shield Crest on Top-Right Flap */}
+            <g transform="translate(46.5, 29.5)">
+              <polygon points="0,-4 3.6,-1.6 2.6,3 0,4.5 -2.6,3 -3.6,-1.6" fill={`url(#tcw-metal-${uid})`} stroke="#020617" strokeWidth="0.7" />
+              <polygon points="0,-2 1.8,-0.7 1.2,1.6 0,2.5 -1.2,1.6 -1.8,-0.7" fill="#38BDF8" />
+            </g>
+
+            {/* Swinging 3D Carabiner & Cobalt Tech Tag Charm on Zipper */}
+            <g transform="translate(23, 50)" className={animate ? 'nz-gift-charm' : ''}>
+              <rect x="-1.6" y="-0.8" width="3.2" height="4.4" rx="1" fill={`url(#tcw-metal-${uid})`} stroke="#0F172A" strokeWidth="0.6" />
+              <path d="M-2 3.4 L2 3.4 L2.6 10.5 Q0 12.2 -2.6 10.5 Z" fill={`url(#tcw-cobalt-${uid})`} stroke="#BAE6FD" strokeWidth="0.75" />
+              <line x1="0" y1="5.2" x2="0" y2="9.2" stroke="#E0F2FE" strokeWidth="0.9" strokeLinecap="round" />
+            </g>
+
+            {/* Animated Diagonal Studio Light Sheen Across Carbon Shell */}
+            <g clipPath={`url(#tcw-clip-${uid})`} pointerEvents="none">
+              <rect
+                x="-12"
+                y="14"
+                width="20"
+                height="58"
+                fill={`url(#tcw-sheen-${uid})`}
+                className={animate ? 'nz-bag-sheen' : ''}
+              />
+            </g>
+
+            {/* Cool Sparkle Accents */}
+            <path d="M66 15l1.2 2.6 2.6 1.2-2.6 1.2-1.2 2.6-1.2-2.6-2.6-1.2 2.6-1.2z" fill="#7DD3FC" style={animate ? { animation: 'twinkle 1.3s ease-in-out infinite' } : undefined} />
+            <circle cx="11" cy="39" r="1.7" fill="#38BDF8" style={animate ? { animation: 'twinkle 1.7s ease-in-out 0.45s infinite' } : undefined} />
+          </svg>
+        );
+
+      case 'motor_cewe':
+      case 'tas_cewe':
+        return (
+          <svg viewBox="0 0 80 80" className={`w-full h-full ${animate ? 'nz-bag-3d-cute' : ''}`} aria-hidden="true">
+            <defs>
+              <radialGradient id={`tce-halo-${uid}`} cx="50%" cy="50%" r="54%">
+                <stop offset="0%" stopColor="#F472B6" stopOpacity="0.5" />
+                <stop offset="56%" stopColor="#FBCFE8" stopOpacity="0.25" />
+                <stop offset="100%" stopColor="#500724" stopOpacity="0" />
+              </radialGradient>
+              <linearGradient id={`tce-leather-${uid}`} x1="0.1" y1="0" x2="0.9" y2="1">
+                <stop offset="0%" stopColor="#FFF5FA" />
+                <stop offset="32%" stopColor="#FBCFE8" />
+                <stop offset="72%" stopColor="#F472B6" />
+                <stop offset="100%" stopColor="#DB2777" />
+              </linearGradient>
+              <linearGradient id={`tce-flap-${uid}`} x1="0.15" y1="0" x2="0.85" y2="1">
+                <stop offset="0%" stopColor="#FFFFFF" />
+                <stop offset="28%" stopColor="#FCE7F3" />
+                <stop offset="76%" stopColor="#F9A8D4" />
+                <stop offset="100%" stopColor="#EC4899" />
+              </linearGradient>
+              <linearGradient id={`tce-gusset-${uid}`} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#F472B6" />
+                <stop offset="55%" stopColor="#DB2777" />
+                <stop offset="100%" stopColor="#9D174D" />
+              </linearGradient>
+              <linearGradient id={`tce-gold-${uid}`} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#FFFBEB" />
+                <stop offset="38%" stopColor="#FDE047" />
+                <stop offset="75%" stopColor="#F59E0B" />
+                <stop offset="100%" stopColor="#B45309" />
+              </linearGradient>
+              <radialGradient id={`tce-pearl-${uid}`} cx="32%" cy="28%" r="72%">
+                <stop offset="0%" stopColor="#FFFFFF" />
+                <stop offset="58%" stopColor="#FCE7F3" />
+                <stop offset="100%" stopColor="#F472B6" />
+              </radialGradient>
+              <linearGradient id={`tce-ribbon-${uid}`} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#FFF1F2" />
+                <stop offset="45%" stopColor="#FB7185" />
+                <stop offset="100%" stopColor="#E11D48" />
+              </linearGradient>
+              <linearGradient id={`tce-sheen-${uid}`} x1="0" y1="0" x2="1" y2="0">
+                <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0" />
+                <stop offset="48%" stopColor="#FFFFFF" stopOpacity="0.46" />
+                <stop offset="58%" stopColor="#FCE7F3" stopOpacity="0.22" />
+                <stop offset="100%" stopColor="#FFFFFF" stopOpacity="0" />
+              </linearGradient>
+              <pattern id={`tce-quilt-${uid}`} width="10" height="10" patternUnits="userSpaceOnUse">
+                <path d="M0 5 L5 0 L10 5 L5 10 Z" fill="none" stroke="#BE185D" strokeWidth="0.7" strokeOpacity="0.28" />
+                <path d="M0.6 5.6 L5.6 0.6 M5.6 10.6 L10.6 5.6" fill="none" stroke="#FFFFFF" strokeWidth="0.6" strokeOpacity="0.52" />
+                <circle cx="5" cy="0" r="0.65" fill="#FEF08A" fillOpacity="0.7" />
+                <circle cx="0" cy="5" r="0.65" fill="#FEF08A" fillOpacity="0.7" />
+              </pattern>
+              <clipPath id={`tce-bodyclip-${uid}`}>
+                <path d="M18 27 Q18 23 23 23 L50 23 Q55 23 55 27 L57 59 Q57 65 50 65 L22 65 Q15 65 16 59 Z" />
+              </clipPath>
+              <clipPath id={`tce-flapclip-${uid}`}>
+                <path d="M17 26 Q17 22 22 22 L51 22 Q56 22 56 26 L56.5 39.5 Q56.5 44 49 45.2 L36 47 L23 45.2 Q16 44 16.5 39.5 Z" />
+              </clipPath>
+            </defs>
+
+            <circle cx="40" cy="42" r="35" fill={`url(#tce-halo-${uid})`} />
+
+            {/* Soft Blush Ground Shadow */}
+            <ellipse cx="39.5" cy="70.5" rx="23" ry="4.4" fill="#831843" opacity="0.44" />
+            <ellipse cx="39.5" cy="70" rx="15" ry="2.1" fill="#F9A8D4" opacity="0.34" />
+
+            {/* Draping 3D Shaded Pearl Chain Strap */}
+            <g>
+              <circle cx="15" cy="30" r="2.1" fill={`url(#tce-pearl-${uid})`} stroke="#F9A8D4" strokeWidth="0.5" />
+              <circle cx="12.2" cy="34.5" r="2.2" fill={`url(#tce-pearl-${uid})`} stroke="#F9A8D4" strokeWidth="0.5" />
+              <circle cx="10.8" cy="39.8" r="2.2" fill={`url(#tce-pearl-${uid})`} stroke="#F9A8D4" strokeWidth="0.5" />
+              <circle cx="11.2" cy="45.2" r="2.2" fill={`url(#tce-pearl-${uid})`} stroke="#F9A8D4" strokeWidth="0.5" />
+              <circle cx="12.8" cy="50.4" r="2.1" fill={`url(#tce-pearl-${uid})`} stroke="#F9A8D4" strokeWidth="0.5" />
+              <circle cx="15.4" cy="54.8" r="2" fill={`url(#tce-pearl-${uid})`} stroke="#F9A8D4" strokeWidth="0.5" />
+              <circle cx="60.5" cy="29.5" r="2.1" fill={`url(#tce-pearl-${uid})`} stroke="#F9A8D4" strokeWidth="0.5" />
+              <circle cx="63.5" cy="34.2" r="2.2" fill={`url(#tce-pearl-${uid})`} stroke="#F9A8D4" strokeWidth="0.5" />
+              <circle cx="64.8" cy="39.6" r="2.2" fill={`url(#tce-pearl-${uid})`} stroke="#F9A8D4" strokeWidth="0.5" />
+              <circle cx="64.2" cy="45" r="2.1" fill={`url(#tce-pearl-${uid})`} stroke="#F9A8D4" strokeWidth="0.5" />
+              <circle cx="61.8" cy="49.8" r="2" fill={`url(#tce-pearl-${uid})`} stroke="#F9A8D4" strokeWidth="0.5" />
+            </g>
+
+            {/* Curved 3D Leather Top Handle */}
+            <path
+              d="M25.5 24 C25.5 8.5, 47.5 8.5, 47.5 24"
+              fill="none"
+              stroke={`url(#tce-leather-${uid})`}
+              strokeWidth="4.8"
+              strokeLinecap="round"
+            />
+            <path
+              d="M27.5 22 C27.8 10.8, 45.2 10.8, 45.5 22"
+              fill="none"
+              stroke="#FFFFFF"
+              strokeWidth="1.2"
+              strokeLinecap="round"
+              opacity="0.72"
+            />
+            {/* Gold Handle Rings */}
+            <circle cx="25.5" cy="23.5" r="2.4" fill="none" stroke={`url(#tce-gold-${uid})`} strokeWidth="1.6" />
+            <circle cx="47.5" cy="23.5" r="2.4" fill="none" stroke={`url(#tce-gold-${uid})`} strokeWidth="1.6" />
+
+            {/* Brushed Gold Base Protective Feet */}
+            <ellipse cx="22" cy="66" rx="2.8" ry="1.4" fill={`url(#tce-gold-${uid})`} />
+            <ellipse cx="51" cy="66" rx="2.8" ry="1.4" fill={`url(#tce-gold-${uid})`} />
+
+            {/* 3D Side Accordion Gusset Depth */}
+            <path
+              d="M52 24 L59.5 27.5 Q62.5 29 62.5 34 L62 58.5 Q62 63.5 55.5 64.8 L51 65 Z"
+              fill={`url(#tce-gusset-${uid})`}
+              stroke="#FDF2F8"
+              strokeWidth="0.9"
+            />
+            <path d="M56 27 Q59.5 42 58 62.5" fill="none" stroke="#9D174D" strokeWidth="1.2" opacity="0.55" />
+
+            {/* Main Structured Quilted Front Leather Body */}
+            <path
+              d="M18 27 Q18 23 23 23 L50 23 Q55 23 55 27 L57 59 Q57 65 50 65 L22 65 Q15 65 16 59 Z"
+              fill={`url(#tce-leather-${uid})`}
+              stroke="#FFFFFF"
+              strokeWidth="1.25"
+            />
+            <g clipPath={`url(#tce-bodyclip-${uid})`}>
+              <rect x="14" y="22" width="46" height="45" fill={`url(#tce-quilt-${uid})`} />
+            </g>
+
+            {/* Drop Shadow Beneath Top Flap */}
+            <path
+              d="M16.5 43 Q36 49.5 56 43 L56 46.5 Q36 53 16.5 46.5 Z"
+              fill="#831843"
+              opacity="0.34"
+            />
+
+            {/* 3D Curved Quilted Front Flap */}
+            <path
+              d="M17 26 Q17 22 22 22 L51 22 Q56 22 56 26 L56.5 39.5 Q56.5 44 49 45.2 L36 47 L23 45.2 Q16 44 16.5 39.5 Z"
+              fill={`url(#tce-flap-${uid})`}
+              stroke="#FFFFFF"
+              strokeWidth="1.25"
+            />
+            <g clipPath={`url(#tce-flapclip-${uid})`}>
+              <rect x="15" y="21" width="44" height="28" fill={`url(#tce-quilt-${uid})`} />
+            </g>
+            {/* Flap Piping Highlight */}
+            <path
+              d="M18.5 39.5 Q18.5 42.3 23.5 43.2 L36 45 L48.5 43.2 Q54 42.3 54.2 39.5"
+              fill="none"
+              stroke="#FFFFFF"
+              strokeWidth="0.95"
+              opacity="0.72"
+            />
+
+            {/* 3D Brushed Gold Heart Turn-Lock Clasp */}
+            <g transform="translate(36, 44.5)">
+              <rect x="-5.4" y="-3.8" width="10.8" height="7.6" rx="3.4" fill={`url(#tce-gold-${uid})`} stroke="#92400E" strokeWidth="0.75" />
+              <path
+                d="M0 3.2s-3.6-2.3-3.6-4.4c0-1.2.95-2.1 2.1-2.1.72 0 1.25.4 1.5.95.25-.55.78-.95 1.5-.95 1.15 0 2.1.9 2.1 2.1C3.6.9 0 3.2 0 3.2z"
+                fill={`url(#tce-gold-${uid})`}
+                stroke="#FFFBEB"
+                strokeWidth="0.75"
+              />
+              <circle cx="0" cy="-0.4" r="1.2" fill="#FFFFFF" />
+            </g>
+
+            {/* Tied Satin Bow Ribbon on Left Handle Lug */}
+            <g transform="translate(24, 24)" className={animate ? 'nz-gift-ribbon' : ''}>
+              <path d="M-1 0 C-7.5 -4.5, -9 3, -1 1.5 Z" fill={`url(#tce-ribbon-${uid})`} stroke="#FFF1F2" strokeWidth="0.75" />
+              <path d="M1 0 C7.5 -4.5, 9 3, 1 1.5 Z" fill={`url(#tce-ribbon-${uid})`} stroke="#FFF1F2" strokeWidth="0.75" />
+              <path d="M-1 1.2 L-5.2 10.2 L-2.4 8.8 L-0.4 10.6 Z" fill="#FB7185" stroke="#FFF1F2" strokeWidth="0.6" />
+              <path d="M1 1.2 L4.5 9.8 L2 8.4 L0.2 10 Z" fill="#F43F5E" stroke="#FFF1F2" strokeWidth="0.6" />
+              <circle cx="0" cy="0.6" r="2.1" fill="#FFE4E6" stroke="#E11D48" strokeWidth="0.75" />
+            </g>
+
+            {/* Independently Swinging 3D Pearl & Pink Heart Charm */}
+            <g transform="translate(56.5, 28)" className={animate ? 'nz-gift-charm' : ''}>
+              <line x1="0" y1="0" x2="0" y2="6.5" stroke={`url(#tce-gold-${uid})`} strokeWidth="1.25" />
+              <circle cx="0" cy="4.2" r="1.8" fill={`url(#tce-pearl-${uid})`} stroke="#F9A8D4" strokeWidth="0.5" />
+              <path
+                d="M0 13.8s-4.5-2.9-4.5-5.6c0-1.5 1.2-2.6 2.6-2.6.9 0 1.55.48 1.9 1.15.35-.67 1-1.15 1.9-1.15 1.4 0 2.6 1.1 2.6 2.6C4.5 10.9 0 13.8 0 13.8z"
+                fill="#FF4D8D"
+                stroke="#FFF1F2"
+                strokeWidth="0.9"
+              />
+              <circle cx="-1.5" cy="7.8" r="0.9" fill="#FFFFFF" opacity="0.85" />
+            </g>
+
+            {/* Animated Glossy Calfskin Light Sweep */}
+            <g clipPath={`url(#tce-bodyclip-${uid})`} pointerEvents="none">
+              <rect
+                x="-12"
+                y="18"
+                width="19"
+                height="52"
+                fill={`url(#tce-sheen-${uid})`}
+                className={animate ? 'nz-bag-sheen' : ''}
+              />
+            </g>
+
+            {/* Floating Cute Love Heart & Twinkle Sparkles */}
+            <path
+              d="M15 18.5s-3.2-2.1-3.2-4.1c0-1.15.9-2 1.9-2 .65 0 1.15.35 1.3.8.15-.45.65-.8 1.3-.8 1 0 1.9.85 1.9 2 0 2-3.2 4.1-3.2 4.1z"
+              fill="#FF4D8D"
+              stroke="#FFF1F2"
+              strokeWidth="0.55"
+              className={animate ? 'nz-gift-rise' : ''}
+            />
+            <path d="M67 16l1.2 2.5 2.5 1.2-2.5 1.2-1.2 2.5-1.2-2.5-2.5-1.2 2.5-1.2z" fill="#FEF08A" style={animate ? { animation: 'twinkle 1.35s ease-in-out infinite' } : undefined} />
+            <circle cx="69" cy="57" r="1.7" fill="#FBCFE8" style={animate ? { animation: 'twinkle 1.65s ease-in-out 0.4s infinite' } : undefined} />
+          </svg>
+        );
+
+      case 'eskrim_cewe':
+        return (
+          <svg viewBox="0 0 80 80" className={`w-full h-full ${animate ? 'nz-gift-3d-cute' : ''}`} aria-hidden="true">
+            <defs>
+              <radialGradient id={`icw-halo-${uid}`} cx="50%" cy="46%" r="54%">
+                <stop offset="0%" stopColor="#FB7185" stopOpacity="0.5" />
+                <stop offset="58%" stopColor="#FBCFE8" stopOpacity="0.24" />
+                <stop offset="100%" stopColor="#500724" stopOpacity="0" />
+              </radialGradient>
+              <linearGradient id={`icw-cone-${uid}`} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#FDE68A" />
+                <stop offset="55%" stopColor="#F59E0B" />
+                <stop offset="100%" stopColor="#B45309" />
+              </linearGradient>
+              <radialGradient id={`icw-scoop1-${uid}`} cx="35%" cy="30%" r="72%">
+                <stop offset="0%" stopColor="#FFF1F2" />
+                <stop offset="48%" stopColor="#F9A8D4" />
+                <stop offset="100%" stopColor="#EC4899" />
+              </radialGradient>
+              <radialGradient id={`icw-scoop2-${uid}`} cx="35%" cy="30%" r="72%">
+                <stop offset="0%" stopColor="#FFFFFF" />
+                <stop offset="55%" stopColor="#FBCFE8" />
+                <stop offset="100%" stopColor="#F472B6" />
+              </radialGradient>
+            </defs>
+            <circle cx="40" cy="40" r="34" fill={`url(#icw-halo-${uid})`} />
+            <ellipse cx="40" cy="72" rx="16" ry="3.8" fill="#831843" opacity="0.4" />
+
+            <g className={animate ? 'nz-gift-bob' : ''}>
+              {/* Crispy 3D Waffle Cone */}
+              <path
+                d="M27 42h26L41.8 69.5c-.7 1.7-2.9 1.7-3.6 0L27 42z"
+                fill={`url(#icw-cone-${uid})`}
+                stroke="#FEF3C7"
+                strokeWidth="1.2"
+                strokeLinejoin="round"
+              />
+              {/* Waffle Criss-Cross Lines */}
+              <g stroke="#92400E" strokeWidth="1" opacity="0.45">
+                <path d="M31 46l13 13M36 43l11 11M29 51l9 9" />
+                <path d="M49 46L36 59M44 43L33 54M50 51l-8 8" />
+              </g>
+              {/* Pink Waffle Collar */}
+              <path d="M25.5 41c2-2.5 27-2.5 29 0l-1.5 4H27l-1.5-4z" fill="#EC4899" stroke="#FFFFFF" strokeWidth="1" />
+
+              {/* Lower Strawberry Scoop */}
+              <circle cx="40" cy="34" r="14.5" fill={`url(#icw-scoop1-${uid})`} stroke="#FFFFFF" strokeWidth="1.2" />
+              {/* Dripping Berry Glaze */}
+              <path
+                d="M27 36c3 2 5 6 7 2 2-3 4 4 6 4s4-5 6-2c2 3 4-1 7-4-2-5-8-8-13-8s-11 3-13 8z"
+                fill="#FF4D8D"
+                opacity="0.88"
+              />
+
+              {/* Top Pastel Swirl Scoop */}
+              <circle cx="40" cy="23.5" r="10.8" fill={`url(#icw-scoop2-${uid})`} stroke="#FFFFFF" strokeWidth="1.2" />
+              {/* Cute Kawaii Blush & Happy Eyes on Scoop */}
+              <circle cx="36.2" cy="24.2" r="1.15" fill="#831843" />
+              <circle cx="43.8" cy="24.2" r="1.15" fill="#831843" />
+              <ellipse cx="34" cy="26" rx="1.6" ry="0.9" fill="#FB7185" opacity="0.7" />
+              <ellipse cx="46" cy="26" rx="1.6" ry="0.9" fill="#FB7185" opacity="0.7" />
+              <path d="M38.3 25.5c.9 1.1 2.5 1.1 3.4 0" fill="none" stroke="#831843" strokeWidth="1" strokeLinecap="round" />
+
+              {/* Colorful Sprinkles */}
+              <rect x="31" y="34" width="3.5" height="1.5" rx="0.75" transform="rotate(-28 31 34)" fill="#FACC15" />
+              <rect x="47" y="33" width="3.5" height="1.5" rx="0.75" transform="rotate(24 47 33)" fill="#67E8F9" />
+              <rect x="39" y="37" width="3.5" height="1.5" rx="0.75" transform="rotate(-12 39 37)" fill="#FFFFFF" />
+
+              {/* Glossy Wafer Stick */}
+              <rect x="46" y="10" width="4.4" height="14" rx="2" transform="rotate(22 48 17)" fill="#FBBF24" stroke="#FFFBEB" strokeWidth="0.9" />
+
+              {/* Shiny Cherry on Top */}
+              <path d="M40 12c1-3 4-5 6.5-4.5" fill="none" stroke="#16A34A" strokeWidth="1.4" strokeLinecap="round" />
+              <circle cx="40" cy="12" r="4.2" fill="#EF4444" stroke="#FFE4E6" strokeWidth="1" />
+              <circle cx="38.7" cy="10.8" r="1.2" fill="#FFFFFF" opacity="0.8" />
+            </g>
+
+            {/* Sparkles */}
+            <path d="M16 18l1.2 2.6 2.6 1.2-2.6 1.2-1.2 2.6-1.2-2.6-2.6-1.2 2.6-1.2z" fill="#FEF08A" style={animate ? { animation: 'twinkle 1.3s ease-in-out infinite' } : undefined} />
+            <path d="M64 26l1.1 2.3 2.3 1.1-2.3 1.1-1.1 2.3-1.1-2.3-2.3-1.1 2.3-1.1z" fill="#F9A8D4" style={animate ? { animation: 'twinkle 1.6s ease-in-out 0.35s infinite' } : undefined} />
+          </svg>
+        );
+
+      case 'eskrim_cowo':
+        return (
+          <svg viewBox="0 0 80 80" className={`w-full h-full ${animate ? 'nz-gift-3d-cool' : ''}`} aria-hidden="true">
+            <defs>
+              <radialGradient id={`icc-halo-${uid}`} cx="50%" cy="46%" r="54%">
+                <stop offset="0%" stopColor="#22D3EE" stopOpacity="0.48" />
+                <stop offset="58%" stopColor="#1D4ED8" stopOpacity="0.24" />
+                <stop offset="100%" stopColor="#020617" stopOpacity="0" />
+              </radialGradient>
+              <linearGradient id={`icc-cone-${uid}`} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#334155" />
+                <stop offset="55%" stopColor="#0F172A" />
+                <stop offset="100%" stopColor="#020617" />
+              </linearGradient>
+              <radialGradient id={`icc-scoop1-${uid}`} cx="35%" cy="30%" r="72%">
+                <stop offset="0%" stopColor="#A5F3FC" />
+                <stop offset="48%" stopColor="#06B6D4" />
+                <stop offset="100%" stopColor="#1E40AF" />
+              </radialGradient>
+              <radialGradient id={`icc-scoop2-${uid}`} cx="35%" cy="30%" r="72%">
+                <stop offset="0%" stopColor="#E0F2FE" />
+                <stop offset="50%" stopColor="#38BDF8" />
+                <stop offset="100%" stopColor="#0284C7" />
+              </radialGradient>
+            </defs>
+            <circle cx="40" cy="40" r="34" fill={`url(#icc-halo-${uid})`} />
+            <ellipse cx="40" cy="72" rx="16" ry="3.8" fill="#020617" opacity="0.52" />
+
+            <g className={animate ? 'nz-gift-bob' : ''}>
+              {/* Obsidian Black-Chrome Waffle Cone */}
+              <path
+                d="M27 42h26L41.8 69.5c-.7 1.7-2.9 1.7-3.6 0L27 42z"
+                fill={`url(#icc-cone-${uid})`}
+                stroke="#38BDF8"
+                strokeWidth="1.25"
+                strokeLinejoin="round"
+              />
+              {/* Neon Blue Cyber Grid */}
+              <g stroke="#38BDF8" strokeWidth="0.9" opacity="0.5">
+                <path d="M31 46l13 13M36 43l11 11M29 51l9 9" />
+                <path d="M49 46L36 59M44 43L33 54M50 51l-8 8" />
+              </g>
+              {/* Metallic Rim */}
+              <path d="M25.5 41c2-2.5 27-2.5 29 0l-1.5 4H27l-1.5-4z" fill="#1E293B" stroke="#7DD3FC" strokeWidth="1" />
+
+              {/* Lower Cyber Mint-Ice Scoop */}
+              <circle cx="40" cy="34" r="14.5" fill={`url(#icc-scoop1-${uid})`} stroke="#BAE6FD" strokeWidth="1.2" />
+              {/* Dark Choco & Frost Glaze */}
+              <path
+                d="M27 35c3 2 5 6 7 2 2-3 4 4 6 4s4-5 6-2c2 3 4-1 7-4-2-5-8-8-13-8s-11 3-13 8z"
+                fill="#0F172A"
+                stroke="#38BDF8"
+                strokeWidth="0.7"
+                opacity="0.92"
+              />
+
+              {/* Top Electric Ice Scoop */}
+              <circle cx="40" cy="23.5" r="10.8" fill={`url(#icc-scoop2-${uid})`} stroke="#E0F2FE" strokeWidth="1.2" />
+              {/* Specular Glint */}
+              <ellipse cx="35.5" cy="20" rx="3.4" ry="1.8" transform="rotate(-24 35.5 20)" fill="#FFFFFF" opacity="0.65" />
+
+              {/* Dark Wafer & Frost Crystal Shard */}
+              <rect x="46" y="10" width="4.4" height="14" rx="1.6" transform="rotate(22 48 17)" fill="#0F172A" stroke="#38BDF8" strokeWidth="1" />
+              <polygon
+                points="40,7 44,14 40,18 36,14"
+                fill="#67E8F9"
+                stroke="#FFFFFF"
+                strokeWidth="0.9"
+              />
+              {/* Choco Chips */}
+              <polygon points="32,33 35,35 33,38" fill="#38BDF8" />
+              <polygon points="47,33 50,35 48,38" fill="#E0F2FE" />
+            </g>
+
+            {/* Cool Icy Stars */}
+            <path d="M16 18l1.2 2.6 2.6 1.2-2.6 1.2-1.2 2.6-1.2-2.6-2.6-1.2 2.6-1.2z" fill="#7DD3FC" style={animate ? { animation: 'twinkle 1.3s ease-in-out infinite' } : undefined} />
+            <path d="M64 25l1.1 2.4 2.4 1.1-2.4 1.1-1.1 2.4-1.1-2.4-2.4-1.1 2.4-1.1z" fill="#FACC15" style={animate ? { animation: 'twinkle 1.6s ease-in-out 0.35s infinite' } : undefined} />
+          </svg>
+        );
+
       case 'rocket':
       default:
         return (

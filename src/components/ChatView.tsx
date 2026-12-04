@@ -31,8 +31,10 @@ import {
   getChatThemeById,
   getChatWallpaperById,
   loadChatAppearance,
+  loadPersonalChatTheme,
   normalizeChatAppearance,
   saveChatAppearance,
+  savePersonalChatTheme,
   type ChatAppearanceConfig,
 } from '../utils/chatAppearance';
 import { Avatar } from './Avatar';
@@ -138,6 +140,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
     useState<ChatAppearanceTargetOption | null>(null);
   const [savingAppearance, setSavingAppearance] = useState(false);
   const [appearanceByRoom, setAppearanceByRoom] = useState<Record<string, ChatAppearanceConfig>>({});
+  const [personalThemeByRoom, setPersonalThemeByRoom] = useState<Record<string, string | null>>({});
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const composerInputRef = useRef<HTMLInputElement | null>(null);
@@ -209,6 +212,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
   useEffect(() => {
     loadConversations();
     setAppearanceByRoom({});
+    setPersonalThemeByRoom({});
   }, [currentUser.id]);
 
   const availableAppearanceTargets = useMemo<ChatAppearanceTargetOption[]>(() => {
@@ -260,13 +264,35 @@ export const ChatView: React.FC<ChatViewProps> = ({
       )
     : null;
 
-  const chatAppearance: ChatAppearanceConfig = activeRoomKey
+  const activeSyncedAppearance: ChatAppearanceConfig = activeRoomKey
     ? appearanceByRoom[activeRoomKey] || loadChatAppearance(currentUser.id, activeRoomKey)
     : DEFAULT_CHAT_APPEARANCE;
 
-  const sheetAppearance: ChatAppearanceConfig = sheetRoomKey
+  const activePersonalThemeId: string | null = activeRoomKey
+    ? activeRoomKey in personalThemeByRoom
+      ? personalThemeByRoom[activeRoomKey]
+      : loadPersonalChatTheme(currentUser.id, activeRoomKey)
+    : null;
+
+  const chatAppearance: ChatAppearanceConfig = {
+    ...activeSyncedAppearance,
+    chatThemeId: activePersonalThemeId,
+  };
+
+  const sheetSyncedAppearance: ChatAppearanceConfig = sheetRoomKey
     ? appearanceByRoom[sheetRoomKey] || loadChatAppearance(currentUser.id, sheetRoomKey)
     : DEFAULT_CHAT_APPEARANCE;
+
+  const sheetPersonalThemeId: string | null = sheetRoomKey
+    ? sheetRoomKey in personalThemeByRoom
+      ? personalThemeByRoom[sheetRoomKey]
+      : loadPersonalChatTheme(currentUser.id, sheetRoomKey)
+    : null;
+
+  const sheetAppearance: ChatAppearanceConfig = {
+    ...sheetSyncedAppearance,
+    chatThemeId: sheetPersonalThemeId,
+  };
 
   const activeChatTheme = useMemo(
     () => getChatThemeById(chatAppearance.chatThemeId),
@@ -308,9 +334,13 @@ export const ChatView: React.FC<ChatViewProps> = ({
       const rk = getChatAppearanceRoomKey(currentUser.id, resolvedTarget.type, resolvedTarget.id);
       try {
         const res = await api.getChatAppearance(resolvedTarget.type, resolvedTarget.id);
-        const normalized = normalizeChatAppearance(res.appearance || DEFAULT_CHAT_APPEARANCE);
-        setAppearanceByRoom((prev) => ({ ...prev, [res.roomKey || rk]: normalized }));
-        saveChatAppearance(currentUser.id, normalized, res.roomKey || rk);
+        const normalized = normalizeChatAppearance({
+          ...(res.appearance || DEFAULT_CHAT_APPEARANCE),
+          chatThemeId: null,
+        });
+        const actualRk = res.roomKey || rk;
+        setAppearanceByRoom((prev) => ({ ...prev, [actualRk]: normalized }));
+        saveChatAppearance(currentUser.id, normalized, actualRk);
       } catch {
         // fallback to cached state
       }
@@ -320,30 +350,55 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const handleChangeChatAppearance = async (
     next: ChatAppearanceConfig
   ): Promise<{ ok: boolean; error?: string }> => {
+    const normalizedNext = normalizeChatAppearance(next);
+    const wallpaperChanged =
+      normalizedNext.wallpaperId !== sheetAppearance.wallpaperId ||
+      normalizedNext.customWallpaperUrl !== sheetAppearance.customWallpaperUrl ||
+      normalizedNext.wallpaperDim !== sheetAppearance.wallpaperDim;
+    const themeChanged = normalizedNext.chatThemeId !== sheetAppearance.chatThemeId;
+
+    // Bubble theme is personal-only per room (saved locally, never synced to peers/groups)
+    if (themeChanged && sheetRoomKey) {
+      setPersonalThemeByRoom((prev) => ({ ...prev, [sheetRoomKey]: normalizedNext.chatThemeId }));
+      savePersonalChatTheme(currentUser.id, normalizedNext.chatThemeId, sheetRoomKey);
+    }
+
+    if (!wallpaperChanged) {
+      return { ok: true };
+    }
+
     if (!effectiveAppearanceTarget || !sheetRoomKey) {
       return {
         ok: false,
-        error: 'Buka salah satu chat atau grup dulu agar tema bisa tersinkronisasi.',
+        error: 'Buka salah satu chat atau grup dulu agar wallpaper bisa tersinkronisasi.',
       };
     }
 
-    const normalizedNext = normalizeChatAppearance(next);
+    const wallpaperOnlyNext: ChatAppearanceConfig = {
+      chatThemeId: null,
+      wallpaperId: normalizedNext.wallpaperId,
+      customWallpaperUrl: normalizedNext.customWallpaperUrl,
+      wallpaperDim: normalizedNext.wallpaperDim,
+    };
     const prevSnapshot = appearanceByRoom[sheetRoomKey];
 
-    setAppearanceByRoom((prev) => ({ ...prev, [sheetRoomKey]: normalizedNext }));
-    saveChatAppearance(currentUser.id, normalizedNext, sheetRoomKey);
+    setAppearanceByRoom((prev) => ({ ...prev, [sheetRoomKey]: wallpaperOnlyNext }));
+    saveChatAppearance(currentUser.id, wallpaperOnlyNext, sheetRoomKey);
     setSavingAppearance(true);
 
     try {
       const res = await api.updateChatAppearance({
         target_type: effectiveAppearanceTarget.type,
         target_id: effectiveAppearanceTarget.id,
-        chatThemeId: normalizedNext.chatThemeId,
-        wallpaperId: normalizedNext.wallpaperId,
-        customWallpaperUrl: normalizedNext.customWallpaperUrl,
-        wallpaperDim: normalizedNext.wallpaperDim,
+        chatThemeId: null,
+        wallpaperId: wallpaperOnlyNext.wallpaperId,
+        customWallpaperUrl: wallpaperOnlyNext.customWallpaperUrl,
+        wallpaperDim: wallpaperOnlyNext.wallpaperDim,
       });
-      const synced = normalizeChatAppearance(res.appearance);
+      const synced = normalizeChatAppearance({
+        ...(res.appearance || DEFAULT_CHAT_APPEARANCE),
+        chatThemeId: null,
+      });
       const rk = res.roomKey || sheetRoomKey;
       setAppearanceByRoom((prev) => ({ ...prev, [rk]: synced }));
       saveChatAppearance(currentUser.id, synced, rk);
@@ -355,7 +410,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
       }
       return {
         ok: false,
-        error: err?.message || 'Gagal menyinkronkan tema chat',
+        error: err?.message || 'Gagal menyinkronkan wallpaper chat',
       };
     } finally {
       setSavingAppearance(false);
@@ -387,7 +442,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
       setMessages(res.messages);
       setThreadBlocked(res.blocked);
       const rk = res.roomKey || getChatAppearanceRoomKey(currentUser.id, 'dm', res.peer.id);
-      const normalized = normalizeChatAppearance(res.appearance || DEFAULT_CHAT_APPEARANCE);
+      const normalized = normalizeChatAppearance({
+        ...(res.appearance || DEFAULT_CHAT_APPEARANCE),
+        chatThemeId: null,
+      });
       setAppearanceByRoom((prev) => ({ ...prev, [rk]: normalized }));
       saveChatAppearance(currentUser.id, normalized, rk);
       loadConversations();
@@ -412,7 +470,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
       setActiveGroup(res.group);
       setMessages(res.messages);
       const rk = res.roomKey || getChatAppearanceRoomKey(currentUser.id, 'group', res.group.id);
-      const normalized = normalizeChatAppearance(res.appearance || DEFAULT_CHAT_APPEARANCE);
+      const normalized = normalizeChatAppearance({
+        ...(res.appearance || DEFAULT_CHAT_APPEARANCE),
+        chatThemeId: null,
+      });
       setAppearanceByRoom((prev) => ({ ...prev, [rk]: normalized }));
       saveChatAppearance(currentUser.id, normalized, rk);
     } finally {
@@ -546,7 +607,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
         (activeGroupRef.current?.id === groupIdPart ||
           conversationsRef.current.some((c) => c.type === 'group' && c.id === groupIdPart));
       if (isValidDm || isValidGroup) {
-        const normalized = normalizeChatAppearance(payload.appearance || DEFAULT_CHAT_APPEARANCE);
+        const normalized = normalizeChatAppearance({
+          ...(payload.appearance || DEFAULT_CHAT_APPEARANCE),
+          chatThemeId: null,
+        });
         setAppearanceByRoom((prev) => ({ ...prev, [rk]: normalized }));
         saveChatAppearance(currentUser.id, normalized, rk);
       }

@@ -367,6 +367,31 @@ export const api = {
       body: JSON.stringify({ show_online_status }),
     }),
 
+  updateProfileSong: (song: {
+    song_title: string;
+    song_artist: string;
+    song_url: string;
+    song_cover_url?: string | null;
+  }) =>
+    apiFetch<{ ok: boolean; profile_song: import('../types').ProfileSong; player: Player }>(
+      '/api/players/me/song',
+      {
+        method: 'PUT',
+        body: JSON.stringify(song),
+      }
+    ),
+
+  deleteProfileSong: () =>
+    apiFetch<{ ok: boolean; profile_song: null; player: Player }>('/api/players/me/song', {
+      method: 'DELETE',
+    }),
+
+  searchMusic: (q = '') =>
+    apiFetch<{ tracks: import('../types').MusicTrack[]; error?: string }>(
+      `/api/music/search${q ? `?q=${encodeURIComponent(q)}` : ''}`,
+      { cache: 'no-store' }
+    ),
+
   getPlayers: (q = '') =>
     apiFetch<{ players: Player[] }>(`/api/players${q ? `?q=${encodeURIComponent(q)}` : ''}`),
 
@@ -444,6 +469,10 @@ export const api = {
     tagged_usernames?: string[];
     original_post_id?: string | null;
     repost_caption?: string | null;
+    song_title?: string | null;
+    song_artist?: string | null;
+    song_url?: string | null;
+    song_cover_url?: string | null;
   }) =>
     apiFetch<{ post: Post }>('/api/posts', {
       method: 'POST',
@@ -517,6 +546,7 @@ export const api = {
     song_title?: string;
     song_artist?: string;
     song_url?: string;
+    song_cover_url?: string | null;
   }) =>
     apiFetch<{ story: Story }>('/api/stories', {
       method: 'POST',
@@ -796,9 +826,39 @@ export const api = {
 
   getGiftCatalog: () =>
     apiFetch<{
+      gifts?: import('../types').GiftItem[];
+      hiddenGiftIds?: string[];
+      archivedGiftIds?: string[];
+      deletedGiftIds?: string[];
       bagCounts: Record<string, number>;
       coins: number;
     }>('/api/gifts/catalog', { cache: 'no-store' }),
+
+  getOwnerCatalog: () =>
+    apiFetch<{
+      activeBorders: BorderItem[];
+      archivedBorders: BorderItem[];
+      activeGifts: import('../types').GiftItem[];
+      archivedGifts: import('../types').GiftItem[];
+    }>('/api/owner/catalog', { cache: 'no-store' }),
+
+  archiveCatalogItem: (kind: 'border' | 'gift', id: string) =>
+    apiFetch<{ ok: boolean; kind: 'border' | 'gift'; id: string; state: 'archived' }>(
+      `/api/owner/catalog/${kind}/${encodeURIComponent(id)}/archive`,
+      { method: 'POST' }
+    ),
+
+  restoreCatalogItem: (kind: 'border' | 'gift', id: string) =>
+    apiFetch<{ ok: boolean; kind: 'border' | 'gift'; id: string; state: 'active' }>(
+      `/api/owner/catalog/${kind}/${encodeURIComponent(id)}/restore`,
+      { method: 'POST' }
+    ),
+
+  permanentDeleteCatalogItem: (kind: 'border' | 'gift', id: string) =>
+    apiFetch<{ ok: boolean; kind: 'border' | 'gift'; id: string; state: 'deleted' }>(
+      `/api/owner/catalog/${kind}/${encodeURIComponent(id)}`,
+      { method: 'DELETE' }
+    ),
 
   getPlayerGifts: (playerId: string) =>
     apiFetch<{

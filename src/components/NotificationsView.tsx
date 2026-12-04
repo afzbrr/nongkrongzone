@@ -27,6 +27,16 @@ interface NotificationsViewProps {
 }
 
 function renderNotifTypeBadge(n: NotificationItem) {
+  if (n.type === 'giveaway_claim' || String(n.title || '').startsWith('Klaim Bagi-Bagi')) {
+    return (
+      <span
+        aria-hidden="true"
+        className="absolute -bottom-1 -right-1 w-4.5 h-4.5 rounded-full bg-[#1C1606] border border-[#FACC15] flex items-center justify-center shadow-xs"
+      >
+        <Gift className="w-2.5 h-2.5 text-[#FACC15]" strokeWidth={2.3} />
+      </span>
+    );
+  }
   if (n.type === 'transfer' || n.type === 'coin_drop' || n.title === 'Terima Coin') {
     return (
       <span
