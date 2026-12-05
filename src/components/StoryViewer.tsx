@@ -243,10 +243,51 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
                     <AppleEmojiText text={currentGroup.player.name || 'Pengguna'} />
                   </span>
                   {currentGroup.player.is_owner && <OwnerBadge compact />}
+                  <span className="text-[11px] text-[#D4D4D8] shrink-0">
+                    {formatRemainingTime(currentStory.expires_at)}
+                  </span>
                 </div>
-                <span className="text-[11px] text-[#D4D4D8] block truncate">
-                  @{currentGroup.player.username} · {formatRemainingTime(currentStory.expires_at)}
-                </span>
+                {(currentStory.song_title || songUrl) ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const el = audioRef.current;
+                      if (!el || !songUrl) return;
+                      if (songEnded || el.ended) {
+                        el.currentTime = 0;
+                        setSongEnded(false);
+                        setMuted(false);
+                        el.muted = false;
+                        el.play()
+                          .then(() => setAutoplayBlocked(false))
+                          .catch(() => {});
+                      } else if (autoplayBlocked || el.paused) {
+                        setMuted(false);
+                        el.muted = false;
+                        el.play()
+                          .then(() => setAutoplayBlocked(false))
+                          .catch(() => {});
+                      } else {
+                        setMuted((m) => !m);
+                      }
+                    }}
+                    className="flex items-center gap-1 text-[11.5px] text-[#F4F4F5] max-w-full text-left hover:opacity-85 transition-opacity"
+                  >
+                    <Music className="w-3 h-3 text-white shrink-0" strokeWidth={2} />
+                    <span className="font-medium truncate">
+                      {currentStory.song_title || 'Musik Story'}
+                    </span>
+                    {currentStory.song_artist && (
+                      <span className="text-[#D4D4D8] truncate">
+                        · {currentStory.song_artist}
+                      </span>
+                    )}
+                  </button>
+                ) : (
+                  <span className="text-[11px] text-[#D4D4D8] block truncate">
+                    @{currentGroup.player.username}
+                  </span>
+                )}
               </div>
             </div>
 
@@ -312,33 +353,44 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
                   setMuted((m) => !m);
                 }
               }}
-              className="mt-2 inline-flex items-center gap-2 px-2.5 py-1 rounded-[10px] bg-[#141417]/88 border border-[#232328] text-[12px] text-[#F4F4F5] max-w-full nz-press"
+              className="mt-2.5 inline-flex items-center gap-2.5 px-2.5 py-2 rounded-[12px] bg-black/55 backdrop-blur-md border border-white/15 text-left text-[#F4F4F5] max-w-full nz-press shadow-lg"
             >
-              {currentStory.song_cover_url ? (
-                <img
-                  src={currentStory.song_cover_url}
-                  alt={currentStory.song_title || 'Cover lagu'}
-                  className="w-5 h-5 rounded-[5px] object-cover shrink-0"
-                  referrerPolicy="no-referrer"
-                />
-              ) : (
-                <Disc3 className={`w-3.5 h-3.5 text-[#8B5CF6] shrink-0 ${!muted && !autoplayBlocked && !songEnded ? 'animate-spin' : ''}`} />
-              )}
-              <Music className="w-3 h-3 text-[#8B5CF6] shrink-0" strokeWidth={1.7} />
-              <span className="truncate">
-                {currentStory.song_title || 'Musik Story'}
-                {currentStory.song_artist ? ` — ${currentStory.song_artist}` : ''}
-              </span>
-              {songProgress.duration > 0 && (
-                <span className="text-[10.5px] text-[#D4D4D8] tabular-nums shrink-0">
-                  {Math.floor(songProgress.current / 60)}:{String(Math.floor(songProgress.current % 60)).padStart(2, '0')} / {Math.floor(songProgress.duration / 60)}:{String(Math.floor(songProgress.duration % 60)).padStart(2, '0')}
-                </span>
-              )}
-              {(autoplayBlocked || songEnded) && (
-                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-[#8B5CF6] text-white text-[10px] font-bold shrink-0">
+              <div className="w-8 h-8 rounded-[7px] overflow-hidden shrink-0 bg-[#1C1C21] flex items-center justify-center border border-white/10">
+                {currentStory.song_cover_url ? (
+                  <img
+                    src={currentStory.song_cover_url}
+                    alt={currentStory.song_title || 'Cover lagu'}
+                    className="w-full h-full object-cover"
+                    referrerPolicy="no-referrer"
+                  />
+                ) : (
+                  <Disc3 className={`w-4 h-4 text-white ${!muted && !autoplayBlocked && !songEnded ? 'animate-spin' : ''}`} />
+                )}
+              </div>
+              <div className="min-w-0">
+                <div className="text-[12px] font-bold text-white truncate leading-tight">
+                  {currentStory.song_title || 'Musik Story'}
+                </div>
+                <div className="text-[10.5px] text-white/75 truncate tabular-nums leading-tight mt-0.5">
+                  {currentStory.song_artist || 'Audio Asli'}
+                  {songProgress.duration > 0
+                    ? ` · ${Math.floor(songProgress.current / 60)}:${String(Math.floor(songProgress.current % 60)).padStart(2, '0')} / ${Math.floor(songProgress.duration / 60)}:${String(Math.floor(songProgress.duration % 60)).padStart(2, '0')}`
+                    : ''}
+                </div>
+              </div>
+              {autoplayBlocked || songEnded ? (
+                <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-white text-black text-[10px] font-bold shrink-0">
                   <Play className="w-2.5 h-2.5 fill-current" />
-                  <span>{songEnded ? 'Putar Ulang' : 'Putar Musik'}</span>
+                  <span>{songEnded ? 'Ulangi' : 'Putar'}</span>
                 </span>
+              ) : !muted ? (
+                <span className="flex items-end gap-[2px] h-3.5 px-1 shrink-0" aria-hidden="true">
+                  <span className="w-[2.5px] h-full rounded-full bg-white animate-pulse" />
+                  <span className="w-[2.5px] h-2/3 rounded-full bg-white animate-pulse" />
+                  <span className="w-[2.5px] h-4/5 rounded-full bg-white animate-pulse" />
+                </span>
+              ) : (
+                <VolumeX className="w-3.5 h-3.5 text-white/75 shrink-0" />
               )}
             </button>
           )}

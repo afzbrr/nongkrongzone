@@ -6117,10 +6117,287 @@ export async function createApp(): Promise<express.Express> {
     return res.end(buffer);
   }
 
-  // Proxy full-length SoundCloud (`sc_<id>`) & Audius audio streams with HTTP Range support
+  const CURATED_HITS_QUERIES = [
+    'Tulus Hati-Hati di Jalan',
+    'Bernadya Satu Bulan',
+    'Hindia Evaluasi',
+    'Mahalini Sial',
+    'Lyodra Pesan Terakhir',
+    'Juicy Luicy Lantas',
+    'Sal Priadi Gala Bunga Matahari',
+    'NIKI High School in Jakarta',
+    'Sheila On 7 Dan',
+    'Dewa 19 Kangen',
+    'Feby Putri Runtuh',
+    'Yura Yunita Tutur Batin',
+    'Bruno Mars Die With A Smile',
+    'Ariana Grande we cant be friends',
+    'SZA Kill Bill',
+    'The Weeknd Blinding Lights',
+    'Coldplay Yellow',
+    'Taylor Swift Cruel Summer',
+    'Billie Eilish BIRDS OF A FEATHER',
+    'Sabrina Carpenter Espresso',
+  ];
+
+  let curatedCatalogCache: { ts: number; tracks: any[] } | null = null;
+  let curatedCatalogInflight: Promise<any[]> | null = null;
+
+  function normalizeSongDedupeKey(artist: string, title: string): string {
+    const norm = (s: string) =>
+      String(s || '')
+        .toLowerCase()
+        .replace(/\([^)]*\)|\[[^\]]*\]/g, ' ')
+        .replace(/[^a-z0-9]+/g, ' ')
+        .trim();
+    return `${norm(artist)}::${norm(title)}`;
+  }
+
+  function buildOriginalTrackUrl(id: string, artist: string, title: string, durationMs: number): string {
+    const q = `${artist} - ${title}`.slice(0, 140);
+    return `/api/music/stream/${encodeURIComponent(id)}?q=${encodeURIComponent(q)}&dur=${Math.max(0, Math.round(durationMs))}`;
+  }
+
+  async function searchItunesOfficialTracks(term: string, limit = 16): Promise<any[]> {
+    const url = `https://itunes.apple.com/search?term=${encodeURIComponent(term)}&country=ID&entity=song&limit=${limit}`;
+    const r = await fetch(url, {
+      headers: { Accept: 'application/json', 'User-Agent': 'NongkrongZone/1.0' },
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!r.ok) return [];
+    const data: any = await r.json().catch(() => ({}));
+    const rows = Array.isArray(data?.results) ? data.results : [];
+    const out: any[] = [];
+    for (const item of rows) {
+      if (!item?.trackId || !item?.trackName || !item?.artistName) continue;
+      const durMs = Math.round(Number(item.trackTimeMillis || 180_000));
+      if (durMs < 35_000 || durMs > 900_000) continue;
+      const id = `orig_it_${String(item.trackId).replace(/[^0-9]/g, '')}`;
+      const title = String(item.trackName).slice(0, 120);
+      const artist = String(item.artistName).slice(0, 100);
+      const rawArt =
+        typeof item.artworkUrl100 === 'string'
+          ? item.artworkUrl100.replace(/100x100bb\./, '600x600bb.').replace('100x100', '600x600')
+          : typeof item.artworkUrl60 === 'string'
+            ? item.artworkUrl60.replace('60x60', '600x600')
+            : null;
+      out.push({
+        id,
+        song_title: title,
+        song_artist: artist,
+        song_url: buildOriginalTrackUrl(id, artist, title, durMs),
+        song_cover_url: rawArt,
+        duration_ms: durMs,
+        is_full: true,
+        _popularityScore: Number(item.trackCount || 0) + (item.isStreamable ? 10 : 0),
+      });
+    }
+    return out;
+  }
+
+  async function searchDeezerOfficialTracks(term: string, limit = 14): Promise<any[]> {
+    const url = `https://api.deezer.com/search?q=${encodeURIComponent(term)}&limit=${limit}`;
+    const r = await fetch(url, {
+      headers: { Accept: 'application/json', 'User-Agent': 'NongkrongZone/1.0' },
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!r.ok) return [];
+    const data: any = await r.json().catch(() => ({}));
+    const rows = Array.isArray(data?.data) ? data.data : [];
+    const out: any[] = [];
+    for (const item of rows) {
+      if (!item?.id || !item?.title || !item?.artist?.name) continue;
+      const durSec = Number(item.duration || 180);
+      const durMs = Math.round(durSec * 1000);
+      if (durMs < 35_000 || durMs > 900_000) continue;
+      const id = `orig_dz_${String(item.id).replace(/[^0-9]/g, '')}`;
+      const title = String(item.title).slice(0, 120);
+      const artist = String(item.artist.name).slice(0, 100);
+      const cover =
+        typeof item?.album?.cover_big === 'string'
+          ? item.album.cover_big
+          : typeof item?.album?.cover_medium === 'string'
+            ? item.album.cover_medium
+            : null;
+      out.push({
+        id,
+        song_title: title,
+        song_artist: artist,
+        song_url: buildOriginalTrackUrl(id, artist, title, durMs),
+        song_cover_url: cover,
+        duration_ms: durMs,
+        is_full: true,
+      });
+    }
+    return out;
+  }
+
+  async function getCuratedSpotifyCatalog(): Promise<any[]> {
+    if (curatedCatalogCache && Date.now() - curatedCatalogCache.ts < 60 * 60_000) {
+      return curatedCatalogCache.tracks;
+    }
+    if (curatedCatalogInflight) return curatedCatalogInflight;
+
+    curatedCatalogInflight = (async () => {
+      try {
+        const settled = await Promise.allSettled(
+          CURATED_HITS_QUERIES.map((q) => searchItunesOfficialTracks(q, 2))
+        );
+        const picked: any[] = [];
+        const seen = new Set<string>();
+        for (const res of settled) {
+          if (res.status !== 'fulfilled' || !Array.isArray(res.value) || res.value.length === 0) {
+            continue;
+          }
+          const top = res.value[0];
+          const key = normalizeSongDedupeKey(top.song_artist, top.song_title);
+          if (!seen.has(key)) {
+            seen.add(key);
+            const { _popularityScore: _omitScore, ...clean } = top;
+            picked.push(clean);
+          }
+        }
+        if (picked.length > 0) {
+          curatedCatalogCache = { ts: Date.now(), tracks: picked };
+        }
+        return picked;
+      } finally {
+        curatedCatalogInflight = null;
+      }
+    })();
+
+    return curatedCatalogInflight;
+  }
+
+  function scoreOriginalMatch(
+    candTitle: string,
+    candUploader: string,
+    candDurMs: number,
+    queryStr: string,
+    targetDurMs: number
+  ): number {
+    const qLower = queryStr.toLowerCase();
+    const tLower = `${candTitle} ${candUploader}`.toLowerCase();
+    const tokens = qLower
+      .replace(/[^a-z0-9\s]/g, ' ')
+      .split(/\s+/)
+      .filter((w) => w.length >= 2);
+    let score = 0;
+    for (const tok of tokens) {
+      if (candTitle.toLowerCase().includes(tok)) score += 16;
+      else if (candUploader.toLowerCase().includes(tok)) score += 12;
+    }
+    if (targetDurMs > 30_000 && candDurMs > 30_000) {
+      const diffSec = Math.abs(candDurMs - targetDurMs) / 1000;
+      if (diffSec <= 8) score += 45;
+      else if (diffSec <= 20) score += 28;
+      else if (diffSec <= 40) score += 12;
+      else if (diffSec > 90) score -= 25;
+    }
+    const noiseWords = [
+      'cover',
+      'karaoke',
+      'instrumental',
+      'minus one',
+      'sped up',
+      'speed up',
+      'slowed',
+      'reverb',
+      'nightcore',
+      '8d',
+      'koplo',
+      'remix',
+      'dj ',
+      'lirik',
+      'lyrics',
+      'teaser',
+      'snippet',
+      'piano',
+      'acoustic',
+      'live',
+      'violin',
+      'guitar',
+      'drum',
+    ];
+    for (const bad of noiseWords) {
+      if (tLower.includes(bad) && !qLower.includes(bad)) {
+        score -= 85;
+      }
+    }
+    return score;
+  }
+
+  async function resolveSoundCloudCandidatesForQuery(searchTerm: string): Promise<any[]> {
+    let clientId = await getSoundCloudClientId(false);
+    if (!clientId) return [];
+    let url = `https://api-v2.soundcloud.com/search/tracks?q=${encodeURIComponent(searchTerm)}&limit=18&client_id=${encodeURIComponent(clientId)}`;
+    let r = await fetch(url, {
+      headers: { 'User-Agent': 'Mozilla/5.0', Referer: 'https://soundcloud.com/' },
+      signal: AbortSignal.timeout(5500),
+    });
+    if (r.status === 401 || r.status === 403) {
+      clientId = await getSoundCloudClientId(true);
+      if (!clientId) return [];
+      url = `https://api-v2.soundcloud.com/search/tracks?q=${encodeURIComponent(searchTerm)}&limit=18&client_id=${encodeURIComponent(clientId)}`;
+      r = await fetch(url, {
+        headers: { 'User-Agent': 'Mozilla/5.0', Referer: 'https://soundcloud.com/' },
+        signal: AbortSignal.timeout(5500),
+      });
+    }
+    if (!r.ok) return [];
+    const data: any = await r.json().catch(() => ({}));
+    const results = Array.isArray(data?.collection) ? data.collection : [];
+    return results.filter((item: any) => {
+      const durMs = Number(item?.duration || 0);
+      const fullDurMs = Number(item?.full_duration || durMs);
+      const hasPlayable =
+        Array.isArray(item?.media?.transcodings) &&
+        item.media.transcodings.some((t: any) => t?.snipped !== true && t?.url);
+      const isSnipped =
+        item?.policy === 'SNIP' || (fullDurMs > 0 && durMs < fullDurMs * 0.8);
+      return (
+        Boolean(item?.id) &&
+        item?.streamable !== false &&
+        !isSnipped &&
+        hasPlayable &&
+        durMs >= 45_000 &&
+        durMs <= 900_000
+      );
+    });
+  }
+
+  async function resolveAudiusCandidatesForQuery(searchTerm: string): Promise<any[]> {
+    const url = `https://api.audius.co/v1/tracks/search?query=${encodeURIComponent(searchTerm)}&app_name=nongkrongzone`;
+    const r = await fetch(url, {
+      headers: { Accept: 'application/json', 'User-Agent': 'NongkrongZone/1.0' },
+      signal: AbortSignal.timeout(5500),
+    });
+    if (!r.ok) return [];
+    const data: any = await r.json().catch(() => ({}));
+    const results = Array.isArray(data?.data) ? data.data : [];
+    return results.filter((item: any) => {
+      const dur = Number(item?.duration || 0);
+      return Boolean(item?.id) && item?.is_streamable === true && dur >= 45 && dur <= 900;
+    });
+  }
+
+  async function fetchExternalAudioBuffer(audioUrl: string): Promise<{ buffer: Buffer; contentType: string }> {
+    const r = await fetch(audioUrl, {
+      headers: { 'User-Agent': 'Mozilla/5.0' },
+      signal: AbortSignal.timeout(15000),
+    });
+    if (!r.ok) throw new Error(`Upstream audio ${r.status}`);
+    const buffer = Buffer.from(await r.arrayBuffer());
+    return {
+      buffer,
+      contentType: r.headers.get('content-type') || 'audio/mp4',
+    };
+  }
+
+  // Proxy full-length original studio tracks (`orig_*`), SoundCloud (`sc_<id>`) & Audius audio streams with HTTP Range support
   app.get('/api/music/stream/:trackId', async (req: Request, res: Response) => {
     const trackId = String(req.params.trackId || '').trim();
-    if (!/^[A-Za-z0-9_-]{3,50}$/.test(trackId)) {
+    if (!/^[A-Za-z0-9_-]{3,80}$/.test(trackId)) {
       return res.status(400).json({ error: 'Invalid track ID' });
     }
     if (trackId.startsWith('sc_')) {
@@ -6131,6 +6408,162 @@ export async function createApp(): Promise<express.Express> {
       try {
         const { buffer, contentType } = await resolveSoundCloudAudioBuffer(scId);
         return sendBufferedAudioWithRange(req, res, buffer, contentType);
+      } catch {
+        if (!res.headersSent) return res.status(502).end();
+        return res.end();
+      }
+    }
+
+    if (trackId.startsWith('orig_')) {
+      try {
+        const cachedOrig = scBufferCache.get(trackId);
+        if (cachedOrig && Date.now() - cachedOrig.ts < 30 * 60_000) {
+          return sendBufferedAudioWithRange(req, res, cachedOrig.buffer, cachedOrig.contentType);
+        }
+
+        let queryText = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+        let targetDurMs = Number(req.query.dur || 0);
+        let fallbackPreviewUrl: string | null = null;
+
+        if ((!queryText || trackId.startsWith('orig_it_')) && trackId.startsWith('orig_it_')) {
+          const itId = trackId.slice('orig_it_'.length);
+          if (/^\d{3,20}$/.test(itId)) {
+            const lk = await fetch(`https://itunes.apple.com/lookup?id=${itId}`, {
+              signal: AbortSignal.timeout(4000),
+            }).catch(() => null);
+            if (lk && lk.ok) {
+              const lkJson: any = await lk.json().catch(() => ({}));
+              const row = lkJson?.results?.[0];
+              if (row) {
+                if (!queryText && row.artistName && row.trackName) {
+                  queryText = `${row.artistName} - ${row.trackName}`;
+                }
+                if (!targetDurMs && row.trackTimeMillis) {
+                  targetDurMs = Number(row.trackTimeMillis || 0);
+                }
+                if (typeof row.previewUrl === 'string') {
+                  fallbackPreviewUrl = row.previewUrl;
+                }
+              }
+            }
+          }
+        } else if (!queryText && trackId.startsWith('orig_dz_')) {
+          const dzId = trackId.slice('orig_dz_'.length);
+          if (/^\d{3,20}$/.test(dzId)) {
+            const lk = await fetch(`https://api.deezer.com/track/${dzId}`, {
+              signal: AbortSignal.timeout(4000),
+            }).catch(() => null);
+            if (lk && lk.ok) {
+              const row: any = await lk.json().catch(() => ({}));
+              if (row?.artist?.name && row?.title) {
+                queryText = `${row.artist.name} - ${row.title}`;
+              }
+              if (!targetDurMs && row?.duration) {
+                targetDurMs = Number(row.duration) * 1000;
+              }
+              if (typeof row?.preview === 'string') {
+                fallbackPreviewUrl = row.preview;
+              }
+            }
+          }
+        }
+
+        if (queryText) {
+          const [scRes, audRes] = await Promise.allSettled([
+            resolveSoundCloudCandidatesForQuery(queryText),
+            resolveAudiusCandidatesForQuery(queryText),
+          ]);
+          const scList = scRes.status === 'fulfilled' ? scRes.value : [];
+          const audList = audRes.status === 'fulfilled' ? audRes.value : [];
+
+          const rankedSc = scList
+            .map((item) => ({
+              kind: 'sc' as const,
+              id: String(item.id),
+              score: scoreOriginalMatch(
+                String(item.title || ''),
+                String(item?.user?.username || ''),
+                Number(item.duration || 0),
+                queryText,
+                targetDurMs
+              ),
+            }))
+            .filter((x) => x.score >= -10)
+            .sort((a, b) => b.score - a.score);
+
+          const rankedAud = audList
+            .map((item) => ({
+              kind: 'audius' as const,
+              id: String(item.id),
+              score: scoreOriginalMatch(
+                String(item.title || ''),
+                String(item?.user?.name || item?.user?.handle || ''),
+                Number(item.duration || 0) * 1000,
+                queryText,
+                targetDurMs
+              ),
+            }))
+            .filter((x) => x.score >= -10)
+            .sort((a, b) => b.score - a.score);
+
+          const candidates = [...rankedSc.slice(0, 2), ...rankedAud.slice(0, 1)].sort(
+            (a, b) => b.score - a.score
+          );
+
+          for (const cand of candidates) {
+            if (cand.kind === 'sc') {
+              try {
+                const audioRes = await resolveSoundCloudAudioBuffer(cand.id);
+                if (scBufferCache.size >= 24) {
+                  const oldest = scBufferCache.keys().next().value;
+                  if (oldest) scBufferCache.delete(oldest);
+                }
+                scBufferCache.set(trackId, { ...audioRes, ts: Date.now() });
+                return sendBufferedAudioWithRange(req, res, audioRes.buffer, audioRes.contentType);
+              } catch {
+                // try next candidate
+              }
+            } else if (cand.kind === 'audius') {
+              const audStreamUrl = `https://api.audius.co/v1/tracks/${encodeURIComponent(cand.id)}/stream?app_name=nongkrongzone`;
+              const headers: Record<string, string> = {
+                Accept: 'audio/*,*/*',
+                'User-Agent': 'NongkrongZone/1.0',
+              };
+              if (typeof req.headers.range === 'string' && req.headers.range.trim()) {
+                headers.Range = req.headers.range.trim();
+              }
+              const upstream = await fetch(audStreamUrl, {
+                headers,
+                signal: AbortSignal.timeout(15000),
+              }).catch(() => null);
+              if (upstream && (upstream.ok || upstream.status === 206) && upstream.body) {
+                const ct = upstream.headers.get('content-type') || 'audio/mpeg';
+                const cl = upstream.headers.get('content-length');
+                const cr = upstream.headers.get('content-range');
+                res.status(upstream.status === 206 ? 206 : 200);
+                res.setHeader('Content-Type', ct);
+                res.setHeader('Accept-Ranges', upstream.headers.get('accept-ranges') || 'bytes');
+                res.setHeader('Cache-Control', 'public, max-age=3600');
+                if (cl) res.setHeader('Content-Length', cl);
+                if (cr) res.setHeader('Content-Range', cr);
+                const nodeStream = Readable.fromWeb(upstream.body as any);
+                req.on('close', () => nodeStream.destroy());
+                nodeStream.on('error', () => {
+                  if (!res.headersSent) res.status(502);
+                  res.end();
+                });
+                return nodeStream.pipe(res);
+              }
+            }
+          }
+        }
+
+        if (fallbackPreviewUrl) {
+          const pv = await fetchExternalAudioBuffer(fallbackPreviewUrl);
+          scBufferCache.set(trackId, { ...pv, ts: Date.now() });
+          return sendBufferedAudioWithRange(req, res, pv.buffer, pv.contentType);
+        }
+        return res.status(404).end();
       } catch {
         if (!res.headersSent) return res.status(502).end();
         return res.end();
@@ -6184,110 +6617,78 @@ export async function createApp(): Promise<express.Express> {
     }
   });
 
-  // Search full-length playable songs ONLY when query is non-empty (no pre-populated list, no 30s previews)
+  // Spotify-style Original Artist Catalog & Full-Length Track Search
   app.get('/api/music/search', async (req: Request, res: Response) => {
     try {
       const rawQ = typeof req.query.q === 'string' ? req.query.q.trim() : '';
       if (!rawQ) {
-        return res.json({ tracks: [] });
+        const curated = await getCuratedSpotifyCatalog();
+        return res.json({ tracks: curated });
       }
 
-      const fetchSoundCloud = async (searchTerm: string) => {
-        let clientId = await getSoundCloudClientId(false);
-        if (!clientId) return [];
-        let url = `https://api-v2.soundcloud.com/search/tracks?q=${encodeURIComponent(searchTerm)}&limit=18&client_id=${encodeURIComponent(clientId)}`;
-        let r = await fetch(url, {
-          headers: { 'User-Agent': 'Mozilla/5.0', Referer: 'https://soundcloud.com/' },
-          signal: AbortSignal.timeout(5500),
-        });
-        if (r.status === 401 || r.status === 403) {
-          clientId = await getSoundCloudClientId(true);
-          if (!clientId) return [];
-          url = `https://api-v2.soundcloud.com/search/tracks?q=${encodeURIComponent(searchTerm)}&limit=18&client_id=${encodeURIComponent(clientId)}`;
-          r = await fetch(url, {
-            headers: { 'User-Agent': 'Mozilla/5.0', Referer: 'https://soundcloud.com/' },
-            signal: AbortSignal.timeout(5500),
-          });
-        }
-        if (!r.ok) return [];
-        const data: any = await r.json().catch(() => ({}));
-        const results = Array.isArray(data?.collection) ? data.collection : [];
-        return results
-          .filter((item: any) => {
-            const durMs = Number(item?.duration || 0);
-            const fullDurMs = Number(item?.full_duration || durMs);
-            const hasPlayable =
-              Array.isArray(item?.media?.transcodings) &&
-              item.media.transcodings.some((t: any) => t?.snipped !== true && t?.url);
-            const isSnipped =
-              item?.policy === 'SNIP' || (fullDurMs > 0 && durMs < fullDurMs * 0.8);
-            return (
-              Boolean(item?.id) &&
-              item?.streamable !== false &&
-              !isSnipped &&
-              hasPlayable &&
-              durMs >= 45_000 &&
-              durMs <= 900_000
-            );
-          })
-          .slice(0, 14)
-          .map((item: any) => {
-            const rawArt = typeof item?.artwork_url === 'string'
-              ? item.artwork_url.replace('-large.', '-t500x500.')
-              : typeof item?.user?.avatar_url === 'string'
-                ? item.user.avatar_url.replace('-large.', '-t300x300.')
-                : null;
-            return {
-              id: `sc_${String(item.id)}`,
-              song_title: String(item.title || 'Unknown Track').slice(0, 120),
-              song_artist: String(item?.user?.username || 'Artist').slice(0, 100),
-              song_url: `/api/music/stream/sc_${encodeURIComponent(String(item.id))}`,
-              song_cover_url: rawArt,
-              duration_ms: Math.round(Number(item.duration || 180000)),
-              is_full: true,
-            };
-          });
-      };
-
-      const fetchAudius = async (searchTerm: string) => {
-        const url = `https://api.audius.co/v1/tracks/search?query=${encodeURIComponent(searchTerm)}&app_name=nongkrongzone`;
-        const r = await fetch(url, {
-          headers: { Accept: 'application/json', 'User-Agent': 'NongkrongZone/1.0' },
-          signal: AbortSignal.timeout(5500),
-        });
-        if (!r.ok) return [];
-        const data: any = await r.json().catch(() => ({}));
-        const results = Array.isArray(data?.data) ? data.data : [];
-        return results
-          .filter((item: any) => {
-            const dur = Number(item?.duration || 0);
-            return Boolean(item?.id) && item?.is_streamable === true && dur >= 45 && dur <= 900;
-          })
-          .slice(0, 10)
-          .map((item: any) => ({
-            id: `audius_${String(item.id)}`,
-            song_title: String(item.title || 'Unknown Track').slice(0, 120),
-            song_artist: String(item?.user?.name || item?.user?.handle || 'Artist').slice(0, 100),
-            song_url: `/api/music/stream/${encodeURIComponent(String(item.id))}`,
-            song_cover_url:
-              typeof item?.artwork?.['480x480'] === 'string'
-                ? item.artwork['480x480']
-                : typeof item?.artwork?.['150x150'] === 'string'
-                  ? item.artwork['150x150']
-                  : null,
-            duration_ms: Math.round(Number(item.duration || 180) * 1000),
-            is_full: true,
-          }));
-      };
-
-      const [scSettled, audiusSettled] = await Promise.allSettled([
-        fetchSoundCloud(rawQ),
-        fetchAudius(rawQ),
+      const [itSettled, dzSettled] = await Promise.allSettled([
+        searchItunesOfficialTracks(rawQ, 18),
+        searchDeezerOfficialTracks(rawQ, 14),
       ]);
-      const scTracks = scSettled.status === 'fulfilled' ? scSettled.value : [];
-      const audiusTracks = audiusSettled.status === 'fulfilled' ? audiusSettled.value : [];
-      const tracks = [...scTracks, ...audiusTracks];
-      return res.json({ tracks });
+
+      const itTracks = itSettled.status === 'fulfilled' ? itSettled.value : [];
+      const dzTracks = dzSettled.status === 'fulfilled' ? dzSettled.value : [];
+
+      const seenKeys = new Set<string>();
+      const officialTracks: any[] = [];
+      for (const t of [...itTracks, ...dzTracks]) {
+        const key = normalizeSongDedupeKey(t.song_artist, t.song_title);
+        if (seenKeys.has(key)) continue;
+        seenKeys.add(key);
+        const { _popularityScore: _omitScore, ...clean } = t;
+        officialTracks.push(clean);
+      }
+
+      if (officialTracks.length > 0) {
+        return res.json({ tracks: officialTracks.slice(0, 28) });
+      }
+
+      // Fallback directly to SoundCloud & Audius full tracks if both official metadata catalogs returned empty
+      const [scSettled, audiusSettled] = await Promise.allSettled([
+        resolveSoundCloudCandidatesForQuery(rawQ),
+        resolveAudiusCandidatesForQuery(rawQ),
+      ]);
+      const scItems = scSettled.status === 'fulfilled' ? scSettled.value : [];
+      const audiusItems = audiusSettled.status === 'fulfilled' ? audiusSettled.value : [];
+
+      const scTracks = scItems.slice(0, 14).map((item: any) => {
+        const rawArt = typeof item?.artwork_url === 'string'
+          ? item.artwork_url.replace('-large.', '-t500x500.')
+          : typeof item?.user?.avatar_url === 'string'
+            ? item.user.avatar_url.replace('-large.', '-t300x300.')
+            : null;
+        return {
+          id: `sc_${String(item.id)}`,
+          song_title: String(item.title || 'Unknown Track').slice(0, 120),
+          song_artist: String(item?.user?.username || 'Artist').slice(0, 100),
+          song_url: `/api/music/stream/sc_${encodeURIComponent(String(item.id))}`,
+          song_cover_url: rawArt,
+          duration_ms: Math.round(Number(item.duration || 180000)),
+          is_full: true,
+        };
+      });
+
+      const audiusTracks = audiusItems.slice(0, 10).map((item: any) => ({
+        id: `audius_${String(item.id)}`,
+        song_title: String(item.title || 'Unknown Track').slice(0, 120),
+        song_artist: String(item?.user?.name || item?.user?.handle || 'Artist').slice(0, 100),
+        song_url: `/api/music/stream/${encodeURIComponent(String(item.id))}`,
+        song_cover_url:
+          typeof item?.artwork?.['480x480'] === 'string'
+            ? item.artwork['480x480']
+            : typeof item?.artwork?.['150x150'] === 'string'
+              ? item.artwork['150x150']
+              : null,
+        duration_ms: Math.round(Number(item.duration || 180) * 1000),
+        is_full: true,
+      }));
+
+      return res.json({ tracks: [...scTracks, ...audiusTracks] });
     } catch (err: any) {
       return res.status(200).json({ tracks: [], error: err?.message || 'Gagal mencari lagu' });
     }
@@ -9376,12 +9777,13 @@ export async function createApp(): Promise<express.Express> {
   // =========================================================================
   // SERVER-AUTHORITATIVE TIKTOK-STYLE CHAT STREAK ENGINE (DM & GROUP)
   // - Uses Asia/Jakarta (WIB) calendar days so distant devices share the exact clock
-  // - Fire & DM Mochi Pet unlock at day 3 (streak_count = 3)
+  // - DM Mochi Pet hatches immediately on Day 1 ("hatch") when chatting and grows over time
+  // - Group streak unlocks immediately on Day 1 above group name once >= 3 group members chat
   // - 5 free restores per user per calendar month
   // - Reaching 200 streak grants +200 Coin to both DM users or all group members
   // =========================================================================
   const STREAK_MONTHLY_RESTORE_LIMIT = 5;
-  const STREAK_UNLOCK_DAYS = 3;
+  const STREAK_UNLOCK_DAYS = 1;
   const STREAK_REWARD_TARGET = 200;
   const STREAK_REWARD_COINS = 200;
   const STREAK_RESTORE_WINDOW_DAYS = 7;
@@ -9546,13 +9948,14 @@ export async function createApp(): Promise<express.Express> {
     const restoreUsed = Math.max(0, Math.min(STREAK_MONTHLY_RESTORE_LIMIT, opts.monthlyRestoreUsed));
     const restoreRemaining = Math.max(0, STREAK_MONTHLY_RESTORE_LIMIT - restoreUsed);
 
-    let petStage: 'egg' | 'spark' | 'scarf' | 'aura' | 'royal' | 'broken' = 'egg';
+    let petStage: 'egg' | 'hatch' | 'spark' | 'scarf' | 'aura' | 'royal' | 'broken' = 'egg';
     let petMood: 'happy' | 'waiting' | 'broken' | 'sleeping' = 'sleeping';
     if (isActive) {
       if (state.streak_count >= 200) petStage = 'royal';
       else if (state.streak_count >= 50) petStage = 'aura';
       else if (state.streak_count >= 14) petStage = 'scarf';
-      else petStage = 'spark';
+      else if (state.streak_count >= 3) petStage = 'spark';
+      else petStage = 'hatch';
       petMood = todayCompleted ? 'happy' : 'waiting';
     } else if (canRestore) {
       petStage = 'broken';
@@ -9851,10 +10254,8 @@ export async function createApp(): Promise<express.Express> {
       }
 
       const dmCompleted =
-        opts.targetType === 'dm' &&
-        uniqueParticipants.length >= 2 &&
-        uniqueParticipants.every((id) => state.today_senders.includes(id));
-      const groupReqCount = uniqueParticipants.length <= 1 ? 1 : 2;
+        opts.targetType === 'dm' && state.today_senders.length >= 1;
+      const groupReqCount = 3;
       const groupCompleted =
         opts.targetType === 'group' && state.today_senders.length >= groupReqCount;
 

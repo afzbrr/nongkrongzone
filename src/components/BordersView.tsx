@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, Check, Coins, Crown, Lock } from 'lucide-react';
-import type { BorderItem, Player } from '../types';
+import { Archive, ArrowLeft, Check, Coins, Crown, Eye, Lock, Trash2, X } from 'lucide-react';
+import type { BorderItem, OwnerCatalogBorderItem, Player } from '../types';
 import { api } from '../services/api';
 import { useBorders } from '../context/BordersContext';
 import { resolveBorderVisual } from '../utils/borderStyles';
@@ -81,6 +81,7 @@ interface BorderCard3DProps {
   isBusy: boolean;
   onEquip: (b: BorderItem) => void;
   onBuy: (b: BorderItem) => void;
+  onInspectOwner?: (b: BorderItem) => void;
 }
 
 const BorderCard3D: React.FC<BorderCard3DProps> = React.memo(({
@@ -93,6 +94,7 @@ const BorderCard3D: React.FC<BorderCard3DProps> = React.memo(({
   isBusy,
   onEquip,
   onBuy,
+  onInspectOwner,
 }) => {
   const outerRef = useRef<HTMLDivElement | null>(null);
   const cardRef = useRef<HTMLDivElement | null>(null);
@@ -173,7 +175,12 @@ const BorderCard3D: React.FC<BorderCard3DProps> = React.memo(({
             resetTilt();
           }
         }}
-        onClick={triggerTapFeedback}
+        onClick={() => {
+          triggerTapFeedback();
+          if (currentUser.is_owner && onInspectOwner) {
+            onInspectOwner(border);
+          }
+        }}
         style={{
           background: visual.cardBgGradient,
           transform:
@@ -386,9 +393,14 @@ export const BordersView: React.FC<BordersViewProps> = ({
 }) => {
   const { allBorders, collectionBorders, ownedIds, loading, error, rlsHint, refreshBorders } =
     useBorders();
-  const [activeTab, setActiveTab] = useState<'koleksi' | 'toko'>('toko');
+  const [activeTab, setActiveTab] = useState<'koleksi' | 'toko' | 'arsip'>('toko');
   const [selectedCategory, setSelectedCategory] = useState<string>('Semua');
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [inspectedBorder, setInspectedBorder] = useState<BorderItem | null>(null);
+  const [archivedBorders, setArchivedBorders] = useState<OwnerCatalogBorderItem[]>([]);
+  const [loadingArchive, setLoadingArchive] = useState(false);
+  const [archiveBusyId, setArchiveBusyId] = useState<string | null>(null);
+  const [confirmWipeId, setConfirmWipeId] = useState<string | null>(null);
   const [toast, setToast] = useState<{ text: string; type: 'ok' | 'err' } | null>(null);
 
   useEffect(() => {
@@ -397,12 +409,84 @@ export const BordersView: React.FC<BordersViewProps> = ({
     }
   }, [allBorders.length, loading, error, refreshBorders]);
 
+  const loadArchivedBorders = useCallback(async () => {
+    if (!currentUser.is_owner) return;
+    setLoadingArchive(true);
+    try {
+      const res = await api.getOwnerCatalog();
+      setArchivedBorders(Array.isArray(res.archivedBorders) ? res.archivedBorders : []);
+    } catch {
+      // Keep existing archive list on transient failure
+    } finally {
+      setLoadingArchive(false);
+    }
+  }, [currentUser.is_owner]);
+
+  useEffect(() => {
+    if (currentUser.is_owner && activeTab === 'arsip') {
+      void loadArchivedBorders();
+    }
+  }, [currentUser.is_owner, activeTab, loadArchivedBorders]);
+
   const showToast = useCallback((text: string, type: 'ok' | 'err' = 'ok') => {
     setToast({ text, type });
     setTimeout(() => {
       setToast((prev) => (prev?.text === text ? null : prev));
     }, 2800);
   }, []);
+
+  const handleArchiveBorder = useCallback(
+    async (border: BorderItem) => {
+      if (!currentUser.is_owner || archiveBusyId) return;
+      setArchiveBusyId(border.id);
+      try {
+        await api.archiveCatalogItem('border', border.id);
+        setInspectedBorder(null);
+        await Promise.all([refreshBorders(), loadArchivedBorders()]);
+        showToast(`${border.name} dihapus & masuk ke arsip`, 'ok');
+      } catch (err: any) {
+        showToast(err?.message || 'Gagal memindahkan border ke arsip', 'err');
+      } finally {
+        setArchiveBusyId(null);
+      }
+    },
+    [currentUser.is_owner, archiveBusyId, refreshBorders, loadArchivedBorders, showToast]
+  );
+
+  const handleRestoreBorder = useCallback(
+    async (border: OwnerCatalogBorderItem) => {
+      if (!currentUser.is_owner || archiveBusyId) return;
+      setArchiveBusyId(border.id);
+      try {
+        await api.restoreCatalogItem('border', border.id);
+        await Promise.all([refreshBorders(), loadArchivedBorders()]);
+        showToast(`${border.name} dimunculkan lagi`, 'ok');
+      } catch (err: any) {
+        showToast(err?.message || 'Gagal memunculkan border', 'err');
+      } finally {
+        setArchiveBusyId(null);
+      }
+    },
+    [currentUser.is_owner, archiveBusyId, refreshBorders, loadArchivedBorders, showToast]
+  );
+
+  const handleWipeBorderForever = useCallback(
+    async (border: OwnerCatalogBorderItem) => {
+      if (!currentUser.is_owner || archiveBusyId) return;
+      setArchiveBusyId(border.id);
+      try {
+        await api.deleteCatalogItemPermanently('border', border.id);
+        setConfirmWipeId(null);
+        await Promise.all([refreshBorders(), loadArchivedBorders()]);
+        showToast(`${border.name} dihapus selamanya`, 'ok');
+      } catch (err: any) {
+        showToast(err?.message || 'Gagal menghapus border', 'err');
+      } finally {
+        setArchiveBusyId(null);
+      }
+    },
+    [currentUser.is_owner, archiveBusyId, refreshBorders, loadArchivedBorders, showToast]
+  );
 
   const isBorderOwned = (b: BorderItem) => {
     return Boolean(currentUser.is_owner || b.owned || ownedIds.has(String(b.id)));
@@ -538,7 +622,7 @@ export const BordersView: React.FC<BordersViewProps> = ({
         </div>
       )}
 
-      {/* 2 Plain-Text Tabs: Koleksi Border & Toko Border */}
+      {/* Tabs: Koleksi Border (+ small 'arsip' on right for Owner Faiz) | Toko Border */}
       <div
         className="px-4 pt-3 pb-2 border-b flex items-center gap-2"
         style={{ borderColor: 'var(--nz-border)' }}
@@ -563,6 +647,34 @@ export const BordersView: React.FC<BordersViewProps> = ({
         >
           Koleksi Border
         </button>
+
+        {currentUser.is_owner && (
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('arsip');
+              setConfirmWipeId(null);
+            }}
+            className="h-9 px-2.5 rounded-[10px] text-[11px] font-medium transition-colors border inline-flex items-center gap-1 shrink-0"
+            style={
+              activeTab === 'arsip'
+                ? {
+                    background: 'var(--nz-elevated)',
+                    color: 'var(--nz-text)',
+                    borderColor: 'var(--nz-accent)',
+                  }
+                : {
+                    background: 'var(--nz-card)',
+                    color: 'var(--nz-text-muted)',
+                    borderColor: 'var(--nz-border)',
+                  }
+            }
+          >
+            <Archive className="w-3 h-3" strokeWidth={1.8} />
+            <span>arsip</span>
+          </button>
+        )}
+
         <button
           type="button"
           onClick={() => {
@@ -590,43 +702,118 @@ export const BordersView: React.FC<BordersViewProps> = ({
         </button>
       </div>
 
-      {/* Category Filter Strip */}
-      <div
-        className="px-4 py-2.5 border-b flex items-center gap-1.5 overflow-x-auto no-scrollbar"
-        style={{ borderColor: 'var(--nz-border)' }}
-      >
-        {CATEGORIES.map((cat) => {
-          if (cat === 'OWNER' && !currentUser.is_owner) return null;
-          const active = selectedCategory === cat;
-          return (
-            <button
-              key={cat}
-              type="button"
-              onClick={() => setSelectedCategory(cat)}
-              className="h-7 px-3 rounded-full text-[11.5px] font-semibold whitespace-nowrap shrink-0 transition-colors border"
-              style={
-                active
-                  ? {
-                      background: 'var(--nz-btn-bg)',
-                      color: 'var(--nz-btn-text)',
-                      borderColor: 'transparent',
-                    }
-                  : {
-                      background: 'var(--nz-card)',
-                      color: 'var(--nz-text-muted)',
-                      borderColor: 'var(--nz-border)',
-                    }
-              }
-            >
-              {cat}
-            </button>
-          );
-        })}
-      </div>
+      {/* Category Filter Strip (hidden inside Owner archive tab) */}
+      {activeTab !== 'arsip' && (
+        <div
+          className="px-4 py-2.5 border-b flex items-center gap-1.5 overflow-x-auto no-scrollbar"
+          style={{ borderColor: 'var(--nz-border)' }}
+        >
+          {CATEGORIES.map((cat) => {
+            if (cat === 'OWNER' && !currentUser.is_owner) return null;
+            const active = selectedCategory === cat;
+            return (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => setSelectedCategory(cat)}
+                className="h-7 px-3 rounded-full text-[11.5px] font-semibold whitespace-nowrap shrink-0 transition-colors border"
+                style={
+                  active
+                    ? {
+                        background: 'var(--nz-btn-bg)',
+                        color: 'var(--nz-btn-text)',
+                        borderColor: 'transparent',
+                      }
+                    : {
+                        background: 'var(--nz-card)',
+                        color: 'var(--nz-text-muted)',
+                        borderColor: 'var(--nz-border)',
+                      }
+                }
+              >
+                {cat}
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {/* Content */}
       <div className="p-4">
-        {loading && allBorders.length === 0 ? (
+        {activeTab === 'arsip' && currentUser.is_owner ? (
+          loadingArchive && archivedBorders.length === 0 ? (
+            <div className="py-12 text-center text-[12.5px]" style={{ color: 'var(--nz-text-muted)' }}>
+              Memuat arsip border...
+            </div>
+          ) : archivedBorders.length === 0 ? (
+            <div className="py-12 px-4 text-center text-[12.5px]" style={{ color: 'var(--nz-text-muted)' }}>
+              Belum ada border di arsip
+            </div>
+          ) : (
+            <div className="flex flex-col gap-2.5">
+              {archivedBorders.map((b) => {
+                const visual = resolveBorderVisual(b);
+                const isBusyArch = archiveBusyId === b.id;
+                const confirming = confirmWipeId === b.id;
+                return (
+                  <div
+                    key={b.id}
+                    className="p-3 rounded-2xl border flex items-center justify-between gap-2.5"
+                    style={{ background: 'var(--nz-card)', borderColor: 'var(--nz-border)' }}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                      <BorderEffectStage visual={visual} paused>
+                        <Avatar player={currentUser} size={44} overrideBorder={b} paused />
+                      </BorderEffectStage>
+                      <div className="min-w-0 flex-1">
+                        <div className="font-display text-[13px] font-bold truncate" style={{ color: 'var(--nz-text)' }}>
+                          {b.name}
+                        </div>
+                        <div className="text-[11px] truncate" style={{ color: 'var(--nz-text-muted)' }}>
+                          {b.category} · {formatNumber(b.price_coins)} Coin
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        disabled={isBusyArch}
+                        onClick={() => void handleRestoreBorder(b)}
+                        className="h-8 px-2.5 rounded-xl text-[11px] font-bold flex items-center gap-1 disabled:opacity-50"
+                        style={{ background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }}
+                      >
+                        <Eye className="w-3.5 h-3.5" />
+                        <span>Munculkan</span>
+                      </button>
+                      {confirming ? (
+                        <button
+                          type="button"
+                          disabled={isBusyArch}
+                          onClick={() => void handleWipeBorderForever(b)}
+                          className="h-8 px-2.5 rounded-xl bg-[#FF453A] text-white text-[11px] font-bold disabled:opacity-50"
+                        >
+                          Yakin?
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={isBusyArch}
+                          onClick={() => setConfirmWipeId(b.id)}
+                          className="w-8 h-8 rounded-xl border border-[#FF453A]/35 bg-[#FF453A]/10 text-[#FF453A] flex items-center justify-center disabled:opacity-50"
+                          aria-label={`Hapus selamanya ${b.name}`}
+                          title="Hapus Selamanya"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )
+        ) : loading && allBorders.length === 0 ? (
           <div className="py-16 text-center text-[13px]" style={{ color: 'var(--nz-text-muted)' }}>
             Memuat border...
           </div>
@@ -663,18 +850,94 @@ export const BordersView: React.FC<BordersViewProps> = ({
                 key={border.id}
                 border={border}
                 index={index}
-                activeTab={activeTab}
+                activeTab={activeTab === 'koleksi' ? 'koleksi' : 'toko'}
                 currentUser={currentUser}
                 owned={isBorderOwned(border)}
                 equipped={isBorderEquipped(border)}
                 isBusy={busyId === border.id}
                 onEquip={handleEquip}
                 onBuy={handleBuy}
+                onInspectOwner={currentUser.is_owner ? setInspectedBorder : undefined}
               />
             ))}
           </div>
         )}
       </div>
+
+      {/* Owner-Only Border Action Sheet on Card Tap */}
+      {currentUser.is_owner && inspectedBorder && (() => {
+        const visual = resolveBorderVisual(inspectedBorder);
+        const equippedNow = isBorderEquipped(inspectedBorder);
+        const isArchiving = archiveBusyId === inspectedBorder.id;
+        return (
+          <div
+            className="fixed inset-0 z-[90] bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+            onClick={() => setInspectedBorder(null)}
+          >
+            <div
+              className="w-full max-w-[400px] rounded-t-[24px] sm:rounded-[24px] border p-5 flex flex-col items-center text-center gap-4 nz-sheet-enter"
+              style={{ background: 'var(--nz-modal-bg)', borderColor: 'var(--nz-border)' }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="w-full flex items-center justify-between">
+                <span className="text-[11px] font-bold uppercase tracking-wider" style={{ color: 'var(--nz-text-muted)' }}>
+                  Kelola Border · Owner
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setInspectedBorder(null)}
+                  className="w-8 h-8 rounded-full flex items-center justify-center"
+                  style={{ background: 'var(--nz-elevated)', color: 'var(--nz-text-muted)' }}
+                  aria-label="Tutup"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <BorderEffectStage visual={visual}>
+                <Avatar player={currentUser} size={80} overrideBorder={inspectedBorder} use3dFloat />
+              </BorderEffectStage>
+
+              <div>
+                <div className="font-display text-[16px] font-bold" style={{ color: 'var(--nz-text)' }}>
+                  {inspectedBorder.name}
+                </div>
+                <div className="text-[12px] mt-0.5" style={{ color: 'var(--nz-text-muted)' }}>
+                  {inspectedBorder.category} · {formatNumber(inspectedBorder.price_coins)} Coin
+                </div>
+              </div>
+
+              <div className="w-full grid grid-cols-1 gap-2 pt-1">
+                {!equippedNow && (
+                  <button
+                    type="button"
+                    disabled={busyId === inspectedBorder.id || isArchiving}
+                    onClick={async () => {
+                      await handleEquip(inspectedBorder);
+                      setInspectedBorder(null);
+                    }}
+                    className="w-full h-11 rounded-xl text-[13px] font-bold flex items-center justify-center gap-1.5 nz-press disabled:opacity-50"
+                    style={{ background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }}
+                  >
+                    <Crown className="w-4 h-4 text-[#FFD60A]" />
+                    <span>{busyId === inspectedBorder.id ? 'Memakai...' : 'Pakai Border'}</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  disabled={isArchiving}
+                  onClick={() => void handleArchiveBorder(inspectedBorder)}
+                  className="w-full h-11 rounded-xl border border-[#FF453A]/45 bg-[#FF453A]/12 text-[#FF453A] text-[13px] font-bold flex items-center justify-center gap-1.5 nz-press disabled:opacity-50"
+                >
+                  <Trash2 className="w-4 h-4" />
+                  <span>{isArchiving ? 'Menghapus...' : 'Hapus Permanen'}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Toast Notification */}
       {toast && (

@@ -874,6 +874,12 @@ export const api = {
       { method: 'DELETE' }
     ),
 
+  deleteCatalogItemPermanently: (kind: 'border' | 'gift', id: string) =>
+    apiFetch<{ ok: boolean; kind: 'border' | 'gift'; id: string; state: 'deleted' }>(
+      `/api/owner/catalog/${kind}/${encodeURIComponent(id)}`,
+      { method: 'DELETE' }
+    ),
+
   getPlayerGifts: (playerId: string) =>
     apiFetch<{
       receivedCount: number;

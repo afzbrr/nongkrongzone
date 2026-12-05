@@ -283,6 +283,40 @@ export const MochiStreakPetSvg: React.FC<MochiPetProps> = ({
           className={isHappy ? 'nz-mochi-paw-right' : undefined}
         />
 
+        {/* Newly hatched ("Baru Netes") glowing cracked eggshell cup for Day 1-2 */}
+        {stage === 'hatch' && !isBroken && (
+          <g>
+            {/* Warm golden hatch sparkles */}
+            <path
+              d="M11 26 L12.5 22 L14 26 L18 27.5 L14 29 L12.5 33 L11 29 L7 27.5 Z"
+              fill="#FDE047"
+              opacity="0.92"
+            />
+            <circle cx="67" cy="24" r="2.2" fill="#FDBA74" opacity="0.95" />
+            <circle cx="69.5" cy="31" r="1.4" fill="#FEF08A" opacity="0.9" />
+            {/* Cracked warm cream/gold eggshell cup sitting around lower body */}
+            <path
+              d="M13 50 L20 55 L26 48 L33 55 L40 48 L47 55 L54 48 L60 55 L67 50 C67 64, 56 72, 40 72 C24 72, 13 64, 13 50 Z"
+              fill="#FFFBEB"
+              stroke="#D97706"
+              strokeWidth="2.1"
+              strokeLinejoin="round"
+            />
+            {/* Eggshell inner crack shadow & cute shell speckles */}
+            <path
+              d="M21 61 Q40 67 59 61"
+              fill="none"
+              stroke="#FDE68A"
+              strokeWidth="3"
+              strokeLinecap="round"
+              opacity="0.7"
+            />
+            <circle cx="25" cy="60" r="1.8" fill="#F59E0B" opacity="0.45" />
+            <circle cx="53" cy="62" r="2" fill="#F59E0B" opacity="0.45" />
+            <circle cx="42" cy="66" r="1.4" fill="#F59E0B" opacity="0.4" />
+          </g>
+        )}
+
         {/* Mini floating heart when happy */}
         {isHappy && !isBroken && (
           <path
@@ -343,7 +377,9 @@ export const GroupStreakAboveName: React.FC<GroupStreakAboveNameProps> = ({
   compact = false,
   onClick,
 }) => {
-  if (!streak || (!streak.is_active && !streak.can_restore)) return null;
+  if (!streak) return null;
+  const sendersToday = Array.isArray(streak.today_senders) ? streak.today_senders.length : 0;
+  if (!streak.is_active && !streak.can_restore && sendersToday === 0) return null;
 
   const content = streak.is_active ? (
     <span className="inline-flex items-center gap-1 leading-none">
@@ -359,16 +395,23 @@ export const GroupStreakAboveName: React.FC<GroupStreakAboveNameProps> = ({
         {streak.display_streak}
       </span>
       {!streak.today_completed && (
-        <span className="text-[9.5px] font-medium opacity-80" style={{ color: 'var(--nz-text-muted)' }}>
-          · Hari ini
+        <span className="text-[9.5px] font-medium opacity-80 tabular-nums" style={{ color: 'var(--nz-text-muted)' }}>
+          · {sendersToday}/3 hari ini
         </span>
       )}
     </span>
-  ) : (
+  ) : streak.can_restore ? (
     <span className="inline-flex items-center gap-1 leading-none">
       <GroupFlameIcon active={false} broken size={compact ? 11 : 12} />
       <span className="text-[10px] font-semibold tabular-nums" style={{ color: 'var(--nz-text-muted)' }}>
         Api padam {streak.broken_streak} · Pulihkan
+      </span>
+    </span>
+  ) : (
+    <span className="inline-flex items-center gap-1 leading-none">
+      <GroupFlameIcon active={false} size={compact ? 11 : 12} />
+      <span className="text-[9.5px] font-semibold tabular-nums" style={{ color: 'var(--nz-text-muted)' }}>
+        Api grup {sendersToday}/3 orang
       </span>
     </span>
   );
@@ -424,9 +467,11 @@ export const ChatStreakDetailSheet: React.FC<ChatStreakDetailSheetProps> = ({
         ? 'Mochi Sayap Aura (50+ Hari)'
         : streak.pet_stage === 'scarf'
           ? 'Mochi Syal Hangat (14+ Hari)'
-          : streak.pet_stage === 'broken'
-            ? 'Mochi Sedang Padam'
-            : 'Baby Mochi Spark (3+ Hari)';
+          : streak.pet_stage === 'spark'
+            ? 'Baby Mochi Spark (3+ Hari)'
+            : streak.pet_stage === 'broken'
+              ? 'Mochi Sedang Padam'
+              : 'Mochi Baru Netes (Hari 1-2)';
 
   return (
     <div
@@ -523,7 +568,7 @@ export const ChatStreakDetailSheet: React.FC<ChatStreakDetailSheetProps> = ({
                       : streak.peer_sent_today
                         ? `@${peerUsername || 'Temanmu'} sudah chat hari ini · Balas sekarang biar api nyala!`
                         : 'Kirim pesan berdua hari ini supaya streak lanjut.'
-                    : `Sudah ${streak.today_senders.length} anggota chat hari ini (butuh 2 anggota aktif per hari).`}
+                    : `Sudah ${streak.today_senders.length}/3 anggota chat hari ini (minimal 3 anggota kirim pesan per hari agar api grup muncul & lanjut).`}
             </div>
 
             {isDm && streak.is_active && (
@@ -611,7 +656,11 @@ export const ChatStreakDetailSheet: React.FC<ChatStreakDetailSheetProps> = ({
 
             <div className="text-[11px] flex items-center gap-1.5" style={{ color: 'var(--nz-text-muted)' }}>
               <Sparkles className="w-3.5 h-3.5 shrink-0" />
-              <span>Api otomatis muncul di angka 3 setelah 3 hari berturut-turut chatan.</span>
+              <span>
+                {isDm
+                  ? 'Pet streak langsung menetas saat kalian mulai chatan dan terus bertumbuh tiap hari.'
+                  : 'Api grup langsung muncul di atas nama grup saat minimal 3 anggota kirim chat di hari yang sama.'}
+              </span>
             </div>
           </div>
         </div>

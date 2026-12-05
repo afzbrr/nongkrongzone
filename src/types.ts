@@ -58,6 +58,9 @@ export interface BorderItem {
   owned?: boolean;
 }
 
+export type OwnerCatalogBorderItem = BorderItem;
+export type OwnerCatalogGiftItem = GiftItem;
+
 export interface Post {
   id: string;
   player_id: string;
@@ -204,7 +207,7 @@ export interface ChatStreakInfo {
   monthly_restore_remaining: number;
   reward_200_claimed: boolean;
   reward_200_just_unlocked?: boolean;
-  pet_stage: 'egg' | 'spark' | 'scarf' | 'aura' | 'royal' | 'broken';
+  pet_stage: 'egg' | 'hatch' | 'spark' | 'scarf' | 'aura' | 'royal' | 'broken';
   pet_name: string;
   pet_mood: 'happy' | 'waiting' | 'broken' | 'sleeping';
   pet_pats?: number;

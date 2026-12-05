@@ -10,6 +10,7 @@ interface MusicPickerModalProps {
   initialTrack?: ProfileSong | null;
   onClose: () => void;
   onSelect: (track: ProfileSong) => void | Promise<void>;
+  onRemove?: () => void | Promise<void>;
 }
 
 export const MusicPickerModal: React.FC<MusicPickerModalProps> = ({
@@ -18,11 +19,13 @@ export const MusicPickerModal: React.FC<MusicPickerModalProps> = ({
   initialTrack = null,
   onClose,
   onSelect,
+  onRemove,
 }) => {
   const [query, setQuery] = useState('');
   const [tracks, setTracks] = useState<MusicTrack[]>([]);
   const [loading, setLoading] = useState(false);
   const [uploadingAudio, setUploadingAudio] = useState(false);
+  const [removingTrack, setRemovingTrack] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [selectingId, setSelectingId] = useState<string | null>(null);
   const audioState = useGlobalAudioState();
@@ -30,16 +33,11 @@ export const MusicPickerModal: React.FC<MusicPickerModalProps> = ({
   useEffect(() => {
     if (!open) return;
     const trimmed = query.trim();
-    if (!trimmed) {
-      setTracks([]);
-      setLoading(false);
-      setError(null);
-      return;
-    }
     let cancelled = false;
+    setLoading(true);
+    setError(null);
+
     const timer = setTimeout(async () => {
-      setLoading(true);
-      setError(null);
       try {
         const res = await api.searchMusic(trimmed);
         if (!cancelled) {
@@ -54,7 +52,7 @@ export const MusicPickerModal: React.FC<MusicPickerModalProps> = ({
           setLoading(false);
         }
       }
-    }, 320);
+    }, trimmed ? 320 : 0);
 
     return () => {
       cancelled = true;
@@ -74,11 +72,28 @@ export const MusicPickerModal: React.FC<MusicPickerModalProps> = ({
       audioController.pause(audioState.activeKey);
     }
     setSelectingId(trackKey);
+    setError(null);
     try {
       await onSelect(track);
       onClose();
+    } catch (err: any) {
+      setError(err?.message || 'Gagal memasang lagu. Silakan coba lagi.');
     } finally {
       setSelectingId(null);
+    }
+  };
+
+  const handleRemoveAttached = async () => {
+    if (!onRemove || removingTrack) return;
+    setRemovingTrack(true);
+    setError(null);
+    try {
+      await onRemove();
+      onClose();
+    } catch (err: any) {
+      setError(err?.message || 'Gagal menghapus lagu terpasang');
+    } finally {
+      setRemovingTrack(false);
     }
   };
 
@@ -221,12 +236,25 @@ export const MusicPickerModal: React.FC<MusicPickerModalProps> = ({
                 borderColor: 'color-mix(in srgb, var(--nz-accent) 28%, var(--nz-border))',
               }}
             >
-              <div className="min-w-0">
+              <div className="min-w-0 truncate">
                 <span style={{ color: 'var(--nz-text-muted)' }}>Lagu terpasang: </span>
-                <span className="font-bold truncate" style={{ color: 'var(--nz-text)' }}>
+                <span className="font-bold" style={{ color: 'var(--nz-text)' }}>
                   {initialTrack.song_title} — {initialTrack.song_artist}
                 </span>
               </div>
+              {onRemove && (
+                <button
+                  type="button"
+                  disabled={removingTrack}
+                  onClick={() => void handleRemoveAttached()}
+                  className="w-6 h-6 rounded-full flex items-center justify-center shrink-0 hover:bg-white/10 disabled:opacity-50"
+                  style={{ color: 'var(--nz-text-muted)' }}
+                  aria-label="Hapus lagu terpasang"
+                  title="Hapus lagu"
+                >
+                  {removingTrack ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <X className="w-3.5 h-3.5" />}
+                </button>
+              )}
             </div>
           )}
 
@@ -236,32 +264,19 @@ export const MusicPickerModal: React.FC<MusicPickerModalProps> = ({
         </div>
 
         <div className="flex-1 overflow-y-auto p-3 flex flex-col gap-2">
+          {!loading && tracks.length > 0 && (
+            <div className="px-1 pb-0.5 text-[11px] font-bold uppercase tracking-wider" style={{ color: 'var(--nz-text-muted)' }}>
+              {query.trim() ? 'Hasil Artis & Lagu Asli' : 'Lagu Populer · Artis Asli'}
+            </div>
+          )}
           {loading ? (
             <div className="py-12 flex flex-col items-center justify-center gap-2 text-[12.5px]" style={{ color: 'var(--nz-text-muted)' }}>
               <Loader2 className="w-5 h-5 animate-spin" />
-              <span>Mencari lagu full versi...</span>
-            </div>
-          ) : !query.trim() ? (
-            <div className="py-14 px-5 text-center flex flex-col items-center gap-2">
-              <div
-                className="w-11 h-11 rounded-2xl flex items-center justify-center"
-                style={{
-                  background: 'color-mix(in srgb, var(--nz-accent) 14%, var(--nz-elevated))',
-                  color: 'var(--nz-accent-text)',
-                }}
-              >
-                <Search className="w-5 h-5" />
-              </div>
-              <div className="text-[13px] font-semibold" style={{ color: 'var(--nz-text)' }}>
-                Cari lagu versi penuh
-              </div>
-              <div className="text-[12px] max-w-[260px]" style={{ color: 'var(--nz-text-muted)' }}>
-                Ketik judul lagu atau nama artis di kolom pencarian, atau upload file audio langsung.
-              </div>
+              <span>{query.trim() ? 'Mencari lagu artis asli versi full...' : 'Memuat daftar lagu populer...'}</span>
             </div>
           ) : tracks.length === 0 ? (
             <div className="py-12 text-center text-[12.5px]" style={{ color: 'var(--nz-text-muted)' }}>
-              Lagu tidak ditemukan. Coba ketik kata kunci lain atau upload file MP3.
+              Lagu tidak ditemukan. Coba ketik judul/artis lain atau upload file MP3.
             </div>
           ) : (
             tracks.map((track) => {

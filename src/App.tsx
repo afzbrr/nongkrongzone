@@ -1109,6 +1109,17 @@ export default function App() {
 
     const patchAuthorAcrossFeed = (updatedPlayer: Player) => {
       if (!updatedPlayer?.id) return;
+      setCurrentUser((prev) => {
+        if (!prev || prev.id !== updatedPlayer.id) return prev;
+        return {
+          ...prev,
+          ...updatedPlayer,
+          profile_song:
+            updatedPlayer.profile_song !== undefined
+              ? updatedPlayer.profile_song
+              : prev.profile_song,
+        };
+      });
       setAllPlayers((prev) => {
         const exists = prev.some((p) => p.id === updatedPlayer.id);
         return exists

@@ -14,6 +14,8 @@ import {
   Repeat2,
   Trash2,
   User,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 import type { Player, Post, PostView } from '../types';
@@ -206,6 +208,40 @@ const PostCardComponent: React.FC<PostCardProps> = ({
     return null;
   }
 
+  const songTarget = isPureRepost && orig ? orig : post;
+  const headerSongUrl = (songTarget.song_url || '').trim();
+  const headerSongKey = `post:${post.id}:${songTarget.id}`;
+  const isHeaderSongPlaying = audioState.activeKey === headerSongKey && audioState.isPlaying;
+  const isHeaderSongLoading = audioState.activeKey === headerSongKey && audioState.isLoading;
+
+  const renderMediaSpeakerOverlay = (target: Post) => {
+    const cleanUrl = (target.song_url || '').trim();
+    if (!cleanUrl) return null;
+    const trackKey = `post:${post.id}:${target.id}`;
+    const isActive = audioState.activeKey === trackKey;
+    const isPlaying = isActive && audioState.isPlaying;
+    const isLoadingAudio = isActive && audioState.isLoading;
+    return (
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          void audioController.toggle(trackKey, cleanUrl);
+        }}
+        aria-label={isPlaying ? 'Bisukan musik postingan' : 'Putar musik postingan'}
+        className="absolute bottom-3 right-3 z-10 w-8 h-8 rounded-full bg-black/70 backdrop-blur-sm border border-white/20 text-white flex items-center justify-center hover:bg-black/85 transition-all nz-press shadow-md"
+      >
+        {isLoadingAudio ? (
+          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+        ) : isPlaying ? (
+          <Volume2 className="w-4 h-4" strokeWidth={2} />
+        ) : (
+          <VolumeX className="w-4 h-4" strokeWidth={2} />
+        )}
+      </button>
+    );
+  };
+
   const renderSongBar = (target: Post, compact = false) => {
     const cleanUrl = (target.song_url || '').trim();
     if (!cleanUrl) return null;
@@ -221,23 +257,23 @@ const PostCardComponent: React.FC<PostCardProps> = ({
         : 0;
 
     return (
-      <div className={compact ? 'px-3 pb-2.5 pt-1' : 'px-3.5 pt-2 pb-0.5'}>
+      <div className={compact ? 'px-3 pb-2.5 pt-1.5' : 'px-3.5 pt-2 pb-0.5'}>
         <button
           type="button"
           onClick={() => void audioController.toggle(trackKey, cleanUrl)}
-          className="relative overflow-hidden w-full p-2.5 rounded-[14px] border flex items-center gap-2.5 text-left transition-colors nz-press"
+          className="relative overflow-hidden w-full px-2.5 py-2 rounded-[12px] border flex items-center gap-2.5 text-left transition-colors nz-press"
           style={{
             background: isActive
-              ? 'color-mix(in srgb, var(--nz-accent) 12%, var(--nz-elevated))'
-              : 'color-mix(in srgb, var(--nz-elevated) 78%, var(--nz-card))',
+              ? 'color-mix(in srgb, var(--nz-accent) 10%, var(--nz-elevated))'
+              : 'color-mix(in srgb, var(--nz-elevated) 72%, var(--nz-card))',
             borderColor: isActive
-              ? 'color-mix(in srgb, var(--nz-accent) 44%, var(--nz-border))'
+              ? 'color-mix(in srgb, var(--nz-accent) 36%, var(--nz-border))'
               : 'var(--nz-border)',
           }}
           aria-label={isPlaying ? 'Jeda lagu postingan' : 'Putar lagu postingan'}
         >
           <span
-            className="relative w-10 h-10 rounded-[10px] overflow-hidden shrink-0 flex items-center justify-center border"
+            className="relative w-9 h-9 rounded-[8px] overflow-hidden shrink-0 flex items-center justify-center border"
             style={{ background: 'var(--nz-card)', borderColor: 'var(--nz-border)' }}
           >
             {target.song_cover_url ? (
@@ -253,7 +289,7 @@ const PostCardComponent: React.FC<PostCardProps> = ({
                 style={{ color: 'var(--nz-accent-text)' }}
               />
             )}
-            <span className="absolute inset-0 bg-black/35 flex items-center justify-center text-white">
+            <span className="absolute inset-0 bg-black/30 flex items-center justify-center text-white">
               {isLoadingAudio ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
               ) : isPlaying ? (
@@ -265,29 +301,27 @@ const PostCardComponent: React.FC<PostCardProps> = ({
           </span>
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-1.5">
-              <Music2 className="w-3 h-3 shrink-0" style={{ color: 'var(--nz-accent-text)' }} />
+              <Music2 className="w-3 h-3 shrink-0" style={{ color: 'var(--nz-text)' }} />
               <span className="text-[12.5px] font-bold truncate" style={{ color: 'var(--nz-text)' }}>
                 {target.song_title || 'Lagu Musik'}
               </span>
             </div>
             <div className="text-[11px] truncate tabular-nums" style={{ color: 'var(--nz-text-muted)' }}>
-              {target.song_artist || 'Musik'}
+              {target.song_artist || 'Audio Asli'}
               {durSec > 0
                 ? ` · ${Math.floor(curSec / 60)}:${String(curSec % 60).padStart(2, '0')} / ${Math.floor(durSec / 60)}:${String(durSec % 60).padStart(2, '0')}`
                 : isPlaying
                   ? ' · Sedang diputar'
-                  : ' · Ketuk untuk putar'}
+                  : ''}
             </div>
           </div>
-          <span
-            className="px-2.5 py-1 rounded-full text-[10.5px] font-bold shrink-0"
-            style={{
-              background: isPlaying ? 'var(--nz-accent)' : 'var(--nz-card)',
-              color: isPlaying ? '#ffffff' : 'var(--nz-accent-text)',
-            }}
-          >
-            {isPlaying ? 'Pause' : 'Play'}
-          </span>
+          {isPlaying && (
+            <span className="flex items-end gap-[2px] h-3.5 px-1 shrink-0" aria-hidden="true">
+              <span className="w-[2.5px] h-full rounded-full animate-pulse" style={{ background: 'var(--nz-accent-text)' }} />
+              <span className="w-[2.5px] h-2/3 rounded-full animate-pulse" style={{ background: 'var(--nz-accent-text)' }} />
+              <span className="w-[2.5px] h-4/5 rounded-full animate-pulse" style={{ background: 'var(--nz-accent-text)' }} />
+            </span>
+          )}
           {isActive && pct > 0 && (
             <span
               aria-hidden="true"
@@ -407,6 +441,28 @@ const PostCardComponent: React.FC<PostCardProps> = ({
                 {formatRelativeTime(post.created_at)}
               </span>
             </div>
+            {headerSongUrl && (
+              <button
+                type="button"
+                onClick={() => void audioController.toggle(headerSongKey, headerSongUrl)}
+                className="mt-0.5 flex items-center gap-1 text-[11.5px] max-w-full hover:opacity-85 transition-opacity text-left"
+                style={{ color: isHeaderSongPlaying ? 'var(--nz-accent-text)' : 'var(--nz-text)' }}
+              >
+                {isHeaderSongLoading ? (
+                  <Loader2 className="w-3 h-3 animate-spin shrink-0" />
+                ) : (
+                  <Music2 className="w-3 h-3 shrink-0" strokeWidth={2} />
+                )}
+                <span className="font-medium truncate">
+                  {songTarget.song_title || 'Lagu Musik'}
+                </span>
+                {songTarget.song_artist && (
+                  <span className="truncate opacity-75" style={{ color: 'var(--nz-text-muted)' }}>
+                    · {songTarget.song_artist}
+                  </span>
+                )}
+              </button>
+            )}
           </div>
         </div>
 
@@ -619,8 +675,9 @@ const PostCardComponent: React.FC<PostCardProps> = ({
           )}
           {orig.media_urls && orig.media_urls.length > 0 && (
             <div className="px-3.5 pb-1">
-              <div className="rounded-[16px] overflow-hidden border" style={{ borderColor: 'var(--nz-border)' }}>
+              <div className="relative rounded-[16px] overflow-hidden border" style={{ borderColor: 'var(--nz-border)' }}>
                 <PostMedia mediaUrls={orig.media_urls} mediaType={orig.media_type} />
+                {renderMediaSpeakerOverlay(orig)}
               </div>
             </div>
           )}
@@ -673,7 +730,10 @@ const PostCardComponent: React.FC<PostCardProps> = ({
                     <RichCaption text={orig.caption} onSelectUsername={onOpenProfile} />
                   </div>
                 )}
-                <PostMedia mediaUrls={orig.media_urls} mediaType={orig.media_type} />
+                <div className="relative">
+                  <PostMedia mediaUrls={orig.media_urls} mediaType={orig.media_type} />
+                  {renderMediaSpeakerOverlay(orig)}
+                </div>
                 {orig.caption && (!orig.media_urls || orig.media_urls.length === 0 || orig.text_position !== 'top') && (
                   <div className="px-3 py-2.5">
                     <RichCaption text={orig.caption} onSelectUsername={onOpenProfile} />
@@ -709,8 +769,9 @@ const PostCardComponent: React.FC<PostCardProps> = ({
           )}
           {post.media_urls && post.media_urls.length > 0 && (
             <div className="px-3.5 pb-1">
-              <div className="rounded-[16px] overflow-hidden border" style={{ borderColor: 'var(--nz-border)' }}>
+              <div className="relative rounded-[16px] overflow-hidden border" style={{ borderColor: 'var(--nz-border)' }}>
                 <PostMedia mediaUrls={post.media_urls} mediaType={post.media_type} />
+                {renderMediaSpeakerOverlay(post)}
               </div>
             </div>
           )}

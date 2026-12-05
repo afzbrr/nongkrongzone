@@ -203,6 +203,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const [reorderGiftsMode, setReorderGiftsMode] = useState(false);
   const [musicPickerOpen, setMusicPickerOpen] = useState(false);
   const [savingProfileSong, setSavingProfileSong] = useState(false);
+  const [deletingProfileSong, setDeletingProfileSong] = useState(false);
+  const [profileSongError, setProfileSongError] = useState<string | null>(null);
+  const autoPlayedProfileSongRef = useRef<string | null>(null);
   const audioState = useGlobalAudioState();
   const [togglingPresence, setTogglingPresence] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -530,6 +533,10 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     ? {
         ...(profile && profile.id === currentUser.id ? profile : currentUser),
         ...currentUser,
+        profile_song:
+          profile && profile.id === currentUser.id && profile.profile_song !== undefined
+            ? profile.profile_song
+            : currentUser.profile_song ?? null,
         followers_count:
           profile && profile.id === currentUser.id
             ? (profile.followers_count ?? currentUser.followers_count ?? 0)
@@ -554,6 +561,38 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             liveKnownPeer?.show_online_status ?? profile.show_online_status,
         }
       : null;
+
+  useEffect(() => {
+    const pid = displayProfile?.id;
+    const url = displayProfile?.profile_song?.song_url?.trim();
+    if (!pid || !url || displayProfile?.is_blocked_by_me || displayProfile?.has_blocked_me) return;
+    const visitKey = `${pid}:${url}`;
+    if (autoPlayedProfileSongRef.current === visitKey) return;
+    autoPlayedProfileSongRef.current = visitKey;
+    const songKey = `profile:${pid}`;
+    const snap = audioController.getSnapshot();
+    if (!snap.isPlaying && snap.activeKey !== songKey) {
+      void audioController.toggle(songKey, url);
+    }
+  }, [displayProfile?.id, displayProfile?.profile_song?.song_url, displayProfile?.is_blocked_by_me, displayProfile?.has_blocked_me]);
+
+  const handleDeleteProfileSong = async () => {
+    if (!isMe || deletingProfileSong || savingProfileSong) return;
+    setDeletingProfileSong(true);
+    setProfileSongError(null);
+    try {
+      audioController.pause(`profile:${displayProfile?.id || currentUser.id}`);
+      const res = await api.deleteProfileSong();
+      const updated = { ...res.player, profile_song: null };
+      profileCache.set(cacheKey, updated);
+      setProfile(updated);
+      onCurrentUserUpdated(updated);
+    } catch (err: any) {
+      setProfileSongError(err?.message || 'Gagal menghapus lagu profil');
+    } finally {
+      setDeletingProfileSong(false);
+    }
+  };
 
   const handleSetPresencePrivacy = async (nextVisible: boolean) => {
     if (!isMe || currentUser.is_guest || togglingPresence) return;
@@ -1198,76 +1237,98 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 ? Math.min(100, Math.max(0, (audioState.currentTime / audioState.duration) * 100))
                 : 0;
             return (
-              <div
-                className="relative overflow-hidden mt-2.5 p-2.5 rounded-[14px] border flex items-center gap-2.5"
-                style={{
-                  background: isThisSong
-                    ? 'color-mix(in srgb, var(--nz-accent) 12%, var(--nz-elevated))'
-                    : 'var(--nz-elevated)',
-                  borderColor: isThisSong
-                    ? 'color-mix(in srgb, var(--nz-accent) 38%, var(--nz-border))'
-                    : 'var(--nz-border)',
-                }}
-              >
-                <button
-                  type="button"
-                  onClick={() => void audioController.toggle(songKey, pSong.song_url)}
-                  className="relative w-10 h-10 rounded-[10px] overflow-hidden shrink-0 flex items-center justify-center border nz-press"
+              <div className="mt-2.5">
+                <div
+                  className="relative overflow-hidden p-2.5 rounded-[14px] border flex items-center gap-2.5"
                   style={{
-                    background: 'var(--nz-card)',
-                    borderColor: 'var(--nz-border)',
+                    background: isThisSong
+                      ? 'color-mix(in srgb, var(--nz-accent) 12%, var(--nz-elevated))'
+                      : 'var(--nz-elevated)',
+                    borderColor: isThisSong
+                      ? 'color-mix(in srgb, var(--nz-accent) 38%, var(--nz-border))'
+                      : 'var(--nz-border)',
                   }}
-                  aria-label={isPlayingSong ? 'Jeda lagu profil' : 'Putar lagu profil'}
                 >
-                  {pSong.song_cover_url ? (
-                    <img
-                      src={pSong.song_cover_url}
-                      alt={pSong.song_title}
-                      className={`w-full h-full object-cover ${isPlayingSong ? 'scale-105' : ''} transition-transform`}
-                      referrerPolicy="no-referrer"
-                    />
-                  ) : (
-                    <Disc3
-                      className={`w-5 h-5 ${isPlayingSong ? 'animate-spin' : ''}`}
-                      style={{ color: 'var(--nz-accent-text)' }}
+                  <button
+                    type="button"
+                    onClick={() => void audioController.toggle(songKey, pSong.song_url)}
+                    className="relative w-10 h-10 rounded-[10px] overflow-hidden shrink-0 flex items-center justify-center border nz-press"
+                    style={{
+                      background: 'var(--nz-card)',
+                      borderColor: 'var(--nz-border)',
+                    }}
+                    aria-label={isPlayingSong ? 'Jeda lagu profil' : 'Putar lagu profil'}
+                  >
+                    {pSong.song_cover_url ? (
+                      <img
+                        src={pSong.song_cover_url}
+                        alt={pSong.song_title}
+                        className={`w-full h-full object-cover ${isPlayingSong ? 'scale-105' : ''} transition-transform`}
+                        referrerPolicy="no-referrer"
+                      />
+                    ) : (
+                      <Disc3
+                        className={`w-5 h-5 ${isPlayingSong ? 'animate-spin' : ''}`}
+                        style={{ color: 'var(--nz-accent-text)' }}
+                      />
+                    )}
+                    <span className="absolute inset-0 bg-black/35 flex items-center justify-center text-white">
+                      {isPlayingSong ? (
+                        <Pause className="w-4 h-4 fill-current" />
+                      ) : (
+                        <Play className="w-4 h-4 fill-current ml-0.5" />
+                      )}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => void audioController.toggle(songKey, pSong.song_url)}
+                    className="min-w-0 flex-1 text-left"
+                  >
+                    <div className="flex items-center gap-1.5">
+                      <Music2 className="w-3 h-3 shrink-0" style={{ color: 'var(--nz-accent-text)' }} />
+                      <span className="text-[12.5px] font-bold truncate" style={{ color: 'var(--nz-text)' }}>
+                        {pSong.song_title}
+                      </span>
+                    </div>
+                    <div className="text-[11px] truncate tabular-nums" style={{ color: 'var(--nz-text-muted)' }}>
+                      {pSong.song_artist}
+                      {durSec > 0
+                        ? ` · ${Math.floor(curSec / 60)}:${String(curSec % 60).padStart(2, '0')} / ${Math.floor(durSec / 60)}:${String(durSec % 60).padStart(2, '0')}`
+                        : isPlayingSong
+                          ? ' · Sedang diputar'
+                          : ' · Ketuk untuk putar'}
+                    </div>
+                  </button>
+
+                  {isMe && !currentUser.is_guest && (
+                    <button
+                      type="button"
+                      disabled={deletingProfileSong || savingProfileSong}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        void handleDeleteProfileSong();
+                      }}
+                      className="w-8 h-8 rounded-full flex items-center justify-center shrink-0 hover:bg-white/10 disabled:opacity-45 nz-press"
+                      style={{ color: 'var(--nz-text-muted)' }}
+                      aria-label="Hapus lagu profil"
+                      title="Hapus lagu profil"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  )}
+
+                  {isThisSong && pct > 0 && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute left-0 bottom-0 h-[2px] transition-all duration-200"
+                      style={{ width: `${pct}%`, background: 'var(--nz-accent)' }}
                     />
                   )}
-                  <span className="absolute inset-0 bg-black/35 flex items-center justify-center text-white">
-                    {isPlayingSong ? (
-                      <Pause className="w-4 h-4 fill-current" />
-                    ) : (
-                      <Play className="w-4 h-4 fill-current ml-0.5" />
-                    )}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => void audioController.toggle(songKey, pSong.song_url)}
-                  className="min-w-0 flex-1 text-left"
-                >
-                  <div className="flex items-center gap-1.5">
-                    <Music2 className="w-3 h-3 shrink-0" style={{ color: 'var(--nz-accent-text)' }} />
-                    <span className="text-[12.5px] font-bold truncate" style={{ color: 'var(--nz-text)' }}>
-                      {pSong.song_title}
-                    </span>
-                  </div>
-                  <div className="text-[11px] truncate tabular-nums" style={{ color: 'var(--nz-text-muted)' }}>
-                    {pSong.song_artist}
-                    {durSec > 0
-                      ? ` · ${Math.floor(curSec / 60)}:${String(curSec % 60).padStart(2, '0')} / ${Math.floor(durSec / 60)}:${String(durSec % 60).padStart(2, '0')}`
-                      : isPlayingSong
-                        ? ' · Sedang diputar'
-                        : ''}
-                  </div>
-                </button>
-
-                {isThisSong && pct > 0 && (
-                  <span
-                    aria-hidden="true"
-                    className="absolute left-0 bottom-0 h-[2px] transition-all duration-200"
-                    style={{ width: `${pct}%`, background: 'var(--nz-accent)' }}
-                  />
+                </div>
+                {profileSongError && (
+                  <div className="mt-1 text-[11px] text-[#FF453A] px-1">{profileSongError}</div>
                 )}
               </div>
             );
@@ -3257,14 +3318,27 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         title="Pilih Lagu Profil"
         initialTrack={displayProfile.profile_song || null}
         onClose={() => setMusicPickerOpen(false)}
+        onRemove={displayProfile.profile_song?.song_url ? handleDeleteProfileSong : undefined}
         onSelect={async (track: ProfileSong) => {
           setSavingProfileSong(true);
+          setProfileSongError(null);
           try {
-            audioController.pause(`profile:${displayProfile.id}`);
+            const targetKey = `profile:${displayProfile.id}`;
+            audioController.pause(targetKey);
             const res = await api.updateProfileSong(track);
-            profileCache.set(cacheKey, res.player);
-            setProfile(res.player);
-            onCurrentUserUpdated(res.player);
+            const savedSong = res.profile_song || res.player?.profile_song || track;
+            const nextPlayer: Player = {
+              ...(res.player || displayProfile),
+              profile_song: savedSong,
+            };
+            profileCache.set(cacheKey, nextPlayer);
+            setProfile(nextPlayer);
+            onCurrentUserUpdated(nextPlayer);
+            autoPlayedProfileSongRef.current = `${nextPlayer.id}:${savedSong.song_url}`;
+            void audioController.toggle(`profile:${nextPlayer.id}`, savedSong.song_url);
+          } catch (err: any) {
+            setProfileSongError(err?.message || 'Gagal memasang lagu profil');
+            throw err;
           } finally {
             setSavingProfileSong(false);
           }

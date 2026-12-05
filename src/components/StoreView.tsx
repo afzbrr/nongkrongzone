@@ -1,19 +1,22 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  Archive,
   Award,
   Check,
   Coins,
   Copy,
+  Eye,
   Gift,
   MessageCircle,
   Send,
   ShoppingBag,
   Smile,
+  Trash2,
   User,
   Users,
   X,
 } from 'lucide-react';
-import type { CoinPackage, GiftItem, Player } from '../types';
+import type { CoinPackage, GiftItem, OwnerCatalogGiftItem, Player } from '../types';
 import { COIN_PACKAGES, GIFT_CATALOG } from '../data/storeCatalog';
 import { api } from '../services/api';
 import { formatNumber } from '../utils/format';
@@ -85,6 +88,12 @@ export const StoreView: React.FC<StoreViewProps> = ({
   const [sendModalGiftId, setSendModalGiftId] = useState<string | null>(null);
   const [selectedCoinPkg, setSelectedCoinPkg] = useState<CoinPackage | null>(null);
   const [copiedOrder, setCopiedOrder] = useState(false);
+  const [inspectedOwnerGift, setInspectedOwnerGift] = useState<GiftItem | null>(null);
+  const [giftArchiveOpen, setGiftArchiveOpen] = useState(false);
+  const [archivedGifts, setArchivedGifts] = useState<OwnerCatalogGiftItem[]>([]);
+  const [loadingGiftArchive, setLoadingGiftArchive] = useState(false);
+  const [giftArchiveBusyId, setGiftArchiveBusyId] = useState<string | null>(null);
+  const [confirmGiftWipeId, setConfirmGiftWipeId] = useState<string | null>(null);
   const [toast, setToast] = useState<{ text: string; type: 'ok' | 'err' } | null>(null);
 
   const showToast = useCallback((text: string, type: 'ok' | 'err' = 'ok') => {
@@ -93,6 +102,19 @@ export const StoreView: React.FC<StoreViewProps> = ({
       setToast((prev) => (prev?.text === text ? null : prev));
     }, 2800);
   }, []);
+
+  const loadArchivedGifts = useCallback(async () => {
+    if (!currentUser.is_owner) return;
+    setLoadingGiftArchive(true);
+    try {
+      const res = await api.getOwnerCatalog();
+      setArchivedGifts(Array.isArray(res.archivedGifts) ? res.archivedGifts : []);
+    } catch {
+      // Ignore transient errors
+    } finally {
+      setLoadingGiftArchive(false);
+    }
+  }, [currentUser.is_owner]);
 
   const loadGiftCatalog = useCallback(async () => {
     try {
@@ -106,18 +128,77 @@ export const StoreView: React.FC<StoreViewProps> = ({
 
   useEffect(() => {
     loadGiftCatalog();
-  }, [loadGiftCatalog, currentUser.is_guest]);
+    if (currentUser.is_owner) {
+      void loadArchivedGifts();
+    }
+  }, [loadGiftCatalog, loadArchivedGifts, currentUser.is_guest, currentUser.is_owner]);
 
   useEffect(() => {
     const onWsEvent = (ev: Event) => {
       const detail = (ev as CustomEvent<{ event?: string }>)?.detail;
       if (detail?.event === 'catalog:updated') {
         loadGiftCatalog();
+        if (currentUser.is_owner) {
+          void loadArchivedGifts();
+        }
       }
     };
     window.addEventListener('nz-ws-event', onWsEvent);
     return () => window.removeEventListener('nz-ws-event', onWsEvent);
-  }, [loadGiftCatalog]);
+  }, [loadGiftCatalog, loadArchivedGifts, currentUser.is_owner]);
+
+  const handleArchiveGift = useCallback(
+    async (gift: GiftItem) => {
+      if (!currentUser.is_owner || giftArchiveBusyId) return;
+      setGiftArchiveBusyId(gift.id);
+      try {
+        await api.archiveCatalogItem('gift', gift.id);
+        setInspectedOwnerGift(null);
+        await Promise.all([loadGiftCatalog(), loadArchivedGifts()]);
+        showToast(`${gift.name} dihapus & masuk ke arsip`, 'ok');
+      } catch (err: any) {
+        showToast(err?.message || 'Gagal mengarsipkan gift', 'err');
+      } finally {
+        setGiftArchiveBusyId(null);
+      }
+    },
+    [currentUser.is_owner, giftArchiveBusyId, loadGiftCatalog, loadArchivedGifts, showToast]
+  );
+
+  const handleRestoreGift = useCallback(
+    async (gift: OwnerCatalogGiftItem) => {
+      if (!currentUser.is_owner || giftArchiveBusyId) return;
+      setGiftArchiveBusyId(gift.id);
+      try {
+        await api.restoreCatalogItem('gift', gift.id);
+        await Promise.all([loadGiftCatalog(), loadArchivedGifts()]);
+        showToast(`${gift.name} dimunculkan lagi`, 'ok');
+      } catch (err: any) {
+        showToast(err?.message || 'Gagal memunculkan gift', 'err');
+      } finally {
+        setGiftArchiveBusyId(null);
+      }
+    },
+    [currentUser.is_owner, giftArchiveBusyId, loadGiftCatalog, loadArchivedGifts, showToast]
+  );
+
+  const handleWipeGiftForever = useCallback(
+    async (gift: OwnerCatalogGiftItem) => {
+      if (!currentUser.is_owner || giftArchiveBusyId) return;
+      setGiftArchiveBusyId(gift.id);
+      try {
+        await api.deleteCatalogItemPermanently('gift', gift.id);
+        setConfirmGiftWipeId(null);
+        await Promise.all([loadGiftCatalog(), loadArchivedGifts()]);
+        showToast(`${gift.name} dihapus selamanya`, 'ok');
+      } catch (err: any) {
+        showToast(err?.message || 'Gagal menghapus gift', 'err');
+      } finally {
+        setGiftArchiveBusyId(null);
+      }
+    },
+    [currentUser.is_owner, giftArchiveBusyId, loadGiftCatalog, loadArchivedGifts, showToast]
+  );
 
   const filteredGifts = useMemo(() => {
     const visible = GIFT_CATALOG.filter((g) => !hiddenGiftIds.has(g.id));
@@ -389,7 +470,14 @@ export const StoreView: React.FC<StoreViewProps> = ({
               return (
                 <div
                   key={gift.id}
-                  className="relative rounded-2xl p-3.5 border flex flex-col items-center text-center gap-2 overflow-hidden"
+                  onClick={() => {
+                    if (currentUser.is_owner) {
+                      setInspectedOwnerGift(gift);
+                    }
+                  }}
+                  className={`relative rounded-2xl p-3.5 border flex flex-col items-center text-center gap-2 overflow-hidden ${
+                    currentUser.is_owner ? 'cursor-pointer active:scale-[0.985] transition-transform' : ''
+                  }`}
                   style={{
                     background: `radial-gradient(circle at 50% 24%, ${gift.glow_color} 0%, var(--nz-card) 72%)`,
                     borderColor: 'var(--nz-border)',
@@ -448,7 +536,10 @@ export const StoreView: React.FC<StoreViewProps> = ({
                     <button
                       type="button"
                       disabled={isBusy || (!currentUser.is_guest && !enoughCoins)}
-                      onClick={() => openBuyGiftModal(gift)}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        openBuyGiftModal(gift);
+                      }}
                       className="h-8 rounded-xl text-[11.5px] font-bold border hover:opacity-90 active:scale-95 disabled:opacity-45 transition-all"
                       style={{
                         background: 'var(--nz-elevated)',
@@ -460,7 +551,8 @@ export const StoreView: React.FC<StoreViewProps> = ({
                     </button>
                     <button
                       type="button"
-                      onClick={() => {
+                      onClick={(e) => {
+                        e.stopPropagation();
                         if (currentUser.is_guest) {
                           onRequireTelegram?.();
                           return;
@@ -480,6 +572,189 @@ export const StoreView: React.FC<StoreViewProps> = ({
                 </div>
               );
             })}
+          </div>
+
+          {/* Owner-Only Small 'arsip' Bar at the Very Bottom of All Gifts */}
+          {currentUser.is_owner && (
+            <div className="px-4 pb-6 pt-1 flex flex-col gap-2">
+              <div className="flex items-center justify-center">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setGiftArchiveOpen((v) => !v);
+                    setConfirmGiftWipeId(null);
+                    if (!giftArchiveOpen) {
+                      void loadArchivedGifts();
+                    }
+                  }}
+                  className="h-8 px-3 rounded-lg border text-[11px] font-medium inline-flex items-center gap-1.5"
+                  style={{
+                    background: giftArchiveOpen ? 'var(--nz-elevated)' : 'var(--nz-card)',
+                    borderColor: giftArchiveOpen ? 'var(--nz-accent)' : 'var(--nz-border)',
+                    color: giftArchiveOpen ? 'var(--nz-text)' : 'var(--nz-text-muted)',
+                  }}
+                >
+                  <Archive className="w-3 h-3" strokeWidth={1.8} />
+                  <span>arsip ({archivedGifts.length})</span>
+                </button>
+              </div>
+
+              {giftArchiveOpen && (
+                <div
+                  className="rounded-2xl border p-3 flex flex-col gap-2"
+                  style={{ background: 'var(--nz-card)', borderColor: 'var(--nz-border)' }}
+                >
+                  {loadingGiftArchive && archivedGifts.length === 0 ? (
+                    <div className="py-4 text-center text-[12px]" style={{ color: 'var(--nz-text-muted)' }}>
+                      Memuat arsip gift...
+                    </div>
+                  ) : archivedGifts.length === 0 ? (
+                    <div className="py-4 text-center text-[12px]" style={{ color: 'var(--nz-text-muted)' }}>
+                      Belum ada gift di arsip
+                    </div>
+                  ) : (
+                    archivedGifts.map((g) => {
+                      const isBusyArch = giftArchiveBusyId === g.id;
+                      const confirming = confirmGiftWipeId === g.id;
+                      return (
+                        <div
+                          key={g.id}
+                          className="p-2.5 rounded-xl border flex items-center justify-between gap-2"
+                          style={{ background: 'var(--nz-elevated)', borderColor: 'var(--nz-border)' }}
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                            <GiftVisual giftId={g.id} size={40} />
+                            <div className="min-w-0 flex-1">
+                              <div className="text-[12.5px] font-bold truncate" style={{ color: 'var(--nz-text)' }}>
+                                {g.name}
+                              </div>
+                              <div className="text-[11px] truncate" style={{ color: 'var(--nz-text-muted)' }}>
+                                {g.category} · {formatNumber(g.price_coins)} Coin
+                              </div>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              disabled={isBusyArch}
+                              onClick={() => void handleRestoreGift(g)}
+                              className="h-7 px-2.5 rounded-lg text-[11px] font-bold flex items-center gap-1 disabled:opacity-50"
+                              style={{ background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }}
+                            >
+                              <Eye className="w-3 h-3" />
+                              <span>Munculkan</span>
+                            </button>
+                            {confirming ? (
+                              <button
+                                type="button"
+                                disabled={isBusyArch}
+                                onClick={() => void handleWipeGiftForever(g)}
+                                className="h-7 px-2 rounded-lg bg-[#FF453A] text-white text-[11px] font-bold disabled:opacity-50"
+                              >
+                                Yakin?
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={isBusyArch}
+                                onClick={() => setConfirmGiftWipeId(g.id)}
+                                className="w-7 h-7 rounded-lg border border-[#FF453A]/35 bg-[#FF453A]/10 text-[#FF453A] flex items-center justify-center disabled:opacity-50"
+                                aria-label={`Hapus selamanya ${g.name}`}
+                                title="Hapus Selamanya"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Owner-Only Gift Detail Action Modal */}
+      {currentUser.is_owner && inspectedOwnerGift && (
+        <div
+          className="fixed inset-0 z-[90] bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+          onClick={() => setInspectedOwnerGift(null)}
+        >
+          <div
+            className="w-full max-w-[400px] rounded-t-[24px] sm:rounded-[24px] border p-5 flex flex-col items-center text-center gap-3.5 nz-sheet-enter"
+            style={{ background: 'var(--nz-modal-bg)', borderColor: 'var(--nz-border)' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="w-full flex items-center justify-between">
+              <span className="text-[11px] font-bold uppercase tracking-wider" style={{ color: 'var(--nz-text-muted)' }}>
+                Kelola Gift · Owner
+              </span>
+              <button
+                type="button"
+                onClick={() => setInspectedOwnerGift(null)}
+                className="w-8 h-8 rounded-full flex items-center justify-center"
+                style={{ background: 'var(--nz-elevated)', color: 'var(--nz-text-muted)' }}
+                aria-label="Tutup"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <GiftVisual giftId={inspectedOwnerGift.id} size={96} animate />
+
+            <div>
+              <div className="font-display text-[16px] font-bold" style={{ color: 'var(--nz-text)' }}>
+                {inspectedOwnerGift.name}
+              </div>
+              <div className="text-[12px] mt-0.5" style={{ color: 'var(--nz-text-muted)' }}>
+                {inspectedOwnerGift.description}
+              </div>
+            </div>
+
+            <div className="w-full grid grid-cols-2 gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  const target = inspectedOwnerGift;
+                  setInspectedOwnerGift(null);
+                  openBuyGiftModal(target);
+                }}
+                className="h-10 rounded-xl border text-[12.5px] font-bold"
+                style={{
+                  background: 'var(--nz-elevated)',
+                  borderColor: 'var(--nz-border)',
+                  color: 'var(--nz-text)',
+                }}
+              >
+                Beli
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const target = inspectedOwnerGift;
+                  setInspectedOwnerGift(null);
+                  setSendModalGiftId(target.id);
+                }}
+                className="h-10 rounded-xl text-[12.5px] font-bold flex items-center justify-center gap-1"
+                style={{ background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }}
+              >
+                <Send className="w-3.5 h-3.5" />
+                <span>Kirim</span>
+              </button>
+            </div>
+
+            <button
+              type="button"
+              disabled={giftArchiveBusyId === inspectedOwnerGift.id}
+              onClick={() => void handleArchiveGift(inspectedOwnerGift)}
+              className="w-full h-11 rounded-xl border border-[#FF453A]/45 bg-[#FF453A]/12 text-[#FF453A] text-[13px] font-bold flex items-center justify-center gap-1.5 nz-press disabled:opacity-50"
+            >
+              <Trash2 className="w-4 h-4" />
+              <span>{giftArchiveBusyId === inspectedOwnerGift.id ? 'Menghapus...' : 'Hapus Permanen'}</span>
+            </button>
           </div>
         </div>
       )}
