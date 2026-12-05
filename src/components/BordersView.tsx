@@ -195,8 +195,8 @@ const BorderCard3D: React.FC<BorderCard3DProps> = React.memo(({
               ? visual.cardHoverShadow
               : `0 6px 16px rgba(0,0,0,0.26), 0 0 10px ${visual.primaryColor}20`,
         }}
-        className={`relative text-[#111113] rounded-2xl p-4 flex flex-col items-center text-center gap-2.5 overflow-hidden select-none ${
-          equipped ? 'ring-2 ring-[#8B5CF6]' : 'border border-black/10'
+        className={`relative text-[#111113] rounded-[22px] p-4 flex flex-col items-center text-center gap-2.5 overflow-hidden select-none border-b-[4px] ${
+          equipped ? 'ring-2 ring-[#8B5CF6] border-black/15' : 'border border-black/15'
         }`}
       >
         {/* Subtle Soft Bokeh Circles (pre-feathered radial gradients — zero Gaussian blur cost) */}
@@ -295,8 +295,8 @@ const BorderCard3D: React.FC<BorderCard3DProps> = React.memo(({
 
         <div className="relative z-10 w-full mt-auto pt-1">
           {equipped ? (
-            <div className="w-full h-8 rounded-xl bg-[#EEF2FF] text-[#6D28D9] text-[12px] font-semibold flex items-center justify-center gap-1">
-              <Check className="w-3.5 h-3.5" strokeWidth={2} />
+            <div className="w-full h-8.5 rounded-xl border border-b-[3px] border-[#8B5CF6]/35 bg-[#EEF2FF] text-[#6D28D9] text-[12px] font-bold flex items-center justify-center gap-1 shadow-xs">
+              <Check className="w-3.5 h-3.5" strokeWidth={2.2} />
               <span>Dipakai</span>
             </div>
           ) : currentUser.is_owner ? (
@@ -308,7 +308,7 @@ const BorderCard3D: React.FC<BorderCard3DProps> = React.memo(({
                 triggerTapFeedback();
                 onEquip(border);
               }}
-              className="w-full h-8 rounded-xl text-[11.5px] font-bold hover:opacity-90 active:scale-95 disabled:opacity-50 transition-all flex items-center justify-center gap-1"
+              className="w-full h-8.5 rounded-xl border border-black/20 border-b-[3px] text-[11.5px] font-bold hover:opacity-95 active:translate-y-0.5 disabled:opacity-50 transition-all flex items-center justify-center gap-1 shadow-sm"
               style={{
                 background: 'var(--nz-border-btn-bg)',
                 color: 'var(--nz-border-btn-text)',
@@ -327,7 +327,7 @@ const BorderCard3D: React.FC<BorderCard3DProps> = React.memo(({
             <button
               type="button"
               disabled
-              className="w-full h-8 px-2 rounded-xl bg-[#E5E7EB] text-[#6B7280] text-[11px] font-bold flex items-center justify-center gap-1 cursor-not-allowed"
+              className="w-full h-8.5 px-2 rounded-xl border border-b-[3px] border-black/15 bg-[#E5E7EB] text-[#6B7280] text-[11px] font-bold flex items-center justify-center gap-1 cursor-not-allowed"
             >
               <Lock className="w-3 h-3 shrink-0" strokeWidth={2} />
               <span>KHUSUS OWNER</span>
@@ -341,7 +341,7 @@ const BorderCard3D: React.FC<BorderCard3DProps> = React.memo(({
                 triggerTapFeedback();
                 onEquip(border);
               }}
-              className="w-full h-8 rounded-xl text-[12px] font-semibold hover:opacity-90 active:scale-95 disabled:opacity-50 transition-all"
+              className="w-full h-8.5 rounded-xl border border-black/20 border-b-[3px] text-[12px] font-bold hover:opacity-95 active:translate-y-0.5 disabled:opacity-50 transition-all shadow-sm"
               style={{
                 background: 'var(--nz-border-btn-bg)',
                 color: 'var(--nz-border-btn-text)',
@@ -357,7 +357,7 @@ const BorderCard3D: React.FC<BorderCard3DProps> = React.memo(({
               <button
                 type="button"
                 disabled
-                className="w-full h-8 px-2 rounded-xl bg-[#E5E7EB] text-[#6B7280] text-[11.5px] font-semibold flex items-center justify-center gap-1 cursor-not-allowed"
+                className="w-full h-8.5 px-2 rounded-xl border border-b-[3px] border-black/15 bg-[#E5E7EB] text-[#6B7280] text-[11.5px] font-semibold flex items-center justify-center gap-1 cursor-not-allowed"
               >
                 <span>Coin Kurang</span>
               </button>
@@ -371,7 +371,7 @@ const BorderCard3D: React.FC<BorderCard3DProps> = React.memo(({
                 triggerTapFeedback();
                 onBuy(border);
               }}
-              className="w-full h-8 px-2 rounded-xl bg-[#F3F4F6] hover:bg-[#E5E7EB] text-[#111113] text-[12px] font-semibold flex items-center justify-center gap-1.5 tabular-nums active:scale-95 disabled:opacity-50 transition-all"
+              className="w-full h-8.5 px-2 rounded-xl border border-black/15 border-b-[3px] bg-[#F3F4F6] hover:bg-[#E5E7EB] text-[#111113] text-[12px] font-bold flex items-center justify-center gap-1.5 tabular-nums active:translate-y-0.5 disabled:opacity-50 transition-all shadow-sm"
             >
               <Coins className="w-3.5 h-3.5 text-[#D97706] shrink-0" strokeWidth={1.75} />
               <span>
@@ -623,83 +623,62 @@ export const BordersView: React.FC<BordersViewProps> = ({
       )}
 
       {/* Tabs: Koleksi Border (+ small 'arsip' on right for Owner Faiz) | Toko Border */}
-      <div
-        className="px-4 pt-3 pb-2 border-b flex items-center gap-2"
-        style={{ borderColor: 'var(--nz-border)' }}
-      >
-        <button
-          type="button"
-          onClick={() => setActiveTab('koleksi')}
-          className="flex-1 h-9 rounded-[10px] text-[12.5px] font-semibold transition-colors border"
-          style={
-            activeTab === 'koleksi'
-              ? {
-                  background: 'var(--nz-btn-bg)',
-                  color: 'var(--nz-btn-text)',
-                  borderColor: 'transparent',
-                }
-              : {
-                  background: 'var(--nz-card)',
-                  color: 'var(--nz-text-muted)',
-                  borderColor: 'var(--nz-border)',
-                }
-          }
-        >
-          Koleksi Border
-        </button>
+      <div className="px-3 pt-1.5 pb-1.5">
+        <div className="p-1.5 rounded-[18px] nz-segmented-track flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setActiveTab('koleksi')}
+            className={`flex-1 h-9 rounded-[13px] text-[12px] font-bold transition-all ${
+              activeTab === 'koleksi' ? 'nz-btn-3d' : ''
+            }`}
+            style={activeTab !== 'koleksi' ? { color: 'var(--nz-text-muted)' } : undefined}
+          >
+            Koleksi Border
+          </button>
 
-        {currentUser.is_owner && (
+          {currentUser.is_owner && (
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('arsip');
+                setConfirmWipeId(null);
+              }}
+              className={`h-9 px-2.5 rounded-[12px] text-[11px] font-bold transition-all inline-flex items-center gap-1 shrink-0 ${
+                activeTab === 'arsip' ? 'nz-btn-3d-soft' : ''
+              }`}
+              style={
+                activeTab === 'arsip'
+                  ? {
+                      color: 'var(--nz-text)',
+                      borderColor: 'var(--nz-accent)',
+                    }
+                  : {
+                      background: 'transparent',
+                      color: 'var(--nz-text-muted)',
+                    }
+              }
+            >
+              <Archive className="w-3 h-3" strokeWidth={1.9} />
+              <span>arsip</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => {
-              setActiveTab('arsip');
-              setConfirmWipeId(null);
+              setActiveTab('toko');
+              if (selectedCategory === 'OWNER') {
+                setSelectedCategory('Semua');
+              }
             }}
-            className="h-9 px-2.5 rounded-[10px] text-[11px] font-medium transition-colors border inline-flex items-center gap-1 shrink-0"
-            style={
-              activeTab === 'arsip'
-                ? {
-                    background: 'var(--nz-elevated)',
-                    color: 'var(--nz-text)',
-                    borderColor: 'var(--nz-accent)',
-                  }
-                : {
-                    background: 'var(--nz-card)',
-                    color: 'var(--nz-text-muted)',
-                    borderColor: 'var(--nz-border)',
-                  }
-            }
+            className={`flex-1 h-9 rounded-[13px] text-[12px] font-bold transition-all ${
+              activeTab === 'toko' ? 'nz-btn-3d' : ''
+            }`}
+            style={activeTab !== 'toko' ? { color: 'var(--nz-text-muted)' } : undefined}
           >
-            <Archive className="w-3 h-3" strokeWidth={1.8} />
-            <span>arsip</span>
+            Toko Border
           </button>
-        )}
-
-        <button
-          type="button"
-          onClick={() => {
-            setActiveTab('toko');
-            if (selectedCategory === 'OWNER') {
-              setSelectedCategory('Semua');
-            }
-          }}
-          className="flex-1 h-9 rounded-[10px] text-[12.5px] font-semibold transition-colors border"
-          style={
-            activeTab === 'toko'
-              ? {
-                  background: 'var(--nz-btn-bg)',
-                  color: 'var(--nz-btn-text)',
-                  borderColor: 'transparent',
-                }
-              : {
-                  background: 'var(--nz-card)',
-                  color: 'var(--nz-text-muted)',
-                  borderColor: 'var(--nz-border)',
-                }
-          }
-        >
-          Toko Border
-        </button>
+        </div>
       </div>
 
       {/* Category Filter Strip (hidden inside Owner archive tab) */}
@@ -716,20 +695,10 @@ export const BordersView: React.FC<BordersViewProps> = ({
                 key={cat}
                 type="button"
                 onClick={() => setSelectedCategory(cat)}
-                className="h-7 px-3 rounded-full text-[11.5px] font-semibold whitespace-nowrap shrink-0 transition-colors border"
-                style={
-                  active
-                    ? {
-                        background: 'var(--nz-btn-bg)',
-                        color: 'var(--nz-btn-text)',
-                        borderColor: 'transparent',
-                      }
-                    : {
-                        background: 'var(--nz-card)',
-                        color: 'var(--nz-text-muted)',
-                        borderColor: 'var(--nz-border)',
-                      }
-                }
+                className={`h-7.5 px-3 rounded-[11px] text-[11.5px] font-bold whitespace-nowrap shrink-0 transition-all ${
+                  active ? 'nz-btn-3d' : 'nz-btn-3d-soft'
+                }`}
+                style={!active ? { color: 'var(--nz-text-muted)' } : undefined}
               >
                 {cat}
               </button>

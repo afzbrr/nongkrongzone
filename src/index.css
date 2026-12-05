@@ -1317,13 +1317,13 @@
 }
 
 /* =========================================================
-   NONGKRONG ZONE — ELEVATED SOCIAL SURFACE & MOTION SYSTEM
+   NONGKRONG ZONE — 3D CLAYMORPHIC & TACTILE TOY-BOX SYSTEM
    ========================================================= */
 
 @keyframes sheet-up {
   from {
     opacity: 0;
-    transform: translateY(20px) scale(0.985);
+    transform: translateY(22px) scale(0.97);
   }
   to {
     opacity: 1;
@@ -1334,7 +1334,7 @@
 @keyframes modal-pop {
   from {
     opacity: 0;
-    transform: scale(0.95) translateY(8px);
+    transform: scale(0.92) translateY(10px);
   }
   to {
     opacity: 1;
@@ -1342,71 +1342,203 @@
   }
 }
 
+@keyframes nz-cute-float {
+  0%, 100% {
+    transform: translateY(0px) rotate(0deg);
+  }
+  50% {
+    transform: translateY(-3.5px) rotate(2deg);
+  }
+}
+
+@keyframes nz-heart-pop {
+  0% {
+    transform: scale(1);
+  }
+  35% {
+    transform: scale(1.38);
+  }
+  70% {
+    transform: scale(0.9);
+  }
+  100% {
+    transform: scale(1.1);
+  }
+}
+
 .nz-sheet-enter {
-  animation: sheet-up 0.22s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: sheet-up 0.24s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .nz-modal-enter {
-  animation: modal-pop 0.2s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: modal-pop 0.22s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.nz-cute-float {
+  animation: nz-cute-float 3s ease-in-out infinite;
+}
+
+.nz-heart-pop {
+  animation: nz-heart-pop 0.36s cubic-bezier(0.34, 1.56, 0.64, 1) both;
 }
 
 .nz-glass-bar {
-  background: color-mix(in srgb, var(--nz-bg-solid) 78%, transparent);
-  backdrop-filter: blur(18px) saturate(140%);
-  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  background: color-mix(in srgb, var(--nz-bg-solid) 82%, transparent);
+  backdrop-filter: blur(22px) saturate(160%);
+  -webkit-backdrop-filter: blur(22px) saturate(160%);
+  box-shadow: 0 6px 20px -10px rgba(0, 0, 0, 0.42);
 }
 
+/* 3D Extruded Clay Surface Card */
 .nz-surface-card {
   background: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--nz-elevated) 42%, var(--nz-card)) 0%,
-    var(--nz-card) 100%
+    165deg,
+    color-mix(in srgb, var(--nz-elevated) 55%, var(--nz-card)) 0%,
+    var(--nz-card) 68%,
+    color-mix(in srgb, var(--nz-card) 86%, #000000 14%) 100%
   );
-  border: 1px solid color-mix(in srgb, var(--nz-border) 88%, var(--nz-accent) 12%);
+  border: 1.5px solid color-mix(in srgb, var(--nz-border) 78%, var(--nz-accent) 22%);
+  border-bottom: 4.5px solid color-mix(in srgb, var(--nz-border) 55%, #000000 45%);
   box-shadow:
-    0 1px 0 rgba(255, 255, 255, 0.04) inset,
-    0 10px 28px -16px rgba(0, 0, 0, 0.52);
+    inset 0 1.5px 1px color-mix(in srgb, #ffffff 18%, transparent),
+    inset 0 -2px 6px rgba(0, 0, 0, 0.16),
+    0 14px 28px -14px rgba(0, 0, 0, 0.52);
 }
 
+.nz-card-soft {
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--nz-elevated) 82%, var(--nz-card)) 0%,
+    color-mix(in srgb, var(--nz-card) 92%, #000000 8%) 100%
+  );
+  border: 1px solid color-mix(in srgb, var(--nz-border) 82%, transparent);
+  border-bottom: 3px solid color-mix(in srgb, var(--nz-border) 58%, #000000 42%);
+  box-shadow:
+    inset 0 1.5px 0 color-mix(in srgb, #ffffff 14%, transparent),
+    0 6px 14px -8px rgba(0, 0, 0, 0.35);
+}
+
+/* 3D Glossy Hero Wallet Card */
 .nz-wallet-strip {
   background:
     radial-gradient(
-      115% 140% at 8% 0%,
-      color-mix(in srgb, var(--nz-accent) 16%, transparent) 0%,
+      125% 150% at 8% 0%,
+      color-mix(in srgb, var(--nz-accent) 24%, transparent) 0%,
+      transparent 56%
+    ),
+    radial-gradient(
+      95% 120% at 96% 100%,
+      color-mix(in srgb, var(--nz-accent) 14%, transparent) 0%,
       transparent 58%
     ),
-    var(--nz-card);
-  border: 1px solid color-mix(in srgb, var(--nz-border) 78%, var(--nz-accent) 22%);
+    linear-gradient(
+      165deg,
+      color-mix(in srgb, var(--nz-elevated) 55%, var(--nz-card)) 0%,
+      var(--nz-card) 100%
+    );
+  border: 1.5px solid color-mix(in srgb, var(--nz-border) 62%, var(--nz-accent) 38%);
+  border-bottom: 5px solid color-mix(in srgb, var(--nz-accent) 35%, #000000 65%);
   box-shadow:
-    0 1px 0 rgba(255, 255, 255, 0.05) inset,
-    0 8px 24px -14px rgba(0, 0, 0, 0.45);
+    inset 0 2px 1px color-mix(in srgb, #ffffff 22%, transparent),
+    inset 0 -3px 6px rgba(0, 0, 0, 0.16),
+    0 14px 28px -12px rgba(0, 0, 0, 0.5);
 }
 
+/* 3D Profile Stage Cover */
 .nz-profile-cover {
   background:
     radial-gradient(
       circle at 16% 18%,
-      color-mix(in srgb, var(--nz-accent) 28%, transparent) 0%,
-      transparent 58%
+      color-mix(in srgb, var(--nz-accent) 38%, transparent) 0%,
+      transparent 54%
     ),
     radial-gradient(
       circle at 86% 24%,
-      color-mix(in srgb, var(--nz-accent) 18%, transparent) 0%,
-      transparent 55%
+      color-mix(in srgb, var(--nz-accent) 24%, transparent) 0%,
+      transparent 52%
     ),
     linear-gradient(
-      135deg,
-      color-mix(in srgb, var(--nz-elevated) 85%, var(--nz-accent) 15%) 0%,
+      145deg,
+      color-mix(in srgb, var(--nz-elevated) 72%, var(--nz-accent) 28%) 0%,
       var(--nz-card) 100%
     );
+  box-shadow: inset 0 -10px 18px -12px rgba(0, 0, 0, 0.38);
+}
+
+/* Recessed 3D Segmented Track + Raised Active Pad */
+.nz-segmented-track {
+  background: color-mix(in srgb, var(--nz-bg-solid) 45%, var(--nz-elevated));
+  border: 1.5px solid var(--nz-border);
+  box-shadow:
+    inset 0 2.5px 5px rgba(0, 0, 0, 0.28),
+    0 1px 0 color-mix(in srgb, #ffffff 10%, transparent);
+}
+
+/* Physical 3D Push Button (Accent Primary) */
+.nz-btn-3d {
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.45),
+    inset 0 -1.5px 0 rgba(0, 0, 0, 0.14),
+    0 4px 0 color-mix(in srgb, var(--nz-btn-bg) 52%, #000000 48%),
+    0 8px 16px -6px rgba(0, 0, 0, 0.45);
+  transition:
+    transform 0.12s cubic-bezier(0.34, 1.56, 0.64, 1),
+    box-shadow 0.12s ease,
+    filter 0.12s ease;
+}
+
+.nz-btn-3d:active:not(:disabled) {
+  transform: translateY(3px);
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.35),
+    0 1px 0 color-mix(in srgb, var(--nz-btn-bg) 52%, #000000 48%),
+    0 2px 6px -2px rgba(0, 0, 0, 0.35);
+}
+
+/* Physical 3D Keycap Button (Neutral / Card Surface) */
+.nz-btn-3d-soft {
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--nz-elevated) 85%, #ffffff 15%) 0%,
+    var(--nz-card) 100%
+  );
+  border: 1.5px solid color-mix(in srgb, var(--nz-border) 82%, transparent);
+  box-shadow:
+    inset 0 1.5px 0 color-mix(in srgb, #ffffff 22%, transparent),
+    0 3.5px 0 color-mix(in srgb, var(--nz-border) 55%, #000000 45%),
+    0 6px 12px -6px rgba(0, 0, 0, 0.38);
+  transition:
+    transform 0.12s cubic-bezier(0.34, 1.56, 0.64, 1),
+    box-shadow 0.12s ease;
+}
+
+.nz-btn-3d-soft:active:not(:disabled) {
+  transform: translateY(2.5px);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, #ffffff 16%, transparent),
+    0 1px 0 color-mix(in srgb, var(--nz-border) 55%, #000000 45%),
+    0 2px 5px -2px rgba(0, 0, 0, 0.28);
+}
+
+/* 3D Raised Chat Bubbles */
+.nz-bubble-3d {
+  box-shadow:
+    inset 0 1.5px 0.5px rgba(255, 255, 255, 0.26),
+    inset 0 -2px 4px rgba(0, 0, 0, 0.16),
+    0 4px 0 rgba(0, 0, 0, 0.22),
+    0 8px 16px -8px rgba(0, 0, 0, 0.4);
 }
 
 .nz-press {
-  transition: transform 0.14s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.14s ease, background-color 0.16s ease;
+  transition:
+    transform 0.16s cubic-bezier(0.34, 1.56, 0.64, 1),
+    opacity 0.14s ease,
+    background-color 0.16s ease,
+    border-color 0.16s ease;
 }
 
 .nz-press:active {
-  transform: scale(0.96);
+  transform: scale(0.94) translateY(1.5px);
 }
 
 @keyframes mochi-bounce {
@@ -1516,6 +1648,8 @@
 @media (prefers-reduced-motion: reduce) {
   .nz-sheet-enter,
   .nz-modal-enter,
+  .nz-cute-float,
+  .nz-heart-pop,
   .nz-mochi-bounce,
   .nz-mochi-sway,
   .nz-mochi-pat,
@@ -1527,5 +1661,7 @@
     animation: none !important;
   }
 }
+
+
 
 

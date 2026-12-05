@@ -24,6 +24,7 @@ import { AppleEmojiText } from './AppleEmoji';
 import { AppleEmojiPicker } from './AppleEmojiPicker';
 import { Avatar } from './Avatar';
 import { BordersView } from './BordersView';
+import { Coin3DIcon } from './CuteCharms';
 import { GiftVisual } from './GiftVisual';
 import { CoinDisplay } from './PlayerBadges';
 import { SendGiftModal } from './SendGiftModal';
@@ -316,104 +317,71 @@ export const StoreView: React.FC<StoreViewProps> = ({
 
   return (
     <div className="w-full pb-20">
-      {/* Top Store Header */}
+      {/* Top 3D Store Header */}
       <div
-        className="px-4 py-3 border-b flex items-center justify-between gap-2"
-        style={{ borderColor: 'var(--nz-border)', background: 'var(--nz-header-bg)' }}
+        className="mx-3 mt-3 px-3.5 py-3 rounded-[24px] nz-wallet-strip flex items-center justify-between gap-2"
       >
-        <div className="flex items-center gap-2">
-          <ShoppingBag className="w-5 h-5" style={{ color: 'var(--nz-accent)' }} strokeWidth={1.85} />
-          <h1
-            className="font-display text-[17px] font-bold tracking-[-0.4px]"
-            style={{ color: 'var(--nz-text)' }}
-          >
-            Store
-          </h1>
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="min-w-0">
+            <h1
+              className="font-display text-[16px] font-bold tracking-[-0.4px] leading-tight"
+              style={{ color: 'var(--nz-text)' }}
+            >
+              Store Zone
+            </h1>
+            <p className="text-[11px] truncate" style={{ color: 'var(--nz-text-muted)' }}>
+              Border, gift animasi & top up coin
+            </p>
+          </div>
         </div>
 
         <div
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-[12px] font-semibold tabular-nums"
-          style={{
-            background: 'var(--nz-card)',
-            borderColor: 'var(--nz-border)',
-            color: 'var(--nz-text)',
-          }}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[14px] nz-card-soft text-[12px] font-bold tabular-nums shrink-0"
+          style={{ color: 'var(--nz-text)' }}
         >
-          <span>Saldo:</span>
           <CoinDisplay coins={currentUser.balance ?? currentUser.coins} isOwner={currentUser.is_owner} />
         </div>
       </div>
 
-      {/* 3 Store Tabs: Border | Gift | Coin */}
-      <div
-        className="px-4 pt-3 pb-2.5 border-b grid grid-cols-3 gap-2"
-        style={{ borderColor: 'var(--nz-border)' }}
-      >
-        <button
-          type="button"
-          onClick={() => setSubTab('border')}
-          className="h-9 rounded-[10px] text-[12.5px] font-bold flex items-center justify-center gap-1.5 transition-all border"
-          style={
-            subTab === 'border'
-              ? {
-                  background: 'var(--nz-btn-bg)',
-                  color: 'var(--nz-btn-text)',
-                  borderColor: 'transparent',
-                }
-              : {
-                  background: 'var(--nz-card)',
-                  color: 'var(--nz-text-muted)',
-                  borderColor: 'var(--nz-border)',
-                }
-          }
-        >
-          <Award className="w-3.5 h-3.5 shrink-0" strokeWidth={2} />
-          <span>Border</span>
-        </button>
+      {/* 3 Store 3D Tabs: Border | Gift | Coin */}
+      <div className="px-3 pt-2.5 pb-1.5">
+        <div className="p-1.5 rounded-[18px] nz-segmented-track grid grid-cols-3 gap-1.5">
+          <button
+            type="button"
+            onClick={() => setSubTab('border')}
+            className={`h-9.5 rounded-[13px] text-[12.5px] font-bold flex items-center justify-center gap-1.5 transition-all ${
+              subTab === 'border' ? 'nz-btn-3d' : ''
+            }`}
+            style={subTab !== 'border' ? { color: 'var(--nz-text-muted)' } : undefined}
+          >
+            <Award className="w-3.5 h-3.5 shrink-0" strokeWidth={2.2} />
+            <span>Border</span>
+          </button>
 
-        <button
-          type="button"
-          onClick={() => setSubTab('gift')}
-          className="h-9 rounded-[10px] text-[12.5px] font-bold flex items-center justify-center gap-1.5 transition-all border"
-          style={
-            subTab === 'gift'
-              ? {
-                  background: 'var(--nz-btn-bg)',
-                  color: 'var(--nz-btn-text)',
-                  borderColor: 'transparent',
-                }
-              : {
-                  background: 'var(--nz-card)',
-                  color: 'var(--nz-text-muted)',
-                  borderColor: 'var(--nz-border)',
-                }
-          }
-        >
-          <Gift className="w-3.5 h-3.5 shrink-0" strokeWidth={2} />
-          <span>Gift</span>
-        </button>
+          <button
+            type="button"
+            onClick={() => setSubTab('gift')}
+            className={`h-9.5 rounded-[13px] text-[12.5px] font-bold flex items-center justify-center gap-1.5 transition-all ${
+              subTab === 'gift' ? 'nz-btn-3d' : ''
+            }`}
+            style={subTab !== 'gift' ? { color: 'var(--nz-text-muted)' } : undefined}
+          >
+            <Gift className="w-3.5 h-3.5 shrink-0" strokeWidth={2.2} />
+            <span>Gift</span>
+          </button>
 
-        <button
-          type="button"
-          onClick={() => setSubTab('coin')}
-          className="h-9 rounded-[10px] text-[12.5px] font-bold flex items-center justify-center gap-1.5 transition-all border"
-          style={
-            subTab === 'coin'
-              ? {
-                  background: 'var(--nz-btn-bg)',
-                  color: 'var(--nz-btn-text)',
-                  borderColor: 'transparent',
-                }
-              : {
-                  background: 'var(--nz-card)',
-                  color: 'var(--nz-text-muted)',
-                  borderColor: 'var(--nz-border)',
-                }
-          }
-        >
-          <Coins className="w-3.5 h-3.5 shrink-0" strokeWidth={2} />
-          <span>Coin</span>
-        </button>
+          <button
+            type="button"
+            onClick={() => setSubTab('coin')}
+            className={`h-9.5 rounded-[13px] text-[12.5px] font-bold flex items-center justify-center gap-1.5 transition-all ${
+              subTab === 'coin' ? 'nz-btn-3d' : ''
+            }`}
+            style={subTab !== 'coin' ? { color: 'var(--nz-text-muted)' } : undefined}
+          >
+            <Coin3DIcon size={16} className="shrink-0" />
+            <span>Coin</span>
+          </button>
+        </div>
       </div>
 
       {/* TAB 1: BORDER */}
@@ -439,20 +407,10 @@ export const StoreView: React.FC<StoreViewProps> = ({
                   key={cat}
                   type="button"
                   onClick={() => setGiftCategory(cat)}
-                  className="h-7 px-3 rounded-full text-[11.5px] font-semibold whitespace-nowrap shrink-0 transition-colors border"
-                  style={
-                    active
-                      ? {
-                          background: 'var(--nz-btn-bg)',
-                          color: 'var(--nz-btn-text)',
-                          borderColor: 'transparent',
-                        }
-                      : {
-                          background: 'var(--nz-card)',
-                          color: 'var(--nz-text-muted)',
-                          borderColor: 'var(--nz-border)',
-                        }
-                  }
+                  className={`h-7.5 px-3 rounded-[11px] text-[11.5px] font-bold whitespace-nowrap shrink-0 transition-all ${
+                    active ? 'nz-btn-3d' : 'nz-btn-3d-soft'
+                  }`}
+                  style={!active ? { color: 'var(--nz-text-muted)' } : undefined}
                 >
                   {cat}
                 </button>
@@ -460,7 +418,7 @@ export const StoreView: React.FC<StoreViewProps> = ({
             })}
           </div>
 
-          <div className="p-4 grid grid-cols-2 gap-3">
+          <div className="px-3 pt-2.5 pb-4 grid grid-cols-2 gap-3">
             {filteredGifts.map((gift) => {
               const bagQty = Number(bagCounts[gift.id] || 0);
               const isBusy = buyingGiftId === gift.id;
@@ -475,29 +433,34 @@ export const StoreView: React.FC<StoreViewProps> = ({
                       setInspectedOwnerGift(gift);
                     }
                   }}
-                  className={`relative rounded-2xl p-3.5 border flex flex-col items-center text-center gap-2 overflow-hidden ${
-                    currentUser.is_owner ? 'cursor-pointer active:scale-[0.985] transition-transform' : ''
+                  className={`relative rounded-[24px] p-3.5 nz-surface-card flex flex-col items-center text-center gap-2 overflow-hidden ${
+                    currentUser.is_owner ? 'cursor-pointer nz-press' : ''
                   }`}
                   style={{
-                    background: `radial-gradient(circle at 50% 24%, ${gift.glow_color} 0%, var(--nz-card) 72%)`,
-                    borderColor: 'var(--nz-border)',
+                    background: `radial-gradient(circle at 50% 24%, ${gift.glow_color} 0%, var(--nz-card) 74%)`,
+                    borderColor: 'color-mix(in srgb, var(--nz-border) 82%, var(--nz-accent) 18%)',
                   }}
                 >
                   {bagQty > 0 && (
-                    <span className="absolute top-2 right-2 text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#30D158]/20 text-[#30D158] tabular-nums">
+                    <span className="absolute top-2.5 right-2.5 text-[10px] font-bold px-2 py-0.5 rounded-[8px] border border-[#30D158]/40 bg-[#30D158]/20 text-[#30D158] tabular-nums shadow-xs">
                       Tas x{bagQty}
                     </span>
                   )}
 
                   <span
-                    className="self-start text-[10px] font-semibold uppercase tracking-wide"
+                    className="self-start text-[10px] font-bold uppercase tracking-wide"
                     style={{ color: gift.secondary_color }}
                   >
                     {gift.tag || gift.category}
                   </span>
 
-                  <div className="my-1">
+                  <div className="my-1 relative flex flex-col items-center">
                     <GiftVisual giftId={gift.id} size={76} animate />
+                    <span
+                      aria-hidden="true"
+                      className="w-12 h-2.5 rounded-full -mt-1 blur-[2px] opacity-45"
+                      style={{ background: '#000' }}
+                    />
                   </div>
 
                   <div className="w-full min-w-0">
@@ -526,8 +489,8 @@ export const StoreView: React.FC<StoreViewProps> = ({
                       </span>
                     </div>
                   ) : (
-                    <div className="inline-flex items-center gap-1 text-[12.5px] font-bold text-[#FACC15] tabular-nums">
-                      <Coins className="w-3.5 h-3.5" strokeWidth={2} />
+                    <div className="inline-flex items-center gap-1.5 text-[12.5px] font-bold text-[#FACC15] tabular-nums">
+                      <Coin3DIcon size={16} />
                       <span>{formatNumber(gift.price_coins)} Coin</span>
                     </div>
                   )}
@@ -540,12 +503,8 @@ export const StoreView: React.FC<StoreViewProps> = ({
                         e.stopPropagation();
                         openBuyGiftModal(gift);
                       }}
-                      className="h-8 rounded-xl text-[11.5px] font-bold border hover:opacity-90 active:scale-95 disabled:opacity-45 transition-all"
-                      style={{
-                        background: 'var(--nz-elevated)',
-                        borderColor: 'var(--nz-border)',
-                        color: 'var(--nz-text)',
-                      }}
+                      className="h-8.5 rounded-[12px] nz-btn-3d-soft text-[11.5px] font-bold disabled:opacity-45"
+                      style={{ color: 'var(--nz-text)' }}
                     >
                       {isBusy ? '...' : 'Beli'}
                     </button>
@@ -559,13 +518,9 @@ export const StoreView: React.FC<StoreViewProps> = ({
                         }
                         setSendModalGiftId(gift.id);
                       }}
-                      className="h-8 rounded-xl text-[11.5px] font-bold inline-flex items-center justify-center gap-1 hover:opacity-90 active:scale-95 transition-all"
-                      style={{
-                        background: 'var(--nz-btn-bg)',
-                        color: 'var(--nz-btn-text)',
-                      }}
+                      className="h-8.5 rounded-[12px] nz-btn-3d text-[11.5px] font-bold inline-flex items-center justify-center gap-1"
                     >
-                      <Send className="w-3 h-3" strokeWidth={2.2} />
+                      <Send className="w-3 h-3" strokeWidth={2.3} />
                       <span>Kirim</span>
                     </button>
                   </div>
@@ -761,24 +716,23 @@ export const StoreView: React.FC<StoreViewProps> = ({
 
       {/* TAB 3: COIN TOP-UP LIST */}
       {subTab === 'coin' && (
-        <div className="p-4 flex flex-col gap-3.5">
+        <div className="p-3.5 flex flex-col gap-3.5">
           <div
-            className="p-3.5 rounded-2xl border flex items-center justify-between gap-3"
-            style={{ background: 'var(--nz-card)', borderColor: 'var(--nz-border)' }}
+            className="p-4 rounded-[24px] nz-surface-card flex items-center justify-between gap-3"
           >
             <div className="min-w-0">
-              <div className="font-display text-[14px] font-bold" style={{ color: 'var(--nz-text)' }}>
+              <div className="font-display text-[14.5px] font-bold" style={{ color: 'var(--nz-text)' }}>
                 Daftar Harga Coin Resmi
               </div>
               <p className="text-[12px] mt-0.5" style={{ color: 'var(--nz-text-muted)' }}>
-                Setiap kelipatan 2.000 Coin hanya Rp 1.000 · Proses cepat langsung via Owner
+                Setiap kelipatan 2.000 Coin hanya Rp 1.000 · Proses cepat via Owner
               </p>
             </div>
             <div
-              className="w-10 h-10 rounded-full flex items-center justify-center shrink-0"
-              style={{ background: 'rgba(250, 204, 21, 0.14)', color: '#FACC15' }}
+              className="w-12 h-12 rounded-[16px] nz-card-soft flex items-center justify-center shrink-0"
+              style={{ background: 'rgba(250, 204, 21, 0.16)' }}
             >
-              <Coins className="w-5 h-5" strokeWidth={2} />
+              <Coin3DIcon size={32} />
             </div>
           </div>
 
@@ -791,27 +745,27 @@ export const StoreView: React.FC<StoreViewProps> = ({
                   setCopiedOrder(false);
                   setSelectedCoinPkg(pkg);
                 }}
-                className={`relative rounded-2xl p-4 border text-left flex flex-col gap-2.5 transition-all hover:opacity-95 active:scale-[0.98] ${
-                  pkg.popular ? 'ring-1 ring-[#FACC15]/70' : ''
+                className={`relative rounded-[24px] p-4 nz-surface-card text-left flex flex-col gap-2.5 transition-all nz-press ${
+                  pkg.popular ? 'ring-1 ring-[#FACC15]/75' : ''
                 }`}
                 style={{
                   background: pkg.popular
-                    ? 'radial-gradient(circle at 80% 15%, rgba(250, 204, 21, 0.16), var(--nz-card) 70%)'
-                    : 'var(--nz-card)',
-                  borderColor: pkg.popular ? '#FACC15' : 'var(--nz-border)',
+                    ? 'radial-gradient(circle at 80% 15%, rgba(250, 204, 21, 0.2), var(--nz-card) 72%)'
+                    : undefined,
+                  borderColor: pkg.popular ? '#FACC15' : undefined,
                 }}
               >
                 {pkg.popular && (
-                  <span className="self-start text-[10px] font-bold uppercase tracking-wider text-[#FACC15]">
+                  <span className="self-start text-[10px] font-extrabold uppercase tracking-wider text-[#FACC15]">
                     Paling Laris
                   </span>
                 )}
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2.5">
                   <div
-                    className="w-9 h-9 rounded-full flex items-center justify-center shrink-0"
-                    style={{ background: 'rgba(250, 204, 21, 0.15)', color: '#FACC15' }}
+                    className="w-11 h-11 rounded-[14px] nz-card-soft flex items-center justify-center shrink-0"
+                    style={{ background: 'rgba(250, 204, 21, 0.16)' }}
                   >
-                    <Coins className="w-4.5 h-4.5" strokeWidth={2.2} />
+                    <Coin3DIcon size={30} />
                   </div>
                   <div className="min-w-0">
                     <div
@@ -829,10 +783,7 @@ export const StoreView: React.FC<StoreViewProps> = ({
                   </div>
                 </div>
 
-                <div
-                  className="w-full h-8 rounded-xl text-[12px] font-bold flex items-center justify-center mt-auto"
-                  style={{ background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }}
-                >
+                <div className="w-full h-9 rounded-[13px] nz-btn-3d text-[12px] font-bold flex items-center justify-center mt-auto">
                   Pilih Paket
                 </div>
               </button>

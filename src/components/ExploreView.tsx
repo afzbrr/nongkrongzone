@@ -1,10 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Award, Search, Trophy, Users, X } from 'lucide-react';
+import { Award, Trophy, Users, X } from 'lucide-react';
 import type { Player, Post } from '../types';
 import { useKnownUsers } from '../context/KnownUsersContext';
 import { api } from '../services/api';
 import { AppleEmojiText } from './AppleEmoji';
 import { Avatar } from './Avatar';
+import { CuteEmptySearch, Search3DIcon } from './CuteCharms';
 import { CoinDisplay, OwnerBadge } from './PlayerBadges';
 import { PostCard } from './PostCard';
 
@@ -125,27 +126,25 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
 
   return (
     <div className="w-full pb-24">
-      {/* Sleek Glass Search Header */}
+      {/* Sleek 3D Glass Search Header */}
       <div
-        className="px-3 py-2.5 border-b sticky top-12 z-20 nz-glass-bar"
+        className="px-3 py-2.5 border-b sticky top-[56px] z-20 nz-glass-bar"
         style={{ borderColor: 'var(--nz-border)' }}
       >
         <div className="relative flex items-center">
-          <Search
-            className="w-4 h-4 absolute left-3.5 pointer-events-none"
-            style={{ color: query ? 'var(--nz-accent-text)' : 'var(--nz-text-muted)' }}
-            strokeWidth={1.9}
-          />
+          <span className="absolute left-3.5 pointer-events-none flex items-center justify-center">
+            <Search3DIcon size={19} active={Boolean(query)} />
+          </span>
           <input
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Cari orang, @username, atau postingan..."
-            className="w-full h-10 border rounded-[15px] pl-10 pr-10 text-[13.5px] focus:outline-none transition-colors"
+            className="w-full h-11 border border-b-2 rounded-[16px] pl-10 pr-10 text-[13.5px] focus:outline-none transition-colors shadow-[inset_0_2px_6px_rgba(0,0,0,0.22)]"
             style={{
               background: 'var(--nz-card)',
               borderColor: query
-                ? 'color-mix(in srgb, var(--nz-accent) 45%, var(--nz-border))'
+                ? 'color-mix(in srgb, var(--nz-accent) 52%, var(--nz-border))'
                 : 'var(--nz-border)',
               color: 'var(--nz-text)',
             }}
@@ -154,8 +153,8 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
             <button
               type="button"
               onClick={() => setQuery('')}
-              className="absolute right-2.5 w-6 h-6 rounded-full flex items-center justify-center nz-press"
-              style={{ background: 'var(--nz-elevated)', color: 'var(--nz-text-muted)' }}
+              className="absolute right-2.5 w-7 h-7 rounded-full nz-btn-3d-soft flex items-center justify-center"
+              style={{ color: 'var(--nz-text-muted)' }}
               aria-label="Hapus pencarian"
             >
               <X className="w-3.5 h-3.5" />
@@ -166,51 +165,49 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
 
       {/* People / Leaderboard Floating Card */}
       <div className="px-3 pt-3">
-        <div className="rounded-[22px] nz-surface-card overflow-hidden">
+        <div className="rounded-[24px] nz-surface-card overflow-hidden">
           <div
-            className="px-3.5 py-2.5 border-b flex items-center justify-between gap-2"
+            className="px-4 py-3 border-b flex items-center justify-between gap-2"
             style={{ borderColor: 'var(--nz-border)' }}
           >
             <div className="flex items-center gap-2 min-w-0">
               <span
-                className="w-7 h-7 rounded-[10px] flex items-center justify-center shrink-0"
+                className="w-8 h-8 rounded-[11px] flex items-center justify-center shrink-0"
                 style={{
-                  background: 'color-mix(in srgb, var(--nz-accent) 14%, var(--nz-elevated))',
+                  background: 'color-mix(in srgb, var(--nz-accent) 16%, var(--nz-elevated))',
                   color: 'var(--nz-accent-text)',
                 }}
               >
                 {peopleTab === 'members' ? (
-                  <Users className="w-3.5 h-3.5" strokeWidth={2} />
+                  <Users className="w-4 h-4" strokeWidth={2} />
                 ) : (
-                  <Trophy className="w-3.5 h-3.5 text-[#FACC15]" strokeWidth={2} />
+                  <Trophy className="w-4 h-4 text-[#FACC15]" strokeWidth={2} />
                 )}
               </span>
-              <span
-                className="font-display text-[13.5px] font-bold truncate"
-                style={{ color: 'var(--nz-text)' }}
-              >
-                {peopleTab === 'members' ? 'Anggota' : 'Leaderboard Coin'}
-              </span>
-              <span
-                className="text-[11px] font-semibold px-1.5 py-0.5 rounded-[7px] tabular-nums"
-                style={{ background: 'var(--nz-elevated)', color: 'var(--nz-text-muted)' }}
-              >
-                {displayedPlayers.length}
-              </span>
+              <div className="min-w-0">
+                <div
+                  className="font-display text-[14px] font-bold truncate leading-tight"
+                  style={{ color: 'var(--nz-text)' }}
+                >
+                  {peopleTab === 'members' ? 'Anggota' : 'Leaderboard Coin'}
+                </div>
+                <div className="text-[11px] font-medium tabular-nums" style={{ color: 'var(--nz-text-muted)' }}>
+                  {displayedPlayers.length} pengguna
+                </div>
+              </div>
             </div>
 
-            <div
-              className="grid grid-cols-2 gap-0.5 p-0.5 rounded-[11px] border shrink-0"
-              style={{ background: 'var(--nz-elevated)', borderColor: 'var(--nz-border)' }}
-            >
+            <div className="grid grid-cols-2 gap-1.5 p-1 rounded-[15px] nz-segmented-track shrink-0">
               <button
                 type="button"
                 onClick={() => setPeopleTab('members')}
-                className="px-2.5 h-7 rounded-[8px] text-[11px] font-bold transition-all nz-press"
+                className={`px-3 h-8 rounded-[10px] text-[11.5px] font-bold transition-all ${
+                  peopleTab === 'members' ? 'nz-btn-3d' : ''
+                }`}
                 style={
-                  peopleTab === 'members'
-                    ? { background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }
-                    : { color: 'var(--nz-text-muted)' }
+                  peopleTab !== 'members'
+                    ? { color: 'var(--nz-text-muted)' }
+                    : undefined
                 }
               >
                 Anggota
@@ -218,11 +215,13 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
               <button
                 type="button"
                 onClick={() => setPeopleTab('leaderboard')}
-                className="px-2.5 h-7 rounded-[8px] text-[11px] font-bold transition-all nz-press"
+                className={`px-3 h-8 rounded-[10px] text-[11.5px] font-bold transition-all ${
+                  peopleTab === 'leaderboard' ? 'nz-btn-3d' : ''
+                }`}
                 style={
-                  peopleTab === 'leaderboard'
-                    ? { background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }
-                    : { color: 'var(--nz-text-muted)' }
+                  peopleTab !== 'leaderboard'
+                    ? { color: 'var(--nz-text-muted)' }
+                    : undefined
                 }
               >
                 Top Coin
@@ -231,12 +230,13 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
           </div>
 
           {loading && displayedPlayers.length === 0 ? (
-            <div className="py-8 text-center text-[12.5px]" style={{ color: 'var(--nz-text-muted)' }}>
+            <div className="py-10 text-center text-[12.5px]" style={{ color: 'var(--nz-text-muted)' }}>
               Mencari anggota...
             </div>
           ) : displayedPlayers.length === 0 ? (
-            <div className="py-8 text-center text-[12.5px]" style={{ color: 'var(--nz-text-muted)' }}>
-              Belum ada pengguna yang cocok
+            <div className="py-8 px-4 flex flex-col items-center gap-2 text-center" style={{ color: 'var(--nz-text-muted)' }}>
+              <CuteEmptySearch size={62} />
+              <span className="text-[12.5px] font-medium">Belum ada pengguna yang cocok</span>
             </div>
           ) : (
             <div className="divide-y" style={{ borderColor: 'var(--nz-border)' }}>
@@ -264,13 +264,16 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
                     >
                       {peopleTab === 'leaderboard' && (
                         <span
-                          className="w-7 h-7 rounded-[9px] border text-[11px] font-extrabold tabular-nums shrink-0 flex items-center justify-center"
+                          className={`w-7.5 h-7.5 rounded-[10px] border border-b-[3px] text-[11px] font-extrabold tabular-nums shrink-0 flex items-center justify-center ${
+                            idx < 3 ? 'shadow-md' : ''
+                          }`}
                           style={
                             rankBadgeColor
                               ? {
                                   background: rankBadgeColor.bg,
                                   color: rankBadgeColor.text,
                                   borderColor: rankBadgeColor.border,
+                                  boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.28), 0 4px 10px -2px rgba(0,0,0,0.35)',
                                 }
                               : {
                                   background: 'var(--nz-elevated)',
@@ -320,12 +323,8 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
                         <button
                           type="button"
                           onClick={() => setUnfollowTarget(p)}
-                          className="h-8 px-3 rounded-[11px] border text-[11.5px] font-semibold shrink-0 nz-press"
-                          style={{
-                            background: 'var(--nz-elevated)',
-                            borderColor: 'var(--nz-border)',
-                            color: 'var(--nz-text-muted)',
-                          }}
+                          className="h-8.5 px-3 rounded-[12px] nz-btn-3d-soft text-[11.5px] font-semibold shrink-0"
+                          style={{ color: 'var(--nz-text-muted)' }}
                         >
                           Mengikuti
                         </button>
@@ -333,8 +332,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
                         <button
                           type="button"
                           onClick={() => handleFollow(p)}
-                          className="h-8 px-3.5 rounded-[11px] text-[11.5px] font-bold shrink-0 nz-press"
-                          style={{ background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }}
+                          className="h-8.5 px-3.5 rounded-[12px] nz-btn-3d text-[11.5px] font-bold shrink-0"
                         >
                           {p.follows_me ? 'Ikuti Balik' : 'Ikuti'}
                         </button>
@@ -350,32 +348,35 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
 
       {/* Matching Posts */}
       <div className="mt-4">
-        <div className="px-4 pb-2 flex items-center justify-between">
+        <div className="px-4 pb-1 flex items-center justify-between">
           <span
-            className="font-display text-[13px] font-bold"
+            className="font-display text-[13.5px] font-bold"
             style={{ color: 'var(--nz-text)' }}
           >
             Postingan
           </span>
           <span
-            className="text-[11px] font-semibold px-2 py-0.5 rounded-[8px] tabular-nums"
-            style={{ background: 'var(--nz-card)', color: 'var(--nz-text-muted)' }}
+            className="text-[11.5px] font-medium tabular-nums"
+            style={{ color: 'var(--nz-text-muted)' }}
           >
-            {posts.length}
+            {posts.length} postingan
           </span>
         </div>
 
         {posts.length === 0 ? (
-          <div className="px-3">
+          <div className="px-3 pt-1">
             <div
-              className="py-12 px-5 rounded-[22px] nz-surface-card text-center text-[13px]"
+              className="py-12 px-5 rounded-[24px] nz-surface-card text-center flex flex-col items-center gap-2"
               style={{ color: 'var(--nz-text-muted)' }}
             >
-              {query.trim() ? 'Tidak ada postingan yang cocok dengan pencarian' : 'Belum ada postingan'}
+              <CuteEmptySearch size={66} />
+              <span className="text-[13px] font-medium">
+                {query.trim() ? 'Tidak ada postingan yang cocok dengan pencarian' : 'Belum ada postingan'}
+              </span>
             </div>
           </div>
         ) : (
-          <div className="flex flex-col gap-3 px-3">
+          <div className="flex flex-col">
             {posts.map((post) => (
               <PostCard
                 key={post.id}

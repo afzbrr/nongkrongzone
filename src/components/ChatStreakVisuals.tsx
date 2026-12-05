@@ -725,3 +725,49 @@ export const DmHeaderMochiButton: React.FC<StreakChipTriggerProps> = ({
     </button>
   );
 };
+
+export const DmRightEdgeStreakPet: React.FC<StreakChipTriggerProps> = ({
+  streak,
+  patBurst = false,
+  onClick,
+}) => {
+  if (!streak.is_active && !streak.can_restore) return null;
+  const isBroken = streak.can_restore;
+  const isRoyal = streak.streak_count >= 200;
+
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={`Pet streak ${streak.pet_name || 'Mochi-Bi'} ${streak.display_streak} hari`}
+      title={
+        isBroken
+          ? 'Api padam - ketuk untuk pulihkan'
+          : `${streak.pet_name || 'Mochi-Bi'} · ${streak.display_streak} hari`
+      }
+      className="group relative flex flex-col items-center justify-center bg-transparent border-0 p-1 shadow-none transition-transform active:scale-90 hover:scale-105 select-none"
+    >
+      <span
+        className="inline-flex items-center gap-0.5 text-[11px] font-extrabold tabular-nums leading-none -mb-0.5"
+        style={{
+          color: isBroken ? '#CBD5E1' : isRoyal ? '#FBBF24' : '#FF7A2F',
+          filter: 'drop-shadow(0 1px 2px rgba(0, 0, 0, 0.72))',
+        }}
+      >
+        <GroupFlameIcon active={!isBroken} broken={isBroken} size={12} />
+        <span>{isBroken ? streak.broken_streak : streak.display_streak}</span>
+      </span>
+      <div
+        className="relative"
+        style={{ filter: 'drop-shadow(0 4px 8px rgba(0, 0, 0, 0.32))' }}
+      >
+        <MochiStreakPetSvg streak={streak} size={46} patBurst={patBurst} />
+        {patBurst && (
+          <span className="absolute -top-1 left-0 text-[10px] font-extrabold text-[#FB7185] animate-bounce pointer-events-none flex items-center gap-0.5">
+            <Heart className="w-2.5 h-2.5 fill-current" />
+          </span>
+        )}
+      </div>
+    </button>
+  );
+};

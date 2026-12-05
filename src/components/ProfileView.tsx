@@ -47,6 +47,7 @@ import { formatLastSeenWib, formatNumber, formatRelativeTime, getInitials, sanit
 import { AppleEmojiText } from './AppleEmoji';
 import { AppleEmojiPicker } from './AppleEmojiPicker';
 import { Avatar } from './Avatar';
+import { CuteEmptyFeed } from './CuteCharms';
 import { GiftVisual } from './GiftVisual';
 import { MusicPickerModal } from './MusicPickerModal';
 import { CoinDisplay, OwnerBadge } from './PlayerBadges';
@@ -1024,15 +1025,11 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           <button
             type="button"
             onClick={onBack}
-            className="w-9 h-9 rounded-[12px] border flex items-center justify-center shrink-0 nz-press"
-            style={{
-              color: 'var(--nz-text)',
-              background: 'var(--nz-elevated)',
-              borderColor: 'var(--nz-border)',
-            }}
+            className="w-10 h-10 rounded-[14px] nz-btn-3d-soft flex items-center justify-center shrink-0"
+            style={{ color: 'var(--nz-text)' }}
             aria-label="Kembali"
           >
-            <ArrowLeft className="w-4 h-4" strokeWidth={2} />
+            <ArrowLeft className="w-4 h-4" strokeWidth={2.2} />
           </button>
           <span
             className="font-display text-[15px] font-bold truncate"
@@ -1044,9 +1041,27 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       )}
 
       {/* Floating Hero Profile Card */}
-      <div className="mx-3 mt-3 rounded-[24px] nz-surface-card overflow-hidden">
-        {/* Accent Cover Banner */}
-        <div className="h-[78px] nz-profile-cover relative px-3.5 pt-3 flex items-start justify-end border-b" style={{ borderColor: 'color-mix(in srgb, var(--nz-border) 60%, transparent)' }}>
+      <div className="mx-3 mt-3 rounded-[26px] nz-surface-card overflow-hidden">
+        {/* Accent Cover Banner with subtle cute ambient sparkles */}
+        <div
+          className="h-[92px] nz-profile-cover relative px-3.5 pt-3 flex items-start justify-end border-b overflow-hidden"
+          style={{ borderColor: 'color-mix(in srgb, var(--nz-border) 60%, transparent)' }}
+        >
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 220 90"
+            className="absolute left-0 bottom-0 h-full w-48 pointer-events-none opacity-35"
+            fill="none"
+          >
+            <circle cx="34" cy="64" r="34" fill="var(--nz-accent)" fillOpacity="0.22" />
+            <circle cx="88" cy="78" r="22" fill="var(--nz-accent)" fillOpacity="0.16" />
+            <path
+              d="M32 22L33.8 27L38.8 28.8L33.8 30.6L32 35.6L30.2 30.6L25.2 28.8L30.2 27L32 22Z"
+              fill="var(--nz-accent-text)"
+              fillOpacity="0.7"
+            />
+            <circle cx="64" cy="24" r="2.2" fill="var(--nz-accent-text)" fillOpacity="0.55" />
+          </svg>
           {isMe && (
             <button
               type="button"
@@ -1054,24 +1069,20 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 setSheetDragY(0);
                 setThemeSheetOpen(true);
               }}
-              className="h-8 px-3 rounded-[11px] border flex items-center gap-1.5 backdrop-blur-md nz-press"
-              style={{
-                background: 'color-mix(in srgb, var(--nz-card) 78%, transparent)',
-                borderColor: 'color-mix(in srgb, var(--nz-border) 80%, var(--nz-accent) 20%)',
-                color: 'var(--nz-text)',
-              }}
+              className="relative z-10 h-8.5 px-3 rounded-[13px] nz-btn-3d-soft flex items-center gap-1.5 backdrop-blur-md"
+              style={{ color: 'var(--nz-text)' }}
             >
               <Palette
                 className="w-3.5 h-3.5 shrink-0"
                 style={{ color: 'var(--nz-accent-text)' }}
-                strokeWidth={2}
+                strokeWidth={2.1}
               />
               <span className="text-[11.5px] font-bold truncate max-w-[140px]">
                 Tema: {theme.name}
               </span>
               <ChevronRight
                 className="w-3.5 h-3.5 shrink-0 opacity-70"
-                strokeWidth={2}
+                strokeWidth={2.1}
               />
             </button>
           )}
@@ -1079,22 +1090,16 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 
         {/* Profile Body */}
         <div className="px-4 pb-4">
-          <div className="flex items-end justify-between gap-3 -mt-9">
+          <div className="flex items-end justify-between gap-2.5 -mt-10 relative z-10">
             <div
-              className="rounded-full p-1 shrink-0 shadow-md"
-              style={{ background: 'var(--nz-card)' }}
+              className="rounded-full p-1 shrink-0 border-b-[3px] shadow-[0_10px_22px_rgba(0,0,0,0.42)]"
+              style={{ background: 'var(--nz-card)', borderColor: 'var(--nz-border)' }}
             >
               <Avatar player={displayProfile} size={72} blankSilhouette={isBlockedByTarget} />
             </div>
 
-            <div
-              className="flex-1 rounded-[16px] border px-2 py-2 grid grid-cols-3 gap-1 text-center mb-0.5"
-              style={{
-                background: 'color-mix(in srgb, var(--nz-elevated) 72%, var(--nz-card))',
-                borderColor: 'var(--nz-border)',
-              }}
-            >
-              <div className="py-0.5">
+            <div className="flex-1 grid grid-cols-3 gap-1.5 text-center mb-0.5">
+              <div className="py-2 px-1 rounded-[16px] nz-card-soft">
                 <div
                   className="font-display text-[15px] font-extrabold tabular-nums leading-tight"
                   style={{ color: 'var(--nz-text)' }}
@@ -1107,7 +1112,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                           : (displayProfile.posts_count ?? posts.filter((p) => !p.original_post_id).length)
                       )}
                 </div>
-                <div className="text-[10.5px] font-medium mt-0.5" style={{ color: 'var(--nz-text-muted)' }}>
+                <div className="text-[10px] font-semibold mt-0.5" style={{ color: 'var(--nz-text-muted)' }}>
                   Postingan
                 </div>
               </div>
@@ -1115,7 +1120,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 type="button"
                 disabled={isBlockedByTarget}
                 onClick={() => !isBlockedByTarget && openFollowSheet('followers')}
-                className="py-0.5 rounded-[10px] hover:opacity-80 disabled:pointer-events-none nz-press"
+                className="py-2 px-1 rounded-[16px] nz-btn-3d-soft disabled:pointer-events-none"
               >
                 <div
                   className="font-display text-[15px] font-extrabold tabular-nums leading-tight"
@@ -1123,7 +1128,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 >
                   {isBlockedByTarget ? '0' : formatNumber(displayProfile.followers_count || 0)}
                 </div>
-                <div className="text-[10.5px] font-medium mt-0.5" style={{ color: 'var(--nz-text-muted)' }}>
+                <div className="text-[10px] font-semibold mt-0.5" style={{ color: 'var(--nz-text-muted)' }}>
                   Pengikut
                 </div>
               </button>
@@ -1131,7 +1136,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 type="button"
                 disabled={isBlockedByTarget}
                 onClick={() => !isBlockedByTarget && openFollowSheet('following')}
-                className="py-0.5 rounded-[10px] hover:opacity-80 disabled:pointer-events-none nz-press"
+                className="py-2 px-1 rounded-[16px] nz-btn-3d-soft disabled:pointer-events-none"
               >
                 <div
                   className="font-display text-[15px] font-extrabold tabular-nums leading-tight"
@@ -1139,7 +1144,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 >
                   {isBlockedByTarget ? '0' : formatNumber(displayProfile.following_count || 0)}
                 </div>
-                <div className="text-[10.5px] font-medium mt-0.5" style={{ color: 'var(--nz-text-muted)' }}>
+                <div className="text-[10px] font-semibold mt-0.5" style={{ color: 'var(--nz-text-muted)' }}>
                   Mengikuti
                 </div>
               </button>
@@ -1239,14 +1244,14 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             return (
               <div className="mt-2.5">
                 <div
-                  className="relative overflow-hidden p-2.5 rounded-[14px] border flex items-center gap-2.5"
+                  className="relative overflow-hidden p-2.5 rounded-[16px] nz-card-soft flex items-center gap-2.5"
                   style={{
                     background: isThisSong
-                      ? 'color-mix(in srgb, var(--nz-accent) 12%, var(--nz-elevated))'
-                      : 'var(--nz-elevated)',
+                      ? 'color-mix(in srgb, var(--nz-accent) 14%, var(--nz-elevated))'
+                      : undefined,
                     borderColor: isThisSong
-                      ? 'color-mix(in srgb, var(--nz-accent) 38%, var(--nz-border))'
-                      : 'var(--nz-border)',
+                      ? 'color-mix(in srgb, var(--nz-accent) 44%, var(--nz-border))'
+                      : undefined,
                   }}
                 >
                   <button
@@ -1335,7 +1340,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           })()}
         </div>
 
-        {/* Action Buttons */}
+        {/* Action Buttons — Tactile 3D Keycaps */}
         <div className="mt-4 flex items-center gap-2 flex-wrap">
           {isMe ? (
             <>
@@ -1349,26 +1354,18 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   setEditNotice(null);
                   setEditOpen(true);
                 }}
-                className="h-9 px-3.5 rounded-[12px] border text-[12px] font-bold flex items-center gap-1.5 nz-press"
-                style={{
-                  background: 'var(--nz-elevated)',
-                  borderColor: 'var(--nz-border)',
-                  color: 'var(--nz-text)',
-                }}
+                className="h-9.5 px-3.5 rounded-[13px] nz-btn-3d-soft text-[12px] font-bold flex items-center gap-1.5"
+                style={{ color: 'var(--nz-text)' }}
               >
-                <Edit3 className="w-3.5 h-3.5" strokeWidth={1.75} />
+                <Edit3 className="w-3.5 h-3.5" strokeWidth={1.9} />
                 <span>Edit Profil</span>
               </button>
 
               <label
-                className="h-9 px-3.5 rounded-[12px] border text-[12px] font-bold flex items-center gap-1.5 cursor-pointer nz-press"
-                style={{
-                  background: 'var(--nz-elevated)',
-                  borderColor: 'var(--nz-border)',
-                  color: 'var(--nz-text)',
-                }}
+                className="h-9.5 px-3.5 rounded-[13px] nz-btn-3d-soft text-[12px] font-bold flex items-center gap-1.5 cursor-pointer"
+                style={{ color: 'var(--nz-text)' }}
               >
-                <ImagePlus className="w-3.5 h-3.5" strokeWidth={1.75} />
+                <ImagePlus className="w-3.5 h-3.5" strokeWidth={1.9} />
                 <span>{uploadingAvatar ? 'Mengunggah...' : 'Ganti Foto'}</span>
                 <input
                   type="file"
@@ -1388,14 +1385,13 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setMusicPickerOpen(true)}
-                  className="h-9 px-3.5 rounded-[12px] border text-[12px] font-bold flex items-center gap-1.5 nz-press"
+                  className="h-9.5 px-3.5 rounded-[13px] nz-btn-3d-soft text-[12px] font-bold flex items-center gap-1.5"
                   style={{
-                    background: 'color-mix(in srgb, var(--nz-accent) 12%, var(--nz-elevated))',
-                    borderColor: 'color-mix(in srgb, var(--nz-accent) 32%, var(--nz-border))',
+                    borderColor: 'color-mix(in srgb, var(--nz-accent) 42%, var(--nz-border))',
                     color: 'var(--nz-accent-text)',
                   }}
                 >
-                  <Music2 className="w-3.5 h-3.5" strokeWidth={1.9} />
+                  <Music2 className="w-3.5 h-3.5" strokeWidth={2} />
                   <span>Add Lagu</span>
                 </button>
               )}
@@ -1404,14 +1400,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 <button
                   type="button"
                   onClick={() => onOpenTransferCoin(null)}
-                  className="h-9 px-3.5 rounded-[12px] border text-[12px] font-bold flex items-center gap-1.5 nz-press"
-                  style={{
-                    background: 'color-mix(in srgb, var(--nz-accent) 12%, var(--nz-elevated))',
-                    borderColor: 'color-mix(in srgb, var(--nz-accent) 30%, var(--nz-border))',
-                    color: 'var(--nz-accent-text)',
-                  }}
+                  className="h-9.5 px-3.5 rounded-[13px] nz-btn-3d text-[12px] font-bold flex items-center gap-1.5"
                 >
-                  <Send className="w-3.5 h-3.5" strokeWidth={1.85} />
+                  <Send className="w-3.5 h-3.5" strokeWidth={2.1} />
                   <span>Transfer Coin</span>
                 </button>
               )}
@@ -1426,9 +1417,14 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   <button
                     type="button"
                     onClick={onOpenOwnerPanel}
-                    className="h-9 px-3.5 rounded-[12px] border border-[#D4AF37]/55 bg-[#D4AF37]/15 text-[#FFD60A] text-[12px] font-bold flex items-center gap-1.5 nz-press"
+                    className="h-9.5 px-3.5 rounded-[13px] nz-btn-3d-soft text-[#FFD60A] text-[12px] font-bold flex items-center gap-1.5"
+                    style={{
+                      background: 'linear-gradient(180deg, rgba(212,175,55,0.22), rgba(180,83,9,0.26))',
+                      borderColor: 'rgba(212,175,55,0.6)',
+                      color: '#FFD60A',
+                    }}
                   >
-                    <Crown className="w-3.5 h-3.5 text-[#FFD60A]" strokeWidth={2} />
+                    <Crown className="w-3.5 h-3.5 text-[#FFD60A]" strokeWidth={2.1} />
                     <span>Panel Owner</span>
                   </button>
                 )}
@@ -1436,14 +1432,10 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               <button
                 type="button"
                 onClick={() => setSettingsOpen(true)}
-                className="h-9 px-3.5 rounded-[12px] border text-[12px] font-bold flex items-center gap-1.5 nz-press"
-                style={{
-                  background: 'var(--nz-elevated)',
-                  borderColor: 'var(--nz-border)',
-                  color: 'var(--nz-text)',
-                }}
+                className="h-9.5 px-3.5 rounded-[13px] nz-btn-3d-soft text-[12px] font-bold flex items-center gap-1.5"
+                style={{ color: 'var(--nz-text)' }}
               >
-                <Settings className="w-3.5 h-3.5" strokeWidth={1.75} />
+                <Settings className="w-3.5 h-3.5" strokeWidth={1.9} />
                 <span>Pengaturan</span>
               </button>
 
@@ -1455,14 +1447,10 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     setBlockedList(res.players);
                     setBlockedModalOpen(true);
                   }}
-                  className="h-9 px-3.5 rounded-[12px] border text-[12px] font-semibold flex items-center gap-1.5 nz-press"
-                  style={{
-                    background: 'var(--nz-elevated)',
-                    borderColor: 'var(--nz-border)',
-                    color: 'var(--nz-text-muted)',
-                  }}
+                  className="h-9.5 px-3.5 rounded-[13px] nz-btn-3d-soft text-[12px] font-semibold flex items-center gap-1.5"
+                  style={{ color: 'var(--nz-text-muted)' }}
                 >
-                  <Shield className="w-3.5 h-3.5" strokeWidth={1.65} />
+                  <Shield className="w-3.5 h-3.5" strokeWidth={1.8} />
                   <span>Diblokir</span>
                 </button>
               )}
@@ -1475,12 +1463,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     <button
                       type="button"
                       onClick={() => setUnfollowConfirmOpen(true)}
-                      className="h-9 px-4 rounded-[12px] border text-[12px] font-bold nz-press"
-                      style={{
-                        background: 'var(--nz-elevated)',
-                        borderColor: 'var(--nz-border)',
-                        color: 'var(--nz-text-muted)',
-                      }}
+                      className="h-9.5 px-4 rounded-[13px] nz-btn-3d-soft text-[12px] font-bold"
+                      style={{ color: 'var(--nz-text-muted)' }}
                     >
                       Mengikuti
                     </button>
@@ -1488,8 +1472,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     <button
                       type="button"
                       onClick={handleFollow}
-                      className="h-9 px-4 rounded-[12px] text-[12px] font-bold shadow-sm nz-press"
-                      style={{ background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }}
+                      className="h-9.5 px-4 rounded-[13px] nz-btn-3d text-[12px] font-bold"
                     >
                       {displayProfile.follows_me ? 'Ikuti Balik' : 'Ikuti'}
                     </button>
@@ -1504,14 +1487,10 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                       }
                       onOpenChatWith(displayProfile);
                     }}
-                    className="h-9 px-3.5 rounded-[12px] border text-[12px] font-bold flex items-center gap-1.5 nz-press"
-                    style={{
-                      background: 'var(--nz-elevated)',
-                      borderColor: 'var(--nz-border)',
-                      color: 'var(--nz-text)',
-                    }}
+                    className="h-9.5 px-3.5 rounded-[13px] nz-btn-3d-soft text-[12px] font-bold flex items-center gap-1.5"
+                    style={{ color: 'var(--nz-text)' }}
                   >
-                    <MessageCircle className="w-3.5 h-3.5" strokeWidth={1.75} />
+                    <MessageCircle className="w-3.5 h-3.5" strokeWidth={1.9} />
                     <span>Pesan</span>
                   </button>
 
@@ -1519,13 +1498,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     <button
                       type="button"
                       onClick={() => onOpenTransferCoin(displayProfile)}
-                      className="h-9 px-3.5 rounded-[12px] text-[12px] font-bold flex items-center gap-1.5 nz-press"
-                      style={{
-                        background: 'var(--nz-btn-bg)',
-                        color: 'var(--nz-btn-text)',
-                      }}
+                      className="h-9.5 px-3.5 rounded-[13px] nz-btn-3d text-[12px] font-bold flex items-center gap-1.5"
                     >
-                      <Send className="w-3.5 h-3.5" strokeWidth={1.85} />
+                      <Send className="w-3.5 h-3.5" strokeWidth={2} />
                       <span>Transfer Coin</span>
                     </button>
                   )}
@@ -1540,14 +1515,14 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                       setSendGiftInitialId(null);
                       setSendGiftModalOpen(true);
                     }}
-                    className="h-9 px-3.5 rounded-[12px] border text-[12px] font-bold flex items-center gap-1.5 nz-press"
+                    className="h-9.5 px-3.5 rounded-[13px] nz-btn-3d-soft text-[12px] font-bold flex items-center gap-1.5"
                     style={{
-                      background: 'rgba(255, 45, 85, 0.14)',
-                      borderColor: 'rgba(255, 45, 85, 0.45)',
+                      background: 'linear-gradient(180deg, rgba(255,45,85,0.22), rgba(255,45,85,0.12))',
+                      borderColor: 'rgba(255, 45, 85, 0.5)',
                       color: '#FF5C7C',
                     }}
                   >
-                    <Gift className="w-3.5 h-3.5" strokeWidth={1.85} />
+                    <Gift className="w-3.5 h-3.5" strokeWidth={2} />
                     <span>Kirim Gift</span>
                   </button>
                 </>
@@ -1557,9 +1532,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 <button
                   type="button"
                   onClick={handleBlockToggle}
-                  className="h-9 px-3 rounded-[12px] bg-transparent text-[#FF453A] text-[12px] font-semibold flex items-center gap-1 hover:bg-[#FF453A]/10 nz-press"
+                  className="h-9.5 px-3 rounded-[13px] nz-btn-3d-soft text-[#FF453A] text-[12px] font-semibold flex items-center gap-1"
                 >
-                  <Ban className="w-3.5 h-3.5" strokeWidth={1.65} />
+                  <Ban className="w-3.5 h-3.5" strokeWidth={1.8} />
                   <span>{displayProfile.is_blocked_by_me ? 'Buka Blokir' : 'Blokir'}</span>
                 </button>
               )}
@@ -1578,7 +1553,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           : 0;
         const totalGiftCount = receivedGiftCount + totalBagCount;
         return (
-          <div className="mx-3 mt-3 mb-1 p-1 rounded-[16px] border grid grid-cols-3 gap-1" style={{ background: 'var(--nz-card)', borderColor: 'var(--nz-border)' }}>
+          <div className="mx-3 mt-3 mb-1 p-1.5 rounded-[18px] nz-segmented-track grid grid-cols-3 gap-1.5">
             {(
               [
                 { id: 'posts', label: 'Postingan', count: postsCount, icon: LayoutGrid },
@@ -1593,22 +1568,15 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   key={tab.id}
                   type="button"
                   onClick={() => setProfileContentTab(tab.id)}
-                  className="h-9 rounded-[12px] flex items-center justify-center gap-1 text-[12px] font-bold transition-all px-2 whitespace-nowrap nz-press"
-                  style={
-                    active
-                      ? {
-                          background: 'var(--nz-btn-bg)',
-                          color: 'var(--nz-btn-text)',
-                        }
-                      : {
-                          color: 'var(--nz-text-muted)',
-                        }
-                  }
+                  className={`h-9.5 rounded-[13px] flex items-center justify-center gap-1 text-[12px] font-bold transition-all px-2 whitespace-nowrap ${
+                    active ? 'nz-btn-3d' : ''
+                  }`}
+                  style={!active ? { color: 'var(--nz-text-muted)' } : undefined}
                 >
-                  <Icon className="w-3.5 h-3.5 shrink-0" strokeWidth={active ? 2.1 : 1.75} />
+                  <Icon className="w-3.5 h-3.5 shrink-0" strokeWidth={active ? 2.2 : 1.8} />
                   <span className="truncate">{tab.label}</span>
-                  <span className="text-[10.5px] opacity-80 tabular-nums shrink-0">
-                    ({formatNumber(tab.count)})
+                  <span className="text-[10.5px] opacity-85 tabular-nums shrink-0">
+                    {formatNumber(tab.count)}
                   </span>
                 </button>
               );
@@ -2165,16 +2133,23 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           }
           return (
             <div
-              className="py-16 flex flex-col items-center justify-center gap-2 text-center text-[13px]"
+              className="mx-3 mt-3 py-12 px-6 rounded-[24px] nz-surface-card flex flex-col items-center justify-center gap-2 text-center text-[13px]"
               style={{ color: 'var(--nz-text-muted)' }}
             >
               {profileContentTab === 'reposts' ? (
                 <>
-                  <Repeat2 className="w-5 h-5 opacity-70" strokeWidth={1.6} />
-                  <span>Belum ada repost</span>
+                  <Repeat2 className="w-6 h-6 opacity-70" strokeWidth={1.7} />
+                  <span className="font-semibold" style={{ color: 'var(--nz-text)' }}>
+                    Belum ada repost
+                  </span>
                 </>
               ) : (
-                <span>Belum ada postingan</span>
+                <>
+                  <CuteEmptyFeed size={68} />
+                  <span className="font-semibold" style={{ color: 'var(--nz-text)' }}>
+                    Belum ada postingan
+                  </span>
+                </>
               )}
             </div>
           );

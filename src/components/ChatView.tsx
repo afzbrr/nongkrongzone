@@ -45,9 +45,11 @@ import { ChatAppearanceSheet, type ChatAppearanceTargetOption } from './ChatAppe
 import {
   ChatStreakDetailSheet,
   DmHeaderMochiButton,
+  DmRightEdgeStreakPet,
   GroupStreakAboveName,
   MochiStreakPetSvg,
 } from './ChatStreakVisuals';
+import { CuteEmptyChat } from './CuteCharms';
 import { OwnerBadge } from './PlayerBadges';
 import { RichCaption } from './RichCaption';
 import { SwipeToReplyRow } from './SwipeToReplyRow';
@@ -1410,15 +1412,11 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   setReactEmojiPickerMsgId(null);
                   loadConversations();
                 }}
-                className="w-9 h-9 rounded-[12px] border flex items-center justify-center shrink-0 nz-press"
-                style={{
-                  background: 'color-mix(in srgb, var(--nz-card) 85%, transparent)',
-                  borderColor: 'var(--nz-border)',
-                  color: 'var(--nz-text)',
-                }}
+                className="w-9.5 h-9.5 rounded-[13px] nz-btn-3d-soft flex items-center justify-center shrink-0"
+                style={{ color: 'var(--nz-text)' }}
                 aria-label="Kembali ke daftar chat"
               >
-                <ArrowLeft className="w-4 h-4" strokeWidth={1.85} />
+                <ArrowLeft className="w-4 h-4" strokeWidth={2.1} />
               </button>
 
               {activeDmPeer ? (
@@ -1530,7 +1528,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
               ) : null}
             </div>
 
-            <div className="flex items-center gap-0.5 shrink-0 relative">
+            <div className="flex items-center gap-1 shrink-0 relative">
               {activeDmPeer &&
                 !activeDmPeer.has_blocked_me &&
                 activeThreadStreak &&
@@ -1554,11 +1552,11 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setAddMemberOpen(true)}
-                  className="min-w-[40px] min-h-[40px] flex items-center justify-center"
+                  className="w-9.5 h-9.5 rounded-[13px] nz-btn-3d-soft flex items-center justify-center"
                   style={{ color: 'var(--nz-text-muted)' }}
                   aria-label="Tambah anggota grup"
                 >
-                  <UserPlus className="w-[18px] h-[18px]" strokeWidth={1.5} />
+                  <UserPlus className="w-[17px] h-[17px]" strokeWidth={1.9} />
                 </button>
               )}
 
@@ -1570,12 +1568,12 @@ export const ChatView: React.FC<ChatViewProps> = ({
                       setThreadMenuOpen(false);
                       void openAppearanceSheet();
                     }}
-                    className="min-w-[38px] min-h-[38px] flex items-center justify-center rounded-[11px] hover:opacity-80 nz-press"
+                    className="w-9.5 h-9.5 rounded-[13px] nz-btn-3d-soft flex items-center justify-center"
                     style={{ color: activeChatTheme ? activeChatTheme.accentText : 'var(--nz-text-muted)' }}
                     aria-label="Tema dan wallpaper chat"
                     title="Tema & Wallpaper Chat"
                   >
-                    <Palette className="w-[17px] h-[17px]" strokeWidth={1.75} />
+                    <Palette className="w-[17px] h-[17px]" strokeWidth={1.9} />
                   </button>
 
                   <button
@@ -1584,11 +1582,11 @@ export const ChatView: React.FC<ChatViewProps> = ({
                       setConfirmDeleteChatKey(null);
                       setThreadMenuOpen((v) => !v);
                     }}
-                    className="min-w-[40px] min-h-[40px] flex items-center justify-center"
+                    className="w-9.5 h-9.5 rounded-[13px] nz-btn-3d-soft flex items-center justify-center"
                     style={{ color: 'var(--nz-text-muted)' }}
                     aria-label="Opsi obrolan"
                   >
-                    <MoreVertical className="w-[18px] h-[18px]" strokeWidth={1.75} />
+                    <MoreVertical className="w-[17px] h-[17px]" strokeWidth={1.9} />
                   </button>
 
                   {threadMenuOpen && (
@@ -1723,11 +1721,12 @@ export const ChatView: React.FC<ChatViewProps> = ({
             </button>
           )}
 
-          {/* Messages Feed */}
-          <div
-            className="flex-1 overflow-y-auto overflow-x-hidden px-3 py-3.5 flex flex-col gap-2.5"
-            style={feedWallpaperStyle}
-          >
+          {/* Messages Feed + TikTok-style Right-Edge Streak Pet Dock */}
+          <div className="relative flex-1 min-h-0 flex flex-col">
+            <div
+              className="flex-1 overflow-y-auto overflow-x-hidden px-3 py-3.5 flex flex-col gap-2.5"
+              style={feedWallpaperStyle}
+            >
             {loadingThread ? (
               <div className="py-12 text-center text-[13px]" style={{ color: 'var(--nz-text-muted)' }}>
                 Memuat pesan...
@@ -1832,10 +1831,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
                           setSelectedMsgId(next);
                           setReactEmojiPickerMsgId(next);
                         }}
-                        className={`px-3.5 py-2.5 cursor-pointer transition-all border shadow-sm ${
+                        className={`px-3.5 py-2.5 cursor-pointer transition-all nz-bubble-3d ${
                           isMine
-                            ? 'rounded-[20px] rounded-br-[6px]'
-                            : 'rounded-[20px] rounded-bl-[6px]'
+                            ? 'rounded-[22px] rounded-br-[7px]'
+                            : 'rounded-[22px] rounded-bl-[7px]'
                         }`}
                         style={
                           isMine
@@ -2064,6 +2063,29 @@ export const ChatView: React.FC<ChatViewProps> = ({
               </div>
             )}
             <div ref={messagesEndRef} />
+            </div>
+
+            {activeDmPeer &&
+              !activeDmPeer.has_blocked_me &&
+              !threadBlocked &&
+              activeThreadStreak &&
+              (activeThreadStreak.is_active || activeThreadStreak.can_restore) && (
+                <div className="absolute right-1.5 top-[42%] -translate-y-1/2 z-20">
+                  <DmRightEdgeStreakPet
+                    streak={activeThreadStreak}
+                    patBurst={Boolean(patBurstByRoom[activePinKey])}
+                    onClick={() => {
+                      setRestoreStreakError(null);
+                      setStreakSheetTarget({
+                        type: 'dm',
+                        id: activeDmPeer.id,
+                        title: activeDmPeer.name || `@${activeDmPeer.username}`,
+                        peerUsername: activeDmPeer.username,
+                      });
+                    }}
+                  />
+                </div>
+              )}
           </div>
 
           {/* Composer */}
@@ -2272,28 +2294,22 @@ export const ChatView: React.FC<ChatViewProps> = ({
                       type="button"
                       onClick={() => fileInputRef.current?.click()}
                       disabled={uploading || sending}
-                      className="w-9 h-9 rounded-[12px] border flex items-center justify-center shrink-0 nz-press"
-                      style={{
-                        background: 'var(--nz-card)',
-                        borderColor: 'var(--nz-border)',
-                        color: 'var(--nz-text-muted)',
-                      }}
+                      className="w-10 h-10 rounded-[14px] nz-btn-3d-soft flex items-center justify-center shrink-0"
+                      style={{ color: 'var(--nz-text-muted)' }}
                       aria-label="Lampirkan foto atau video"
                     >
-                      <ImagePlus className="w-[17px] h-[17px]" strokeWidth={1.65} />
+                      <ImagePlus className="w-[17px] h-[17px]" strokeWidth={1.9} />
                     </button>
                     <button
                       type="button"
                       onClick={() => setComposerEmojiOpen((v) => !v)}
-                      className="w-9 h-9 rounded-[12px] border flex items-center justify-center shrink-0 nz-press"
-                      style={{
-                        background: composerEmojiOpen ? 'var(--nz-elevated)' : 'var(--nz-card)',
-                        borderColor: composerEmojiOpen ? 'var(--nz-accent)' : 'var(--nz-border)',
-                        color: composerEmojiOpen ? 'var(--nz-accent-text)' : 'var(--nz-text-muted)',
-                      }}
+                      className={`w-10 h-10 rounded-[14px] flex items-center justify-center shrink-0 ${
+                        composerEmojiOpen ? 'nz-btn-3d' : 'nz-btn-3d-soft'
+                      }`}
+                      style={!composerEmojiOpen ? { color: 'var(--nz-text-muted)' } : undefined}
                       aria-label="Pilih emoji iPhone"
                     >
-                      <Smile className="w-[17px] h-[17px]" strokeWidth={1.65} />
+                      <Smile className="w-[17px] h-[17px]" strokeWidth={1.9} />
                     </button>
                     <input
                       ref={composerInputRef}
@@ -2314,7 +2330,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                               ? 'Tambah catatan (opsional)...'
                               : 'Tulis pesan...'
                       }
-                      className="flex-1 min-w-0 border rounded-[18px] px-3.5 py-2 text-[13.5px] focus:outline-none"
+                      className="flex-1 min-w-0 h-10.5 border border-b-2 rounded-[18px] px-3.5 text-[13.5px] focus:outline-none shadow-[inset_0_2px_5px_rgba(0,0,0,0.22)]"
                       style={{
                         background: 'var(--nz-card)',
                         borderColor: 'var(--nz-border)',
@@ -2325,28 +2341,28 @@ export const ChatView: React.FC<ChatViewProps> = ({
                       type="button"
                       onClick={startRecording}
                       disabled={uploading}
-                      className="w-9 h-9 rounded-[12px] border flex items-center justify-center shrink-0 nz-press disabled:opacity-40"
-                      style={{
-                        background: 'var(--nz-card)',
-                        borderColor: 'var(--nz-border)',
-                        color: activeChatTheme?.accentText || 'var(--nz-accent-text)',
-                      }}
+                      className="w-10 h-10 rounded-[14px] nz-btn-3d-soft flex items-center justify-center shrink-0 disabled:opacity-40"
+                      style={{ color: activeChatTheme?.accentText || 'var(--nz-accent-text)' }}
                       aria-label="Rekam pesan suara"
                       title="Rekam pesan suara"
                     >
-                      <Mic className="w-[17px] h-[17px]" strokeWidth={1.75} />
+                      <Mic className="w-[17px] h-[17px]" strokeWidth={1.95} />
                     </button>
                     <button
                       type="submit"
                       disabled={(!text.trim() && !pendingMedia && !pendingAudio) || uploading}
-                      className="w-9 h-9 rounded-[12px] flex items-center justify-center shrink-0 nz-press disabled:opacity-40 shadow-sm"
-                      style={{
-                        background: activeChatTheme?.btnBg || 'var(--nz-btn-bg)',
-                        color: activeChatTheme?.btnText || 'var(--nz-btn-text)',
-                      }}
+                      className="w-10 h-10 rounded-[14px] nz-btn-3d flex items-center justify-center shrink-0 disabled:opacity-40"
+                      style={
+                        activeChatTheme
+                          ? {
+                              background: activeChatTheme.btnBg,
+                              color: activeChatTheme.btnText,
+                            }
+                          : undefined
+                      }
                       aria-label="Kirim pesan"
                     >
-                      <Send className="w-4 h-4" strokeWidth={1.9} />
+                      <Send className="w-4 h-4" strokeWidth={2.2} />
                     </button>
                   </div>
                 </>
@@ -2448,24 +2464,20 @@ export const ChatView: React.FC<ChatViewProps> = ({
           color: 'var(--nz-text)',
         }}
       >
-        {/* Top Bar */}
+        {/* Top 3D Bar */}
         <div
-          className="h-14 px-3 border-b flex items-center justify-between shrink-0 nz-glass-bar"
+          className="h-[56px] px-3.5 border-b flex items-center justify-between shrink-0 nz-glass-bar"
           style={{ borderColor: 'var(--nz-border)' }}
         >
           <div className="flex items-center gap-2.5">
             <button
               type="button"
               onClick={onClose}
-              className="w-9 h-9 rounded-[12px] border flex items-center justify-center nz-press"
-              style={{
-                background: 'color-mix(in srgb, var(--nz-card) 85%, transparent)',
-                borderColor: 'var(--nz-border)',
-                color: 'var(--nz-text)',
-              }}
+              className="w-10 h-10 rounded-[14px] nz-btn-3d-soft flex items-center justify-center"
+              style={{ color: 'var(--nz-text)' }}
               aria-label="Tutup chat"
             >
-              <ArrowLeft className="w-4 h-4" strokeWidth={1.85} />
+              <ArrowLeft className="w-4 h-4" strokeWidth={2.1} />
             </button>
             <h2
               className="font-display text-[17px] font-bold tracking-[-0.025em]"
@@ -2481,68 +2493,46 @@ export const ChatView: React.FC<ChatViewProps> = ({
               onClick={() => {
                 void openAppearanceSheet();
               }}
-              className="w-9 h-9 rounded-[12px] border flex items-center justify-center nz-press"
-              style={{
-                background: 'color-mix(in srgb, var(--nz-card) 85%, transparent)',
-                borderColor: 'var(--nz-border)',
-                color: 'var(--nz-accent-text)',
-              }}
+              className="w-10 h-10 rounded-[14px] nz-btn-3d-soft flex items-center justify-center"
+              style={{ color: 'var(--nz-accent-text)' }}
               aria-label="Tema dan wallpaper chat"
               title="Tema & Wallpaper Chat"
             >
-              <Palette className="w-[17px] h-[17px]" strokeWidth={1.75} />
+              <Palette className="w-[17px] h-[17px]" strokeWidth={1.95} />
             </button>
             <button
               type="button"
               onClick={() => setNewDmOpen(true)}
-              className="w-9 h-9 rounded-[12px] border flex items-center justify-center nz-press"
-              style={{
-                background: 'color-mix(in srgb, var(--nz-card) 85%, transparent)',
-                borderColor: 'var(--nz-border)',
-                color: 'var(--nz-text)',
-              }}
+              className="w-10 h-10 rounded-[14px] nz-btn-3d-soft flex items-center justify-center"
+              style={{ color: 'var(--nz-text)' }}
               aria-label="Chat baru"
             >
-              <MessageSquarePlus className="w-[17px] h-[17px]" strokeWidth={1.75} />
+              <MessageSquarePlus className="w-[17px] h-[17px]" strokeWidth={1.95} />
             </button>
             <button
               type="button"
               onClick={() => setNewGroupOpen(true)}
-              className="w-9 h-9 rounded-[12px] border flex items-center justify-center nz-press"
-              style={{
-                background: 'color-mix(in srgb, var(--nz-card) 85%, transparent)',
-                borderColor: 'var(--nz-border)',
-                color: 'var(--nz-text)',
-              }}
+              className="w-10 h-10 rounded-[14px] nz-btn-3d-soft flex items-center justify-center"
+              style={{ color: 'var(--nz-text)' }}
               aria-label="Buat grup baru"
             >
-              <Users className="w-[17px] h-[17px]" strokeWidth={1.75} />
+              <Users className="w-[17px] h-[17px]" strokeWidth={1.95} />
             </button>
           </div>
         </div>
 
-        {/* Segmented Filter Tabs */}
+        {/* 3D Segmented Filter Tabs */}
         <div className="px-3 pt-2.5 pb-1.5">
-          <div
-            className="grid grid-cols-3 gap-1 p-1 rounded-[14px] border"
-            style={{ background: 'var(--nz-card)', borderColor: 'var(--nz-border)' }}
-          >
+          <div className="grid grid-cols-3 gap-1.5 p-1.5 rounded-[18px] nz-segmented-track">
             {(['all', 'dm', 'group'] as const).map((tab) => (
               <button
                 key={tab}
                 type="button"
                 onClick={() => setFilterTab(tab)}
-                className="h-8 rounded-[10px] text-[12px] font-semibold transition-all nz-press"
-                style={
-                  filterTab === tab
-                    ? {
-                        background: 'var(--nz-btn-bg)',
-                        color: 'var(--nz-btn-text)',
-                      }
-                    : {
-                        color: 'var(--nz-text-muted)',
-                      }
-                }
+                className={`h-9 rounded-[12px] text-[12px] font-bold transition-all ${
+                  filterTab === tab ? 'nz-btn-3d' : ''
+                }`}
+                style={filterTab !== tab ? { color: 'var(--nz-text-muted)' } : undefined}
               >
                 {tab === 'all' ? 'Semua' : tab === 'dm' ? 'Pribadi' : 'Grup'}
               </button>
@@ -2558,16 +2548,16 @@ export const ChatView: React.FC<ChatViewProps> = ({
             </div>
           ) : filteredConversations.length === 0 ? (
             <div
-              className="mt-4 py-16 px-6 rounded-[22px] nz-surface-card text-center flex flex-col items-center gap-2.5"
+              className="mt-4 py-14 px-6 rounded-[24px] nz-surface-card text-center flex flex-col items-center gap-2.5"
               style={{ color: 'var(--nz-text-muted)' }}
             >
-              <div
-                className="w-12 h-12 rounded-2xl border flex items-center justify-center"
-                style={{ background: 'var(--nz-elevated)', borderColor: 'var(--nz-border)' }}
-              >
-                <MessageSquarePlus className="w-5 h-5" strokeWidth={1.6} />
+              <CuteEmptyChat size={76} />
+              <div className="font-display text-[14.5px] font-bold" style={{ color: 'var(--nz-text)' }}>
+                Belum ada obrolan
               </div>
-              <p className="text-[13px] font-medium">Belum ada obrolan</p>
+              <p className="text-[12px] max-w-[230px]">
+                Mulai chat pribadi atau bikin grup bareng teman untuk nyalain streak api!
+              </p>
             </div>
           ) : (
             filteredConversations.map((item) => {
@@ -2601,14 +2591,14 @@ export const ChatView: React.FC<ChatViewProps> = ({
                       else if (item.type === 'group' && item.group) openGroup(item.group);
                     }
                   }}
-                  className="relative w-full px-3.5 py-3 rounded-[18px] border flex items-center gap-3 text-left nz-press cursor-pointer"
+                  className="relative w-full px-3.5 py-3 rounded-[22px] nz-surface-card flex items-center gap-3 text-left nz-press cursor-pointer"
                   style={{
                     borderColor: isPinned
-                      ? 'color-mix(in srgb, var(--nz-accent) 32%, var(--nz-border))'
-                      : 'var(--nz-border)',
+                      ? 'color-mix(in srgb, var(--nz-accent) 44%, var(--nz-border))'
+                      : undefined,
                     background: isPinned
-                      ? 'color-mix(in srgb, var(--nz-elevated) 55%, var(--nz-card))'
-                      : 'var(--nz-card)',
+                      ? 'color-mix(in srgb, var(--nz-accent) 10%, var(--nz-card))'
+                      : undefined,
                   }}
                 >
                   {item.type === 'dm' ? (

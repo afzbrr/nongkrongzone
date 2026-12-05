@@ -261,13 +261,13 @@ const PostCardComponent: React.FC<PostCardProps> = ({
         <button
           type="button"
           onClick={() => void audioController.toggle(trackKey, cleanUrl)}
-          className="relative overflow-hidden w-full px-2.5 py-2 rounded-[12px] border flex items-center gap-2.5 text-left transition-colors nz-press"
+          className="relative overflow-hidden w-full px-3 py-2 rounded-[14px] nz-btn-3d-soft flex items-center gap-2.5 text-left"
           style={{
             background: isActive
-              ? 'color-mix(in srgb, var(--nz-accent) 10%, var(--nz-elevated))'
-              : 'color-mix(in srgb, var(--nz-elevated) 72%, var(--nz-card))',
+              ? 'color-mix(in srgb, var(--nz-accent) 14%, var(--nz-elevated))'
+              : 'color-mix(in srgb, var(--nz-elevated) 84%, var(--nz-card))',
             borderColor: isActive
-              ? 'color-mix(in srgb, var(--nz-accent) 36%, var(--nz-border))'
+              ? 'color-mix(in srgb, var(--nz-accent) 45%, var(--nz-border))'
               : 'var(--nz-border)',
           }}
           aria-label={isPlaying ? 'Jeda lagu postingan' : 'Putar lagu postingan'}
@@ -340,7 +340,7 @@ const PostCardComponent: React.FC<PostCardProps> = ({
       className={
         variant === 'embedded'
           ? 'w-full'
-          : 'w-[calc(100%-24px)] mx-auto my-2.5 rounded-[22px] nz-surface-card overflow-hidden'
+          : 'w-[calc(100%-24px)] mx-auto my-3 rounded-[24px] nz-surface-card overflow-hidden transition-shadow'
       }
       style={variant === 'embedded' ? { background: 'transparent' } : undefined}
     >
@@ -675,7 +675,10 @@ const PostCardComponent: React.FC<PostCardProps> = ({
           )}
           {orig.media_urls && orig.media_urls.length > 0 && (
             <div className="px-3.5 pb-1">
-              <div className="relative rounded-[16px] overflow-hidden border" style={{ borderColor: 'var(--nz-border)' }}>
+              <div
+                className="relative rounded-[18px] overflow-hidden border border-b-[3px] shadow-md"
+                style={{ borderColor: 'var(--nz-border)' }}
+              >
                 <PostMedia mediaUrls={orig.media_urls} mediaType={orig.media_type} />
                 {renderMediaSpeakerOverlay(orig)}
               </div>
@@ -769,7 +772,10 @@ const PostCardComponent: React.FC<PostCardProps> = ({
           )}
           {post.media_urls && post.media_urls.length > 0 && (
             <div className="px-3.5 pb-1">
-              <div className="relative rounded-[16px] overflow-hidden border" style={{ borderColor: 'var(--nz-border)' }}>
+              <div
+                className="relative rounded-[18px] overflow-hidden border border-b-[3px] shadow-md"
+                style={{ borderColor: 'var(--nz-border)' }}
+              >
                 <PostMedia mediaUrls={post.media_urls} mediaType={post.media_type} />
                 {renderMediaSpeakerOverlay(post)}
               </div>
@@ -784,29 +790,34 @@ const PostCardComponent: React.FC<PostCardProps> = ({
         </>
       )}
 
-      {/* Action Bar */}
+      {/* Action Bar — 3D tactile mini keycaps */}
       <div
-        className="mx-3.5 mt-2 mb-2.5 pt-2 border-t flex items-center justify-between gap-1"
-        style={{ borderColor: 'color-mix(in srgb, var(--nz-border) 65%, transparent)' }}
+        className="mx-3.5 mt-2 mb-3 pt-2.5 border-t flex items-center justify-between gap-1.5"
+        style={{ borderColor: 'color-mix(in srgb, var(--nz-border) 60%, transparent)' }}
       >
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-1.5">
           <button
             type="button"
             onClick={() => onToggleLike(post)}
-            className="min-h-[38px] px-2.5 rounded-[12px] flex items-center gap-1.5 nz-press"
+            className={`min-h-[36px] px-2.5 rounded-[13px] flex items-center gap-1.5 ${
+              post.liked_by_me ? 'nz-btn-3d-soft' : 'nz-btn-3d-soft'
+            }`}
             style={{
-              background: post.liked_by_me ? 'rgba(255, 69, 58, 0.14)' : 'transparent',
+              background: post.liked_by_me
+                ? 'linear-gradient(180deg, rgba(255,69,58,0.22), rgba(255,69,58,0.12))'
+                : undefined,
+              borderColor: post.liked_by_me ? 'rgba(255,69,58,0.48)' : undefined,
               color: post.liked_by_me ? '#FF453A' : 'var(--nz-text-muted)',
             }}
             aria-label="Suka"
           >
             <Heart
-              className={`w-[18px] h-[18px] transition-transform ${
-                post.liked_by_me ? 'fill-[#FF453A] text-[#FF453A] scale-110' : ''
+              className={`w-[17px] h-[17px] transition-transform ${
+                post.liked_by_me ? 'fill-[#FF453A] text-[#FF453A] nz-heart-pop' : ''
               }`}
-              strokeWidth={1.75}
+              strokeWidth={1.9}
             />
-            <span className="text-[12px] font-semibold tabular-nums">
+            <span className="text-[12px] font-bold tabular-nums">
               {formatNumber(post.likes_count)}
             </span>
           </button>
@@ -814,12 +825,12 @@ const PostCardComponent: React.FC<PostCardProps> = ({
           <button
             type="button"
             onClick={() => onOpenComments(post)}
-            className="min-h-[38px] px-2.5 rounded-[12px] flex items-center gap-1.5 nz-press hover:bg-white/5"
+            className="min-h-[36px] px-2.5 rounded-[13px] nz-btn-3d-soft flex items-center gap-1.5"
             style={{ color: 'var(--nz-text-muted)' }}
             aria-label="Komentar"
           >
-            <MessageCircle className="w-[18px] h-[18px]" strokeWidth={1.75} />
-            <span className="text-[12px] font-semibold tabular-nums">
+            <MessageCircle className="w-[17px] h-[17px]" strokeWidth={1.9} />
+            <span className="text-[12px] font-bold tabular-nums">
               {formatNumber(post.comments_count)}
             </span>
           </button>
@@ -827,29 +838,32 @@ const PostCardComponent: React.FC<PostCardProps> = ({
           <button
             type="button"
             onClick={() => setRepostOpen((v) => !v)}
-            className="min-h-[38px] px-2.5 rounded-[12px] flex items-center gap-1.5 nz-press hover:bg-white/5"
-            style={{
-              background: repostOpen ? 'color-mix(in srgb, var(--nz-accent) 14%, transparent)' : 'transparent',
-              color: repostOpen ? 'var(--nz-accent-text)' : 'var(--nz-text-muted)',
-            }}
+            className={`min-h-[36px] px-2.5 rounded-[13px] flex items-center gap-1.5 ${
+              repostOpen ? 'nz-btn-3d' : 'nz-btn-3d-soft'
+            }`}
+            style={
+              !repostOpen
+                ? { color: 'var(--nz-text-muted)' }
+                : undefined
+            }
             aria-label="Repost"
           >
-            <Repeat2 className="w-[18px] h-[18px]" strokeWidth={1.75} />
+            <Repeat2 className="w-[17px] h-[17px]" strokeWidth={1.9} />
             <span className="text-[12px] font-semibold">Repost</span>
           </button>
         </div>
 
-        <div className="flex items-center gap-0.5 shrink-0">
+        <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
             onClick={handleOpenViewers}
-            className="min-h-[38px] px-2.5 rounded-[12px] flex items-center gap-1 nz-press hover:bg-white/5"
+            className="min-h-[36px] px-2.5 rounded-[13px] nz-btn-3d-soft flex items-center gap-1"
             style={{ color: 'var(--nz-text-muted)' }}
             aria-label={`Dilihat ${formatNumber(viewsCount)} kali`}
             title={canInspectViewers ? 'Lihat siapa saja yang melihat postingan' : 'Jumlah tayangan'}
           >
-            <Eye className="w-[16px] h-[16px]" strokeWidth={1.7} />
-            <span className="text-[12px] font-semibold tabular-nums">
+            <Eye className="w-[15px] h-[15px]" strokeWidth={1.85} />
+            <span className="text-[12px] font-bold tabular-nums">
               {formatNumber(viewsCount)}
             </span>
           </button>
@@ -866,10 +880,10 @@ const PostCardComponent: React.FC<PostCardProps> = ({
                 await onDeletePost(post.id);
               }}
               onBlur={() => setConfirmDelete(false)}
-              className="min-h-[38px] px-2.5 rounded-[12px] flex items-center gap-1 text-[12px] font-semibold text-[#FF453A] nz-press hover:bg-[#FF453A]/10"
+              className="min-h-[36px] px-2.5 rounded-[13px] nz-btn-3d-soft flex items-center gap-1 text-[12px] font-semibold text-[#FF453A]"
               aria-label="Hapus postingan"
             >
-              <Trash2 className="w-[15px] h-[15px]" strokeWidth={1.75} />
+              <Trash2 className="w-[14px] h-[14px]" strokeWidth={1.9} />
               <span>{confirmDelete ? 'Yakin?' : 'Hapus'}</span>
             </button>
           )}
@@ -888,7 +902,7 @@ const PostCardComponent: React.FC<PostCardProps> = ({
             value={repostCaption}
             onChange={(e) => setRepostCaption(e.target.value)}
             placeholder="Tambahkan catatan repost (opsional)..."
-            className="w-full border rounded-[10px] px-3 py-2 text-[13px] focus:outline-none"
+            className="w-full border rounded-[12px] px-3 py-2 text-[13px] focus:outline-none shadow-[inset_0_2px_5px_rgba(0,0,0,0.2)]"
             style={{
               background: 'var(--nz-card)',
               borderColor: 'var(--nz-border)',
@@ -899,7 +913,7 @@ const PostCardComponent: React.FC<PostCardProps> = ({
             <button
               type="button"
               onClick={() => setRepostOpen(false)}
-              className="px-3 py-1.5 text-[12px]"
+              className="px-3.5 py-1.5 rounded-[11px] nz-btn-3d-soft text-[12px] font-semibold"
               style={{ color: 'var(--nz-text-muted)' }}
             >
               Batal
@@ -907,8 +921,7 @@ const PostCardComponent: React.FC<PostCardProps> = ({
             <button
               type="submit"
               disabled={submittingRepost}
-              className="px-4 py-1.5 rounded-full text-[12px] font-semibold hover:opacity-90 disabled:opacity-50"
-              style={{ background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }}
+              className="px-4 py-1.5 rounded-[11px] nz-btn-3d text-[12px] font-bold disabled:opacity-50"
             >
               {submittingRepost ? 'Mengirim...' : 'Posting Ulang'}
             </button>

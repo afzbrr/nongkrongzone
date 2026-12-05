@@ -459,25 +459,20 @@ export const CreateModal: React.FC<CreateModalProps> = ({
 
         {/* Header */}
         <div
-          className="px-4 h-14 border-b flex items-center justify-between shrink-0 nz-glass-bar"
+          className="px-4 h-[56px] border-b flex items-center justify-between shrink-0 nz-glass-bar"
           style={{ borderColor: 'var(--nz-border)' }}
         >
-          <div
-            className="flex items-center gap-1 p-1 rounded-[14px] border"
-            style={{ background: 'var(--nz-elevated)', borderColor: 'var(--nz-border)' }}
-          >
+          <div className="flex items-center gap-1.5 p-1.5 rounded-[17px] nz-segmented-track">
             <button
               type="button"
               onClick={() => {
                 setError(null);
                 setMode('post');
               }}
-              className="px-3.5 py-1.5 text-[12px] font-bold rounded-[10px] transition-all nz-press"
-              style={
-                mode === 'post'
-                  ? { background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }
-                  : { color: 'var(--nz-text-muted)' }
-              }
+              className={`px-4 py-1.5 text-[12px] font-bold rounded-[12px] transition-all ${
+                mode === 'post' ? 'nz-btn-3d' : ''
+              }`}
+              style={mode !== 'post' ? { color: 'var(--nz-text-muted)' } : undefined}
             >
               Postingan
             </button>
@@ -487,12 +482,10 @@ export const CreateModal: React.FC<CreateModalProps> = ({
                 setError(null);
                 setMode('story');
               }}
-              className="px-3.5 py-1.5 text-[12px] font-bold rounded-[10px] transition-all nz-press"
-              style={
-                mode === 'story'
-                  ? { background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }
-                  : { color: 'var(--nz-text-muted)' }
-              }
+              className={`px-4 py-1.5 text-[12px] font-bold rounded-[12px] transition-all ${
+                mode === 'story' ? 'nz-btn-3d' : ''
+              }`}
+              style={mode !== 'story' ? { color: 'var(--nz-text-muted)' } : undefined}
             >
               Story
             </button>
@@ -501,15 +494,11 @@ export const CreateModal: React.FC<CreateModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="w-9 h-9 rounded-[12px] border flex items-center justify-center nz-press"
-            style={{
-              background: 'var(--nz-elevated)',
-              borderColor: 'var(--nz-border)',
-              color: 'var(--nz-text-muted)',
-            }}
+            className="w-10 h-10 rounded-[14px] nz-btn-3d-soft flex items-center justify-center"
+            style={{ color: 'var(--nz-text-muted)' }}
             aria-label="Tutup"
           >
-            <X className="w-4 h-4" strokeWidth={2} />
+            <X className="w-4 h-4" strokeWidth={2.2} />
           </button>
         </div>
 
@@ -523,13 +512,7 @@ export const CreateModal: React.FC<CreateModalProps> = ({
 
             {mode === 'post' ? (
               <>
-                <div
-                  className="rounded-[20px] border p-3.5 flex flex-col gap-2.5"
-                  style={{
-                    background: 'color-mix(in srgb, var(--nz-elevated) 72%, var(--nz-card))',
-                    borderColor: 'var(--nz-border)',
-                  }}
-                >
+                <div className="rounded-[22px] nz-card-soft p-3.5 flex flex-col gap-2.5">
                   <div className="flex items-center gap-2.5">
                     <Avatar player={currentUser} size={36} />
                     <div className="min-w-0">
@@ -561,12 +544,10 @@ export const CreateModal: React.FC<CreateModalProps> = ({
                     <button
                       type="button"
                       onClick={() => setPostEmojiOpen((v) => !v)}
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[11px] border text-[11.5px] font-semibold nz-press"
-                      style={{
-                        background: postEmojiOpen ? 'var(--nz-btn-bg)' : 'var(--nz-card)',
-                        color: postEmojiOpen ? 'var(--nz-btn-text)' : 'var(--nz-text)',
-                        borderColor: 'var(--nz-border)',
-                      }}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[12px] text-[11.5px] font-bold ${
+                        postEmojiOpen ? 'nz-btn-3d' : 'nz-btn-3d-soft'
+                      }`}
+                      style={!postEmojiOpen ? { color: 'var(--nz-text)' } : undefined}
                     >
                       <Smile className="w-3.5 h-3.5" />
                       <span>Emoji iPhone</span>
@@ -638,23 +619,12 @@ export const CreateModal: React.FC<CreateModalProps> = ({
                         key={item.id}
                         type="button"
                         onClick={() => handleSelectPostKind(item.id)}
-                        className="h-11 rounded-[14px] border text-[12.5px] font-bold flex items-center justify-center gap-1.5 transition-all nz-press"
-                        style={
-                          active
-                            ? {
-                                background: 'var(--nz-btn-bg)',
-                                color: 'var(--nz-btn-text)',
-                                borderColor: 'transparent',
-                                boxShadow: '0 8px 18px -10px var(--nz-accent)',
-                              }
-                            : {
-                                background: 'var(--nz-elevated)',
-                                borderColor: 'var(--nz-border)',
-                                color: 'var(--nz-text)',
-                              }
-                        }
+                        className={`h-11 rounded-[15px] text-[12.5px] font-bold flex items-center justify-center gap-1.5 transition-all ${
+                          active ? 'nz-btn-3d' : 'nz-btn-3d-soft'
+                        }`}
+                        style={!active ? { color: 'var(--nz-text)' } : undefined}
                       >
-                        <Icon className="w-4 h-4" strokeWidth={active ? 2 : 1.75} />
+                        <Icon className="w-4 h-4" strokeWidth={active ? 2.15 : 1.85} />
                         <span>{item.label}</span>
                       </button>
                     );
@@ -662,41 +632,31 @@ export const CreateModal: React.FC<CreateModalProps> = ({
                 </div>
 
                 {(postKind === 'image' || postKind === 'video') && (
-                  <div
-                    className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-[16px] border"
-                    style={{ background: 'var(--nz-elevated)', borderColor: 'var(--nz-border)' }}
-                  >
+                  <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-[18px] nz-card-soft">
                     <span className="text-[12px] font-semibold" style={{ color: 'var(--nz-text-muted)' }}>
                       Posisi Teks
                     </span>
-                    <div
-                      className="inline-flex items-center gap-1 p-1 rounded-[12px] border"
-                      style={{ background: 'var(--nz-card)', borderColor: 'var(--nz-border)' }}
-                    >
+                    <div className="inline-flex items-center gap-1.5 p-1 rounded-[13px] nz-segmented-track">
                       <button
                         type="button"
                         onClick={() => setTextPosition('top')}
-                        className="h-7 px-2.5 rounded-[8px] text-[11.5px] font-bold inline-flex items-center gap-1 transition-all nz-press"
-                        style={
-                          textPosition === 'top'
-                            ? { background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }
-                            : { color: 'var(--nz-text-muted)' }
-                        }
+                        className={`h-7.5 px-2.5 rounded-[9px] text-[11.5px] font-bold inline-flex items-center gap-1 transition-all ${
+                          textPosition === 'top' ? 'nz-btn-3d' : ''
+                        }`}
+                        style={textPosition !== 'top' ? { color: 'var(--nz-text-muted)' } : undefined}
                       >
-                        <ArrowUp className="w-3.5 h-3.5" strokeWidth={2} />
+                        <ArrowUp className="w-3.5 h-3.5" strokeWidth={2.1} />
                         <span>Di Atas</span>
                       </button>
                       <button
                         type="button"
                         onClick={() => setTextPosition('bottom')}
-                        className="h-7 px-2.5 rounded-[8px] text-[11.5px] font-bold inline-flex items-center gap-1 transition-all nz-press"
-                        style={
-                          textPosition === 'bottom'
-                            ? { background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }
-                            : { color: 'var(--nz-text-muted)' }
-                        }
+                        className={`h-7.5 px-2.5 rounded-[9px] text-[11.5px] font-bold inline-flex items-center gap-1 transition-all ${
+                          textPosition === 'bottom' ? 'nz-btn-3d' : ''
+                        }`}
+                        style={textPosition !== 'bottom' ? { color: 'var(--nz-text-muted)' } : undefined}
                       >
-                        <ArrowDown className="w-3.5 h-3.5" strokeWidth={2} />
+                        <ArrowDown className="w-3.5 h-3.5" strokeWidth={2.1} />
                         <span>Di Bawah</span>
                       </button>
                     </div>
@@ -987,23 +947,12 @@ export const CreateModal: React.FC<CreateModalProps> = ({
                         key={item.id}
                         type="button"
                         onClick={() => handleSelectStoryKind(item.id)}
-                        className="h-11 rounded-[14px] border text-[12.5px] font-bold flex items-center justify-center gap-1.5 transition-all nz-press"
-                        style={
-                          active
-                            ? {
-                                background: 'var(--nz-btn-bg)',
-                                color: 'var(--nz-btn-text)',
-                                borderColor: 'transparent',
-                                boxShadow: '0 8px 18px -10px var(--nz-accent)',
-                              }
-                            : {
-                                background: 'var(--nz-elevated)',
-                                borderColor: 'var(--nz-border)',
-                                color: 'var(--nz-text)',
-                              }
-                        }
+                        className={`h-11 rounded-[15px] text-[12.5px] font-bold flex items-center justify-center gap-1.5 transition-all ${
+                          active ? 'nz-btn-3d' : 'nz-btn-3d-soft'
+                        }`}
+                        style={!active ? { color: 'var(--nz-text)' } : undefined}
                       >
-                        <Icon className="w-4 h-4" strokeWidth={active ? 2 : 1.75} />
+                        <Icon className="w-4 h-4" strokeWidth={active ? 2.15 : 1.85} />
                         <span>{item.label}</span>
                       </button>
                     );
@@ -1354,20 +1303,10 @@ export const CreateModal: React.FC<CreateModalProps> = ({
                           key={opt.hours}
                           type="button"
                           onClick={() => setDurationHours(opt.hours)}
-                          className="h-9 rounded-[12px] border text-[12px] font-bold transition-all nz-press"
-                          style={
-                            active
-                              ? {
-                                  background: 'var(--nz-btn-bg)',
-                                  color: 'var(--nz-btn-text)',
-                                  borderColor: 'transparent',
-                                }
-                              : {
-                                  background: 'var(--nz-elevated)',
-                                  borderColor: 'var(--nz-border)',
-                                  color: 'var(--nz-text)',
-                                }
-                          }
+                          className={`h-9.5 rounded-[13px] text-[12px] font-bold transition-all ${
+                            active ? 'nz-btn-3d' : 'nz-btn-3d-soft'
+                          }`}
+                          style={!active ? { color: 'var(--nz-text)' } : undefined}
                         >
                           {opt.label}
                         </button>
@@ -1479,20 +1418,15 @@ export const CreateModal: React.FC<CreateModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="h-11 px-4 rounded-[14px] border text-[13px] font-semibold nz-press"
-              style={{
-                background: 'var(--nz-elevated)',
-                borderColor: 'var(--nz-border)',
-                color: 'var(--nz-text-muted)',
-              }}
+              className="h-11 px-4 rounded-[14px] nz-btn-3d-soft text-[13px] font-semibold"
+              style={{ color: 'var(--nz-text-muted)' }}
             >
               Batal
             </button>
             <button
               type="submit"
               disabled={submitting || uploading}
-              className="h-11 px-6 rounded-[14px] text-[13px] font-bold hover:opacity-95 disabled:opacity-40 shadow-md nz-press"
-              style={{ background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }}
+              className="h-11 px-6 rounded-[14px] nz-btn-3d text-[13px] font-bold disabled:opacity-40"
             >
               {submitting ? 'Memproses...' : mode === 'post' ? 'Bagikan' : 'Terbitkan Story'}
             </button>

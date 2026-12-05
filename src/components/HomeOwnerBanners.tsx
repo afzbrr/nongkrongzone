@@ -69,29 +69,33 @@ export const HomeOwnerBanners: React.FC<HomeOwnerBannersProps> = ({
   }
 
   return (
-    <div className="mx-3 mt-1.5 flex flex-col gap-1">
+    <div className="mx-3 mt-2 flex flex-col gap-1.5">
       {/* Slim Dismissible Broadcast Bars */}
       {activeBroadcasts.map((bc) => (
         <div
           key={bc.id}
-          className="px-2.5 py-1.5 rounded-[10px] border flex items-center justify-between gap-2"
+          className="px-3.5 py-2.5 rounded-[18px] nz-surface-card flex items-center justify-between gap-2"
           style={{
-            background: 'var(--nz-card)',
-            borderColor: 'var(--nz-accent)',
+            background: 'color-mix(in srgb, var(--nz-accent) 12%, var(--nz-card))',
+            borderColor: 'color-mix(in srgb, var(--nz-accent) 46%, var(--nz-border))',
           }}
         >
-          <div className="flex items-center gap-1.5 min-w-0 flex-1">
-            <Megaphone
-              className="w-3.5 h-3.5 shrink-0"
-              style={{ color: 'var(--nz-accent)' }}
-              strokeWidth={2}
-            />
+          <div className="flex items-center gap-2 min-w-0 flex-1">
+            <span
+              className="w-6 h-6 rounded-[9px] flex items-center justify-center shrink-0"
+              style={{
+                background: 'color-mix(in srgb, var(--nz-accent) 18%, var(--nz-elevated))',
+                color: 'var(--nz-accent-text)',
+              }}
+            >
+              <Megaphone className="w-3.5 h-3.5" strokeWidth={2} />
+            </span>
             <p
-              className="text-[11.5px] leading-snug line-clamp-2 break-words min-w-0"
+              className="text-[12px] leading-snug line-clamp-2 break-words min-w-0"
               style={{ color: 'var(--nz-text)' }}
             >
               <span
-                className="font-bold uppercase tracking-wider text-[9.5px] mr-1.5"
+                className="font-bold uppercase tracking-wider text-[10px] mr-1.5"
                 style={{ color: 'var(--nz-accent-text)' }}
               >
                 {bc.title || 'Broadcast'}
@@ -108,7 +112,7 @@ export const HomeOwnerBanners: React.FC<HomeOwnerBannersProps> = ({
           <button
             type="button"
             onClick={() => setDismissedIds((prev) => ({ ...prev, [bc.id]: true }))}
-            className="w-5 h-5 flex items-center justify-center shrink-0 opacity-70 hover:opacity-100"
+            className="w-6 h-6 rounded-full flex items-center justify-center shrink-0 opacity-70 hover:opacity-100 nz-press"
             style={{ color: 'var(--nz-text-muted)' }}
             aria-label="Tutup broadcast"
           >
@@ -135,10 +139,11 @@ export const HomeOwnerBanners: React.FC<HomeOwnerBannersProps> = ({
         return (
           <div
             key={gw.id}
-            className="px-2.5 py-1.5 rounded-[10px] border flex flex-col gap-1"
+            className="px-3 py-2 rounded-[16px] nz-surface-card flex flex-col gap-1"
             style={{
-              background: 'var(--nz-card)',
-              borderColor: !isWaiting && !isFull ? 'var(--nz-accent)' : 'var(--nz-border)',
+              borderColor: !isWaiting && !isFull
+                ? 'color-mix(in srgb, var(--nz-accent) 45%, var(--nz-border))'
+                : 'var(--nz-border)',
             }}
           >
             <div className="flex items-center justify-between gap-2">
@@ -232,12 +237,8 @@ export const HomeOwnerBanners: React.FC<HomeOwnerBannersProps> = ({
                 <button
                   type="button"
                   onClick={onOpenOwnerPanel}
-                  className="h-6 px-2.5 rounded-lg border text-[10.5px] font-semibold shrink-0 whitespace-nowrap hover:opacity-90 tabular-nums"
-                  style={{
-                    background: 'var(--nz-elevated)',
-                    borderColor: 'var(--nz-border)',
-                    color: 'var(--nz-accent-text)',
-                  }}
+                  className="h-7 px-2.5 rounded-[10px] nz-btn-3d-soft text-[10.5px] font-bold shrink-0 whitespace-nowrap tabular-nums"
+                  style={{ color: 'var(--nz-accent-text)' }}
                 >
                   {gw.claimed_count}/{gw.max_winners} Klaim
                 </button>
@@ -298,8 +299,7 @@ export const HomeOwnerBanners: React.FC<HomeOwnerBannersProps> = ({
                       setClaimingId(null);
                     }
                   }}
-                  className="h-6 px-2.5 rounded-lg text-[10.5px] font-bold inline-flex items-center gap-1 shrink-0 whitespace-nowrap hover:opacity-90 active:scale-[0.97] disabled:opacity-50"
-                  style={{ background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }}
+                  className="h-7 px-3 rounded-[10px] nz-btn-3d text-[10.5px] font-extrabold inline-flex items-center gap-1 shrink-0 whitespace-nowrap disabled:opacity-50"
                 >
                   <span>
                     {claimingId === gw.id

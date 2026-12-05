@@ -2,7 +2,6 @@ import React, { useMemo, useState } from 'react';
 import {
   ArrowLeft,
   AtSign,
-  Bell,
   Check,
   CheckCheck,
   Coins,
@@ -17,6 +16,7 @@ import { formatRelativeTime } from '../utils/format';
 import { maskDanaKagetUrlsInPreview } from '../utils/links';
 import { AppleEmojiText } from './AppleEmoji';
 import { Avatar } from './Avatar';
+import { CuteEmptyMailbox } from './CuteCharms';
 
 interface NotificationsViewProps {
   notifications: NotificationItem[];
@@ -138,85 +138,72 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
           color: 'var(--nz-text)',
         }}
       >
-        {/* Sticky Glass Header */}
+        {/* Sticky 3D Glass Header */}
         <div
-          className="h-14 px-3 border-b flex items-center justify-between shrink-0 nz-glass-bar"
+          className="h-[56px] px-3.5 border-b flex items-center justify-between shrink-0 nz-glass-bar"
           style={{ borderColor: 'var(--nz-border)' }}
         >
           <div className="flex items-center gap-2.5">
             <button
               type="button"
               onClick={onClose}
-              className="w-9 h-9 rounded-[12px] border flex items-center justify-center nz-press"
-              style={{
-                background: 'color-mix(in srgb, var(--nz-card) 85%, transparent)',
-                borderColor: 'var(--nz-border)',
-                color: 'var(--nz-text)',
-              }}
+              className="w-10 h-10 rounded-[14px] nz-btn-3d-soft flex items-center justify-center"
+              style={{ color: 'var(--nz-text)' }}
               aria-label="Kembali"
             >
-              <ArrowLeft className="w-4 h-4" strokeWidth={1.85} />
+              <ArrowLeft className="w-4 h-4" strokeWidth={2.1} />
             </button>
-            <h2
-              className="font-display text-[17px] font-bold tracking-[-0.025em]"
-              style={{ color: 'var(--nz-text)' }}
-            >
-              Notifikasi
-            </h2>
-            {unreadCount > 0 && (
-              <span
-                className="min-w-[22px] h-[22px] px-1.5 rounded-full text-[11px] font-bold flex items-center justify-center tabular-nums"
-                style={{ background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }}
+            <div className="flex items-center gap-2">
+              <h2
+                className="font-display text-[17px] font-bold tracking-[-0.025em]"
+                style={{ color: 'var(--nz-text)' }}
               >
-                {unreadCount > 99 ? '99+' : unreadCount}
-              </span>
-            )}
+                Notifikasi
+              </h2>
+              {unreadCount > 0 && (
+                <span
+                  className="text-[11.5px] font-bold tabular-nums"
+                  style={{ color: 'var(--nz-accent-text)' }}
+                >
+                  · {unreadCount > 99 ? '99+' : unreadCount} baru
+                </span>
+              )}
+            </div>
           </div>
 
           {unreadCount > 0 && (
             <button
               type="button"
               onClick={onMarkAllRead}
-              className="h-8 px-3 rounded-[11px] border text-[11.5px] font-semibold flex items-center gap-1.5 nz-press"
-              style={{
-                background: 'color-mix(in srgb, var(--nz-accent) 12%, var(--nz-card))',
-                borderColor: 'color-mix(in srgb, var(--nz-accent) 30%, var(--nz-border))',
-                color: 'var(--nz-accent-text)',
-              }}
+              className="h-9 px-3 rounded-[13px] nz-btn-3d-soft text-[11.5px] font-bold flex items-center gap-1.5"
+              style={{ color: 'var(--nz-accent-text)' }}
             >
-              <CheckCheck className="w-3.5 h-3.5" strokeWidth={2} />
+              <CheckCheck className="w-3.5 h-3.5" strokeWidth={2.2} />
               <span>Baca semua</span>
             </button>
           )}
         </div>
 
-        {/* Segmented Filter */}
+        {/* 3D Segmented Filter */}
         <div className="px-3 pt-2.5 pb-1.5 shrink-0">
-          <div
-            className="grid grid-cols-2 gap-1 p-1 rounded-[14px] border"
-            style={{ background: 'var(--nz-card)', borderColor: 'var(--nz-border)' }}
-          >
+          <div className="grid grid-cols-2 gap-1.5 p-1 rounded-[16px] nz-segmented-track">
             <button
               type="button"
               onClick={() => setFilterTab('all')}
-              className="h-8 rounded-[10px] text-[12px] font-semibold transition-all nz-press"
-              style={
-                filterTab === 'all'
-                  ? { background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }
-                  : { color: 'var(--nz-text-muted)' }
-              }
+              className={`h-9 rounded-[12px] text-[12px] font-bold transition-all ${
+                filterTab === 'all' ? 'nz-btn-3d' : ''
+              }`}
+              style={filterTab !== 'all' ? { color: 'var(--nz-text-muted)' } : undefined}
             >
               Semua ({notifications.length})
             </button>
             <button
               type="button"
               onClick={() => setFilterTab('unread')}
-              className="h-8 rounded-[10px] text-[12px] font-semibold transition-all nz-press"
-              style={
-                filterTab === 'unread'
-                  ? { background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }
-                  : { color: 'var(--nz-text-muted)' }
-              }
+              className={`h-9 rounded-[12px] text-[12px] font-bold transition-all ${
+                filterTab === 'unread' ? 'nz-btn-3d' : ''
+              }`}
+              style={filterTab !== 'unread' ? { color: 'var(--nz-text-muted)' } : undefined}
             >
               Belum dibaca ({unreadCount})
             </button>
@@ -227,16 +214,11 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
         <div className="flex-1 overflow-y-auto px-3 pt-1 pb-6 flex flex-col gap-2">
           {visibleNotifications.length === 0 ? (
             <div
-              className="mt-4 py-14 px-6 rounded-[22px] nz-surface-card text-center flex flex-col items-center gap-2.5"
+              className="mt-4 py-14 px-6 rounded-[24px] nz-surface-card text-center flex flex-col items-center gap-2.5"
               style={{ color: 'var(--nz-text-muted)' }}
             >
-              <div
-                className="w-12 h-12 rounded-2xl border flex items-center justify-center"
-                style={{ background: 'var(--nz-elevated)', borderColor: 'var(--nz-border)' }}
-              >
-                <Bell className="w-5 h-5" strokeWidth={1.6} />
-              </div>
-              <div className="font-display text-[14px] font-bold" style={{ color: 'var(--nz-text)' }}>
+              <CuteEmptyMailbox size={76} />
+              <div className="font-display text-[14.5px] font-bold" style={{ color: 'var(--nz-text)' }}>
                 {filterTab === 'unread' ? 'Semua notifikasi sudah dibaca' : 'Belum ada notifikasi'}
               </div>
               <p className="text-[12px] max-w-[240px]">
@@ -260,14 +242,14 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
                       onSelectNotification(n);
                     }
                   }}
-                  className="w-full px-3.5 py-3 rounded-[18px] border flex items-start gap-3 text-left transition-all nz-press cursor-pointer"
+                  className="w-full px-3.5 py-3 rounded-[22px] nz-surface-card flex items-start gap-3 text-left transition-all nz-press cursor-pointer"
                   style={{
                     borderColor: isUnread
-                      ? 'color-mix(in srgb, var(--nz-accent) 34%, var(--nz-border))'
-                      : 'var(--nz-border)',
+                      ? 'color-mix(in srgb, var(--nz-accent) 44%, var(--nz-border))'
+                      : undefined,
                     background: isUnread
-                      ? 'color-mix(in srgb, var(--nz-accent) 8%, var(--nz-card))'
-                      : 'var(--nz-card)',
+                      ? 'color-mix(in srgb, var(--nz-accent) 11%, var(--nz-card))'
+                      : undefined,
                   }}
                 >
                   <div className="relative shrink-0 mt-0.5">

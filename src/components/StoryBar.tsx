@@ -72,10 +72,10 @@ export const StoryBar: React.FC<StoryBarProps> = ({
   };
 
   return (
-    <div className="mx-3 mt-2.5 mb-1 px-3 py-3 rounded-[20px] nz-surface-card flex items-start gap-3 overflow-x-auto no-scrollbar">
+    <div className="mx-3 mt-2.5 mb-1.5 px-3.5 py-3.5 rounded-[24px] nz-surface-card flex items-start gap-3 overflow-x-auto no-scrollbar">
       {/* Leftmost: Story Kamu + */}
-      <div className="flex flex-col items-center gap-1 shrink-0 w-[68px]">
-        <div className="relative nz-press">
+      <div className="flex flex-col items-center gap-1.5 shrink-0 w-[68px]">
+        <div className="relative nz-press" style={{ filter: 'drop-shadow(0 6px 10px rgba(0,0,0,0.34))' }}>
           {myGroup ? (
             renderRingWrapper(
               Boolean(currentUser.is_owner),
@@ -91,22 +91,22 @@ export const StoryBar: React.FC<StoryBarProps> = ({
             <button
               type="button"
               onClick={onCreateStory}
-              className="w-[58px] h-[58px] rounded-full border-2 border-dashed flex items-center justify-center hover:opacity-90 transition-opacity"
+              className="w-[60px] h-[60px] rounded-full nz-btn-3d-soft border-dashed flex items-center justify-center"
               style={{
-                background: 'var(--nz-elevated)',
-                borderColor: 'color-mix(in srgb, var(--nz-accent) 45%, var(--nz-border))',
+                background: 'color-mix(in srgb, var(--nz-accent) 12%, var(--nz-elevated))',
+                borderColor: 'color-mix(in srgb, var(--nz-accent) 55%, var(--nz-border))',
                 color: 'var(--nz-accent-text)',
               }}
               aria-label="Buat Story Kamu"
             >
-              <Plus className="w-5 h-5" strokeWidth={2} />
+              <Plus className="w-5 h-5" strokeWidth={2.4} />
             </button>
           )}
 
           {myGroup && currentUser.is_owner && (
             <span
               aria-hidden="true"
-              className={`absolute -top-2 left-1/2 -translate-x-1/2 w-5 h-5 rounded-full bg-[#111111] border border-[#FFD60A] flex items-center justify-center shadow ${
+              className={`absolute -top-2 left-1/2 -translate-x-1/2 w-5 h-5 rounded-full bg-[#111111] border border-[#FFD60A] flex items-center justify-center shadow-md ${
                 myGroup.has_unseen ? '' : 'opacity-70'
               }`}
             >
@@ -118,20 +118,18 @@ export const StoryBar: React.FC<StoryBarProps> = ({
             type="button"
             onClick={onCreateStory}
             aria-label="Tambah Story Baru"
-            className="absolute -bottom-0.5 -right-0.5 w-5 h-5 rounded-full border-2 flex items-center justify-center hover:scale-105 transition-transform shadow-sm"
+            className="absolute -bottom-0.5 -right-0.5 w-6 h-6 rounded-full nz-btn-3d border-2 flex items-center justify-center"
             style={{
-              background: 'var(--nz-btn-bg)',
-              color: 'var(--nz-btn-text)',
               borderColor: 'var(--nz-card)',
             }}
           >
-            <Plus className="w-3 h-3" strokeWidth={2.5} />
+            <Plus className="w-3 h-3" strokeWidth={2.7} />
           </button>
         </div>
 
         <span
           className={`text-[11px] truncate w-full text-center ${
-            myGroup?.has_unseen ? 'font-semibold' : 'font-medium'
+            myGroup?.has_unseen ? 'font-bold' : 'font-semibold'
           }`}
           style={{
             color:
@@ -140,7 +138,7 @@ export const StoryBar: React.FC<StoryBarProps> = ({
                 : 'var(--nz-text-body)',
           }}
         >
-          Story Kamu +
+          Story Kamu
         </span>
         {myLatestStory && (
           <span
@@ -164,7 +162,7 @@ export const StoryBar: React.FC<StoryBarProps> = ({
             key={group.player.id}
             className="flex flex-col items-center gap-1 shrink-0 w-[68px]"
           >
-            <div className="relative">
+            <div className="relative nz-press" style={{ filter: 'drop-shadow(0 6px 10px rgba(0,0,0,0.34))' }}>
               {renderRingWrapper(
                 isOwner,
                 hasUnseen,
@@ -179,7 +177,7 @@ export const StoryBar: React.FC<StoryBarProps> = ({
               {isOwner && (
                 <span
                   aria-hidden="true"
-                  className={`absolute -top-2 left-1/2 -translate-x-1/2 w-5 h-5 rounded-full bg-[#111111] border border-[#FFD60A] flex items-center justify-center shadow ${
+                  className={`absolute -top-2 left-1/2 -translate-x-1/2 w-5 h-5 rounded-full bg-[#111111] border border-[#FFD60A] flex items-center justify-center shadow-md ${
                     hasUnseen ? '' : 'opacity-70'
                   }`}
                 >
