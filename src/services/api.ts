@@ -14,6 +14,7 @@ import type {
   Post,
   PostComment,
   PostView,
+  StickerItem,
   Story,
   StoryGroup,
   StoryReact,
@@ -520,10 +521,31 @@ export const api = {
   getComments: (postId: string) =>
     apiFetch<{ comments: PostComment[] }>(`/api/posts/${postId}/comments`),
 
-  addComment: (postId: string, text: string, parent_comment_id?: string | null) =>
+  addComment: (
+    postId: string,
+    text: string,
+    parent_comment_id?: string | null,
+    sticker?: {
+      sticker_url: string;
+      sticker_id?: string | null;
+      sticker_name?: string | null;
+      sticker_creator?: string | null;
+    } | null
+  ) =>
     apiFetch<{ comment: PostComment; comments_count: number }>(`/api/posts/${postId}/comments`, {
       method: 'POST',
-      body: JSON.stringify({ text, parent_comment_id: parent_comment_id || null }),
+      body: JSON.stringify({
+        text,
+        parent_comment_id: parent_comment_id || null,
+        ...(sticker
+          ? {
+              sticker_url: sticker.sticker_url,
+              sticker_id: sticker.sticker_id || null,
+              sticker_name: sticker.sticker_name || null,
+              sticker_creator: sticker.sticker_creator || null,
+            }
+          : {}),
+      }),
     }),
 
   toggleCommentLike: (commentId: string) =>
@@ -1018,12 +1040,27 @@ export const api = {
       method: 'DELETE',
     }),
 
-  sendNobarMessage: (roomId: string, text: string, reply_to_id?: string | null) =>
+  sendNobarMessage: (
+    roomId: string,
+    text: string,
+    reply_to_id?: string | null,
+    sticker?: {
+      sticker_url: string;
+      sticker_id?: string | null;
+      sticker_name?: string | null;
+      sticker_category?: string | null;
+      sticker_creator?: string | null;
+    } | null
+  ) =>
     apiFetch<{ message: NobarChatMessage }>(
       `/api/nobar/rooms/${encodeURIComponent(roomId)}/messages`,
       {
         method: 'POST',
-        body: JSON.stringify({ text, reply_to_id: reply_to_id || null }),
+        body: JSON.stringify({
+          text,
+          reply_to_id: reply_to_id || null,
+          ...(sticker || {}),
+        }),
       }
     ),
 
@@ -1041,4 +1078,65 @@ export const api = {
         body: JSON.stringify({ emoji }),
       }
     ),
+
+  getStickers: () =>
+    apiFetch<{
+      globalStickers: StickerItem[];
+      myStickers: StickerItem[];
+      savedStickers: StickerItem[];
+      globalCategories?: string[];
+    }>('/api/stickers', { cache: 'no-store' }),
+
+  createSticker: (payload: { image_url: string; name?: string; emoji?: string }) =>
+    apiFetch<{ sticker: StickerItem }>('/api/stickers', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  deleteSticker: (stickerId: string) =>
+    apiFetch<{ ok: boolean }>(`/api/stickers/${encodeURIComponent(stickerId)}`, {
+      method: 'DELETE',
+    }),
+
+  saveSticker: (payload: {
+    image_url: string;
+    sticker_id?: string | null;
+    name?: string | null;
+    emoji?: string | null;
+    category?: string | null;
+    scope?: 'global' | 'personal';
+    created_by_username?: string | null;
+  }) =>
+    apiFetch<{ ok: boolean; sticker: StickerItem }>('/api/stickers/save', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  unsaveSticker: (imageUrl: string) =>
+    apiFetch<{ ok: boolean }>(
+      `/api/stickers/save?image_url=${encodeURIComponent(imageUrl)}`,
+      { method: 'DELETE' }
+    ),
+
+  ownerAddSticker: (payload: {
+    image_url: string;
+    name?: string;
+    emoji?: string;
+    category?: string;
+  }) =>
+    apiFetch<{ sticker: StickerItem }>('/api/owner/stickers', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  ownerRenameStickerCategory: (old_category: string, new_category: string) =>
+    apiFetch<{ ok: boolean; updated_count: number }>('/api/owner/stickers/category', {
+      method: 'PATCH',
+      body: JSON.stringify({ old_category, new_category }),
+    }),
+
+  ownerDeleteSticker: (stickerId: string) =>
+    apiFetch<{ ok: boolean }>(`/api/owner/stickers/${encodeURIComponent(stickerId)}`, {
+      method: 'DELETE',
+    }),
 };

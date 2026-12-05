@@ -17,12 +17,13 @@ import {
   Send,
   Smile,
   Square,
+  Sticker,
   Trash2,
   UserPlus,
   Users,
   X,
 } from 'lucide-react';
-import type { ChatGroup, ChatStreakInfo, ConversationItem, Message, Player } from '../types';
+import type { ChatGroup, ChatStreakInfo, ConversationItem, Message, Player, StickerItem } from '../types';
 import { api, uploadMediaFile } from '../services/api';
 import { formatClockTime, formatLastSeenWib, formatRelativeTime, sanitizeMediaUrl } from '../utils/format';
 import { maskDanaKagetUrlsInPreview } from '../utils/links';
@@ -52,6 +53,11 @@ import {
 import { CuteEmptyChat } from './CuteCharms';
 import { OwnerBadge } from './PlayerBadges';
 import { RichCaption } from './RichCaption';
+import {
+  StickerPicker,
+  StickerPreviewSheet,
+  invalidateStickerCollectionsCache,
+} from './StickerPicker';
 import { SwipeToReplyRow } from './SwipeToReplyRow';
 import { VoiceNotePlayer } from './VoiceNotePlayer';
 
@@ -114,6 +120,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const [typingByPeer, setTypingByPeer] = useState<Record<string, boolean>>({});
   const [typingByGroup, setTypingByGroup] = useState<Record<string, string | null>>({});
   const [composerEmojiOpen, setComposerEmojiOpen] = useState(false);
+  const [composerStickerOpen, setComposerStickerOpen] = useState(false);
+  const [previewStickerMsg, setPreviewStickerMsg] = useState<Message | null>(null);
   const [reactEmojiPickerMsgId, setReactEmojiPickerMsgId] = useState<string | null>(null);
 
   // Composer
@@ -768,6 +776,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
       applyStreakUpdate(tType, tId, payload.streak as ChatStreakInfo, {
         patBurst: Boolean(payload.pet_patted_by),
       });
+    } else if (event === 'stickers:updated') {
+      invalidateStickerCollectionsCache();
     }
   }, [wsEvents?.seq]);
 
@@ -1196,6 +1206,68 @@ export const ChatView: React.FC<ChatViewProps> = ({
     }
   };
 
+  const handleSendSticker = async (sticker: StickerItem) => {
+    const targetReceiverId = activeDmPeer?.id || null;
+    const targetGroupId = activeGroup?.id || null;
+    if (!targetReceiverId && !targetGroupId) return;
+
+    const targetThreadKey = targetGroupId ? `group:${targetGroupId}` : `dm:${targetReceiverId}`;
+    const draftReply = replyTarget;
+    const tempId = `temp-stk-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+
+    const optimisticMsg: Message = {
+      id: tempId,
+      sender_id: currentUser.id,
+      receiver_id: targetReceiverId,
+      group_id: targetGroupId,
+      reply_to_id: draftReply?.id || null,
+      reply_to: draftReply ? { ...draftReply } : null,
+      text: null,
+      media_url: sticker.image_url,
+      media_type: 'sticker',
+      react_emoji: null,
+      react_by: null,
+      is_deleted_for_all: false,
+      deleted_for_user_ids: null,
+      is_read: false,
+      read_at: null,
+      delivered: false,
+      created_at: new Date().toISOString(),
+      sender: currentUser,
+    };
+
+    setMicError(null);
+    setComposerStickerOpen(false);
+    setComposerEmojiOpen(false);
+    setReplyTarget(null);
+    setMessages((prev) => [...prev, optimisticMsg]);
+
+    try {
+      const res = await api.sendMessage({
+        receiver_id: targetReceiverId,
+        group_id: targetGroupId,
+        reply_to_id: draftReply?.id || null,
+        text: null,
+        media_url: sticker.image_url,
+        media_type: 'sticker',
+      });
+      if (activeThreadKeyRef.current === targetThreadKey) {
+        setMessages((prev) => {
+          const withoutTemp = prev.filter((m) => m.id !== tempId);
+          if (withoutTemp.some((m) => m.id === res.message.id)) return withoutTemp;
+          return [...withoutTemp, res.message];
+        });
+      }
+      if (res.streak) {
+        applyStreakUpdate(targetGroupId ? 'group' : 'dm', targetGroupId || targetReceiverId!, res.streak);
+      }
+      loadConversations();
+    } catch (err: any) {
+      setMessages((prev) => prev.filter((m) => m.id !== tempId));
+      setMicError(err?.message || 'Gagal mengirim stiker.');
+    }
+  };
+
   const handleReact = async (messageId: string, emoji: string) => {
     const res = await api.reactMessage(messageId, emoji);
     setMessages((prev) => prev.map((m) => (m.id === messageId ? res.message : m)));
@@ -1409,6 +1481,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   setActiveDmPeer(null);
                   setActiveGroup(null);
                   setComposerEmojiOpen(false);
+                  setComposerStickerOpen(false);
                   setReactEmojiPickerMsgId(null);
                   loadConversations();
                 }}
@@ -1825,111 +1898,172 @@ export const ChatView: React.FC<ChatViewProps> = ({
                     )}
 
                     <div className="relative max-w-[82%] flex flex-col">
-                      <div
-                        onClick={() => {
-                          const next = isSelected ? null : msg.id;
-                          setSelectedMsgId(next);
-                          setReactEmojiPickerMsgId(next);
-                        }}
-                        className={`px-3.5 py-2.5 cursor-pointer transition-all nz-bubble-3d ${
-                          isMine
-                            ? 'rounded-[22px] rounded-br-[7px]'
-                            : 'rounded-[22px] rounded-bl-[7px]'
-                        }`}
-                        style={
-                          isMine
-                            ? {
-                                background: activeChatTheme
-                                  ? activeChatTheme.mineBg
-                                  : 'linear-gradient(135deg, var(--nz-bubble-mine-bg) 0%, color-mix(in srgb, var(--nz-bubble-mine-bg) 88%, #000) 100%)',
-                                color: activeChatTheme ? activeChatTheme.mineText : 'var(--nz-bubble-mine-text)',
-                                borderColor: activeChatTheme ? activeChatTheme.mineBorder : 'transparent',
-                              }
-                            : {
-                                background: activeChatTheme ? activeChatTheme.otherBg : 'var(--nz-bubble-other-bg)',
-                                color: activeChatTheme ? activeChatTheme.otherText : 'var(--nz-bubble-other-text)',
-                                borderColor: activeChatTheme
-                                  ? activeChatTheme.otherBorder
-                                  : 'color-mix(in srgb, var(--nz-border) 85%, transparent)',
-                              }
-                        }
-                      >
-                        {/* Quoted Reply Snippet */}
-                        {msg.reply_to && (
-                          <div
-                            className="mb-1.5 px-2.5 py-1.5 rounded-[12px] text-[11.5px]"
-                            style={{
-                              background: isMine
-                                ? activeChatTheme?.quoteMineBg || 'rgba(0, 0, 0, 0.14)'
-                                : activeChatTheme?.quoteOtherBg || 'rgba(255, 255, 255, 0.06)',
-                            }}
-                          >
-                            <div className="font-semibold text-[11px] opacity-90">
-                              Membalas @{msg.reply_to.sender?.username || 'user'}
+                      {mediaUrl && msg.media_type === 'sticker' ? (
+                        <div className={`flex flex-col ${isMine ? 'items-end' : 'items-start'}`}>
+                          {msg.reply_to && (
+                            <div
+                              className="mb-1.5 px-2.5 py-1.5 rounded-[14px] border text-[11.5px] max-w-[220px]"
+                              style={{
+                                background: isMine
+                                  ? activeChatTheme?.mineBg || 'var(--nz-bubble-mine-bg)'
+                                  : activeChatTheme?.otherBg || 'var(--nz-bubble-other-bg)',
+                                color: isMine
+                                  ? activeChatTheme?.mineText || 'var(--nz-bubble-mine-text)'
+                                  : activeChatTheme?.otherText || 'var(--nz-bubble-other-text)',
+                                borderColor: 'var(--nz-border)',
+                              }}
+                            >
+                              <div className="font-semibold text-[11px] opacity-90">
+                                Membalas @{msg.reply_to.sender?.username || 'user'}
+                              </div>
+                              <div className="truncate select-none opacity-85">
+                                <AppleEmojiText
+                                  text={
+                                    maskDanaKagetUrlsInPreview(msg.reply_to.text) ||
+                                    (msg.reply_to.media_type === 'sticker'
+                                      ? 'Stiker'
+                                      : msg.reply_to.media_type === 'audio'
+                                        ? 'Pesan suara'
+                                        : 'Media')
+                                  }
+                                  size={12}
+                                />
+                              </div>
                             </div>
-                            <div className="truncate select-none opacity-85">
-                              <AppleEmojiText
-                                text={
-                                  maskDanaKagetUrlsInPreview(msg.reply_to.text) ||
-                                  (msg.reply_to.media_type === 'audio' ? 'Pesan suara' : 'Media')
+                          )}
+                          <div className="relative inline-flex flex-col items-end">
+                            <img
+                              src={mediaUrl}
+                              alt="Stiker chat"
+                              referrerPolicy="no-referrer"
+                              onClick={() => setPreviewStickerMsg(msg)}
+                              className="w-[144px] h-[144px] object-contain cursor-pointer transition-transform active:scale-95 drop-shadow-[0_6px_12px_rgba(0,0,0,0.32)]"
+                            />
+                            <div className="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] tabular-nums bg-black/45 text-white backdrop-blur-xs">
+                              <span>{formatClockTime(msg.created_at)}</span>
+                              {isMine && (
+                                msg.is_read ? (
+                                  <CheckCheck className="w-3 h-3 text-[#38BDF8]" strokeWidth={2} />
+                                ) : msg.delivered ? (
+                                  <CheckCheck className="w-3 h-3 opacity-85" strokeWidth={2} />
+                                ) : (
+                                  <Check className="w-3 h-3 opacity-85" strokeWidth={2} />
+                                )
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      ) : (
+                        <div
+                          onClick={() => {
+                            const next = isSelected ? null : msg.id;
+                            setSelectedMsgId(next);
+                            setReactEmojiPickerMsgId(next);
+                          }}
+                          className={`px-3.5 py-2.5 cursor-pointer transition-all nz-bubble-3d ${
+                            isMine
+                              ? 'rounded-[22px] rounded-br-[7px]'
+                              : 'rounded-[22px] rounded-bl-[7px]'
+                          }`}
+                          style={
+                            isMine
+                              ? {
+                                  background: activeChatTheme
+                                    ? activeChatTheme.mineBg
+                                    : 'linear-gradient(135deg, var(--nz-bubble-mine-bg) 0%, color-mix(in srgb, var(--nz-bubble-mine-bg) 88%, #000) 100%)',
+                                  color: activeChatTheme ? activeChatTheme.mineText : 'var(--nz-bubble-mine-text)',
+                                  borderColor: activeChatTheme ? activeChatTheme.mineBorder : 'transparent',
                                 }
-                                size={12}
-                              />
+                              : {
+                                  background: activeChatTheme ? activeChatTheme.otherBg : 'var(--nz-bubble-other-bg)',
+                                  color: activeChatTheme ? activeChatTheme.otherText : 'var(--nz-bubble-other-text)',
+                                  borderColor: activeChatTheme
+                                    ? activeChatTheme.otherBorder
+                                    : 'color-mix(in srgb, var(--nz-border) 85%, transparent)',
+                                }
+                          }
+                        >
+                          {/* Quoted Reply Snippet */}
+                          {msg.reply_to && (
+                            <div
+                              className="mb-1.5 px-2.5 py-1.5 rounded-[12px] text-[11.5px]"
+                              style={{
+                                background: isMine
+                                  ? activeChatTheme?.quoteMineBg || 'rgba(0, 0, 0, 0.14)'
+                                  : activeChatTheme?.quoteOtherBg || 'rgba(255, 255, 255, 0.06)',
+                              }}
+                            >
+                              <div className="font-semibold text-[11px] opacity-90">
+                                Membalas @{msg.reply_to.sender?.username || 'user'}
+                              </div>
+                              <div className="truncate select-none opacity-85">
+                                <AppleEmojiText
+                                  text={
+                                    maskDanaKagetUrlsInPreview(msg.reply_to.text) ||
+                                    (msg.reply_to.media_type === 'sticker'
+                                      ? 'Stiker'
+                                      : msg.reply_to.media_type === 'audio'
+                                        ? 'Pesan suara'
+                                        : 'Media')
+                                  }
+                                  size={12}
+                                />
+                              </div>
                             </div>
-                          </div>
-                        )}
+                          )}
 
-                        {mediaUrl && msg.media_type === 'audio' ? (
-                          <div className="mb-1">
-                            <VoiceNotePlayer src={mediaUrl} isMine={isMine} />
-                          </div>
-                        ) : mediaUrl ? (
-                          <div className="mb-1.5 rounded-[10px] overflow-hidden bg-black">
-                            {msg.media_type === 'video' ? (
-                              <video
-                                src={mediaUrl}
-                                controls
-                                className="w-full max-h-64 object-contain bg-black"
-                              />
-                            ) : (
-                              <img
-                                src={mediaUrl}
-                                alt="Media chat"
-                                referrerPolicy="no-referrer"
-                                className="w-full max-h-64 object-contain bg-black"
-                              />
+                          {mediaUrl && msg.media_type === 'audio' ? (
+                            <div className="mb-1">
+                              <VoiceNotePlayer src={mediaUrl} isMine={isMine} />
+                            </div>
+                          ) : mediaUrl ? (
+                            <div className="mb-1.5 rounded-[10px] overflow-hidden bg-black">
+                              {msg.media_type === 'video' ? (
+                                <video
+                                  src={mediaUrl}
+                                  controls
+                                  className="w-full max-h-64 object-contain bg-black"
+                                />
+                              ) : (
+                                <img
+                                  src={mediaUrl}
+                                  alt="Media chat"
+                                  referrerPolicy="no-referrer"
+                                  className="w-full max-h-64 object-contain bg-black"
+                                />
+                              )}
+                            </div>
+                          ) : null}
+
+                          {msg.text && (
+                            <RichCaption
+                              text={msg.text}
+                              parseMentions={false}
+                              textStyle={{ color: 'inherit' }}
+                              linkStyle={{
+                                color: isMine
+                                  ? activeChatTheme?.mineText || '#FFFFFF'
+                                  : activeChatTheme?.accentText || 'var(--nz-accent-text)',
+                              }}
+                              className="text-[13.5px] leading-[1.45]"
+                            />
+                          )}
+
+                          {/* Timestamp + Read Checkmarks */}
+                          <div className="mt-1 flex items-center justify-end gap-1 text-[10px] tabular-nums opacity-70">
+                            <span>{formatClockTime(msg.created_at)}</span>
+                            {isMine && (
+                              msg.is_read ? (
+                                <CheckCheck className="w-3 h-3 text-[#38BDF8]" strokeWidth={2} />
+                              ) : msg.delivered ? (
+                                <CheckCheck className="w-3 h-3 opacity-75" strokeWidth={2} />
+                              ) : (
+                                <Check className="w-3 h-3 opacity-75" strokeWidth={2} />
+                              )
                             )}
                           </div>
-                        ) : null}
-
-                        {msg.text && (
-                          <RichCaption
-                            text={msg.text}
-                            parseMentions={false}
-                            textStyle={{ color: 'inherit' }}
-                            linkStyle={{
-                              color: isMine
-                                ? activeChatTheme?.mineText || '#FFFFFF'
-                                : activeChatTheme?.accentText || 'var(--nz-accent-text)',
-                            }}
-                            className="text-[13.5px] leading-[1.45]"
-                          />
-                        )}
-
-                        {/* Timestamp + Read Checkmarks */}
-                        <div className="mt-1 flex items-center justify-end gap-1 text-[10px] tabular-nums opacity-70">
-                          <span>{formatClockTime(msg.created_at)}</span>
-                          {isMine && (
-                            msg.is_read ? (
-                              <CheckCheck className="w-3 h-3 text-[#38BDF8]" strokeWidth={2} />
-                            ) : msg.delivered ? (
-                              <CheckCheck className="w-3 h-3 opacity-75" strokeWidth={2} />
-                            ) : (
-                              <Check className="w-3 h-3 opacity-75" strokeWidth={2} />
-                            )
-                          )}
                         </div>
-                      </div>
+                      )}
 
                       {/* All Message Reactions Row (multi-user grouped iPhone emojis) */}
                       {groupedReactions.length > 0 && (
@@ -2116,7 +2250,11 @@ export const ChatView: React.FC<ChatViewProps> = ({
                       <AppleEmojiText
                         text={
                           maskDanaKagetUrlsInPreview(replyTarget.text) ||
-                          (replyTarget.media_type === 'audio' ? 'Pesan suara' : 'Media')
+                          (replyTarget.media_type === 'sticker'
+                            ? 'Stiker'
+                            : replyTarget.media_type === 'audio'
+                              ? 'Pesan suara'
+                              : 'Media')
                         }
                         size={13}
                       />
@@ -2282,6 +2420,13 @@ export const ChatView: React.FC<ChatViewProps> = ({
                       onClose={() => setComposerEmojiOpen(false)}
                     />
                   )}
+                  {composerStickerOpen && (
+                    <StickerPicker
+                      currentUser={currentUser}
+                      onSelectSticker={handleSendSticker}
+                      onClose={() => setComposerStickerOpen(false)}
+                    />
+                  )}
                   <div className="flex items-center gap-1.5">
                     <input
                       ref={fileInputRef}
@@ -2294,7 +2439,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                       type="button"
                       onClick={() => fileInputRef.current?.click()}
                       disabled={uploading || sending}
-                      className="w-10 h-10 rounded-[14px] nz-btn-3d-soft flex items-center justify-center shrink-0"
+                      className="w-9.5 h-9.5 rounded-[13px] nz-btn-3d-soft flex items-center justify-center shrink-0"
                       style={{ color: 'var(--nz-text-muted)' }}
                       aria-label="Lampirkan foto atau video"
                     >
@@ -2302,14 +2447,32 @@ export const ChatView: React.FC<ChatViewProps> = ({
                     </button>
                     <button
                       type="button"
-                      onClick={() => setComposerEmojiOpen((v) => !v)}
-                      className={`w-10 h-10 rounded-[14px] flex items-center justify-center shrink-0 ${
+                      onClick={() => {
+                        setComposerStickerOpen(false);
+                        setComposerEmojiOpen((v) => !v);
+                      }}
+                      className={`w-9.5 h-9.5 rounded-[13px] flex items-center justify-center shrink-0 ${
                         composerEmojiOpen ? 'nz-btn-3d' : 'nz-btn-3d-soft'
                       }`}
                       style={!composerEmojiOpen ? { color: 'var(--nz-text-muted)' } : undefined}
                       aria-label="Pilih emoji iPhone"
                     >
                       <Smile className="w-[17px] h-[17px]" strokeWidth={1.9} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setComposerEmojiOpen(false);
+                        setComposerStickerOpen((v) => !v);
+                      }}
+                      className={`w-9.5 h-9.5 rounded-[13px] flex items-center justify-center shrink-0 ${
+                        composerStickerOpen ? 'nz-btn-3d' : 'nz-btn-3d-soft'
+                      }`}
+                      style={!composerStickerOpen ? { color: 'var(--nz-text-muted)' } : undefined}
+                      aria-label="Kirim stiker"
+                      title="Kirim stiker"
+                    >
+                      <Sticker className="w-[17px] h-[17px]" strokeWidth={1.9} />
                     </button>
                     <input
                       ref={composerInputRef}
@@ -2448,6 +2611,37 @@ export const ChatView: React.FC<ChatViewProps> = ({
               onClose={() => setStreakSheetTarget(null)}
             />
           )}
+          <StickerPreviewSheet
+            sticker={
+              previewStickerMsg && previewStickerMsg.media_url
+                ? {
+                    image_url: previewStickerMsg.media_url,
+                    name: 'Stiker Chat',
+                    creator: previewStickerMsg.sender?.username || null,
+                  }
+                : null
+            }
+            currentUser={currentUser}
+            onClose={() => setPreviewStickerMsg(null)}
+            onReact={
+              previewStickerMsg
+                ? () => {
+                    setSelectedMsgId(previewStickerMsg.id);
+                    setReactEmojiPickerMsgId(previewStickerMsg.id);
+                  }
+                : undefined
+            }
+            onReply={previewStickerMsg ? () => triggerReply(previewStickerMsg) : undefined}
+            onDeleteForMe={
+              previewStickerMsg ? () => handleDeleteMessage(previewStickerMsg.id, 'me') : undefined
+            }
+            onDeleteForAll={
+              previewStickerMsg &&
+              (previewStickerMsg.sender_id === currentUser.id || currentUser.is_owner)
+                ? () => handleDeleteMessage(previewStickerMsg.id, 'all')
+                : undefined
+            }
+          />
         </div>
       </div>
     );
@@ -2736,6 +2930,11 @@ export const ChatView: React.FC<ChatViewProps> = ({
                                   <>
                                     <Mic className="w-3 h-3 shrink-0" strokeWidth={1.8} />
                                     <AppleEmojiText text={maskDanaKagetUrlsInPreview(last.text) || 'Pesan suara'} size={13} />
+                                  </>
+                                ) : last.media_type === 'sticker' ? (
+                                  <>
+                                    <Sticker className="w-3 h-3 shrink-0" strokeWidth={1.8} />
+                                    <span>Stiker</span>
                                   </>
                                 ) : last.media_url ? (
                                   <>

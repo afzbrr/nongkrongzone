@@ -4,6 +4,7 @@ import {
   ArrowUpDown,
   Award,
   Ban,
+  Check,
   ChevronDown,
   ChevronUp,
   Clock,
@@ -19,15 +20,16 @@ import {
   RefreshCw,
   Search,
   Send,
+  Sticker,
   Trash2,
   Users,
   X,
 } from 'lucide-react';
-import type { BorderItem, Giveaway, OwnerBroadcast, OwnerPanelStats, Player } from '../types';
+import type { BorderItem, Giveaway, OwnerBroadcast, OwnerPanelStats, Player, StickerItem } from '../types';
 import { GIFT_BY_ID, GIFT_CATALOG } from '../data/storeCatalog';
 import { api } from '../services/api';
 import { resolveBorderVisual } from '../utils/borderStyles';
-import { formatNumber } from '../utils/format';
+import { formatNumber, sanitizeMediaUrl } from '../utils/format';
 import {
   formatCountdown,
   formatWibDateTimeLabel,
@@ -38,6 +40,7 @@ import { Avatar } from './Avatar';
 import { GiftVisual } from './GiftVisual';
 import { CoinDisplay, OwnerBadge } from './PlayerBadges';
 import { RichCaption } from './RichCaption';
+import { StickerCreatorModal, invalidateStickerCollectionsCache } from './StickerPicker';
 
 interface OwnerPanelModalProps {
   broadcasts: OwnerBroadcast[];
@@ -58,8 +61,20 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
   onViewProfile,
   onTransferToUser,
 }) => {
-  const [tab, setTab] = useState<'broadcast' | 'giveaway' | 'border_giveaway' | 'gift_giveaway' | 'catalog' | 'users'>('broadcast');
+  const [tab, setTab] = useState<'broadcast' | 'giveaway' | 'border_giveaway' | 'gift_giveaway' | 'catalog' | 'sticker' | 'users'>('broadcast');
   const [nowMs, setNowMs] = useState(() => Date.now());
+
+  // Owner built-in sticker state
+  const [ownerStickers, setOwnerStickers] = useState<StickerItem[]>([]);
+  const [stickersLoading, setStickersLoading] = useState(false);
+  const [stickerBusyId, setStickerBusyId] = useState<string | null>(null);
+  const [stickerError, setStickerError] = useState<string | null>(null);
+  const [stickerCreatorOpen, setStickerCreatorOpen] = useState(false);
+  const [stickerCreatorInitCat, setStickerCreatorInitCat] = useState<string>('');
+  const [selectedStickerCategory, setSelectedStickerCategory] = useState<string>('__all__');
+  const [newStickerCategoryName, setNewStickerCategoryName] = useState('');
+  const [renamingCategory, setRenamingCategory] = useState<string | null>(null);
+  const [renameCategoryValue, setRenameCategoryValue] = useState('');
 
   // Owner users coin list state
   const [usersList, setUsersList] = useState<Player[]>([]);
@@ -184,6 +199,71 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
     }
   };
 
+  const loadOwnerStickers = async () => {
+    setStickersLoading(true);
+    setStickerError(null);
+    try {
+      const res = await api.getStickers();
+      setOwnerStickers(res.globalStickers || []);
+    } catch (err: any) {
+      setStickerError(err?.message || 'Gagal memuat daftar stiker');
+    } finally {
+      setStickersLoading(false);
+    }
+  };
+
+  const ownerStickerCategories = useMemo(() => {
+    const cats: string[] = [];
+    for (const s of ownerStickers) {
+      const c = (s.category || 'Stiker Bawaan').trim() || 'Stiker Bawaan';
+      if (!cats.includes(c)) cats.push(c);
+    }
+    return cats;
+  }, [ownerStickers]);
+
+  const handleRenameStickerCategory = async (oldCat: string) => {
+    const trimmed = renameCategoryValue.trim().slice(0, 36);
+    if (!trimmed || trimmed === oldCat) {
+      setRenamingCategory(null);
+      return;
+    }
+    setStickerBusyId(`rename:${oldCat}`);
+    setStickerError(null);
+    try {
+      await api.ownerRenameStickerCategory(oldCat, trimmed);
+      invalidateStickerCollectionsCache();
+      setOwnerStickers((prev) =>
+        prev.map((s) =>
+          (s.category || 'Stiker Bawaan').toLowerCase() === oldCat.toLowerCase()
+            ? { ...s, category: trimmed }
+            : s
+        )
+      );
+      if (selectedStickerCategory === oldCat) {
+        setSelectedStickerCategory(trimmed);
+      }
+      setRenamingCategory(null);
+    } catch (err: any) {
+      setStickerError(err?.message || 'Gagal mengubah nama kategori');
+    } finally {
+      setStickerBusyId(null);
+    }
+  };
+
+  const handleDeleteOwnerSticker = async (stickerId: string) => {
+    setStickerBusyId(stickerId);
+    setStickerError(null);
+    try {
+      await api.ownerDeleteSticker(stickerId);
+      invalidateStickerCollectionsCache();
+      setOwnerStickers((prev) => prev.filter((s) => s.id !== stickerId));
+    } catch (err: any) {
+      setStickerError(err?.message || 'Gagal menghapus stiker');
+    } finally {
+      setStickerBusyId(null);
+    }
+  };
+
   useEffect(() => {
     if (tab === 'users') {
       loadUsersCoins();
@@ -191,6 +271,8 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
       loadSelectableBorders(true);
     } else if (tab === 'gift_giveaway' || tab === 'catalog') {
       loadCatalogData();
+    } else if (tab === 'sticker') {
+      loadOwnerStickers();
     }
   }, [tab, stats?.totalCoinsCirculating, stats?.totalUsers]);
 
@@ -766,6 +848,24 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
             <Layers className="w-3.5 h-3.5 shrink-0" strokeWidth={1.8} />
             <span>Katalog</span>
             {tab === 'catalog' && (
+              <span
+                className="absolute bottom-0 left-2 right-2 h-[2px] rounded-full"
+                style={{ background: 'var(--nz-btn-bg)' }}
+              />
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setTab('sticker')}
+            className="h-11 flex-1 min-w-[88px] shrink-0 flex items-center justify-center gap-1 text-[11.5px] font-semibold relative transition-colors px-2 whitespace-nowrap"
+            style={{
+              color: tab === 'sticker' ? 'var(--nz-text)' : 'var(--nz-text-muted)',
+            }}
+          >
+            <Sticker className="w-3.5 h-3.5 shrink-0" strokeWidth={1.8} />
+            <span>Add Stiker</span>
+            {tab === 'sticker' && (
               <span
                 className="absolute bottom-0 left-2 right-2 h-[2px] rounded-full"
                 style={{ background: 'var(--nz-btn-bg)' }}
@@ -2412,6 +2512,244 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
                 </div>
               )}
             </div>
+          ) : tab === 'sticker' ? (
+            /* Add Stiker Bawaan Mini App & Kategori (Owner Faiz Only) */
+            <div className="flex flex-col gap-3">
+              <div
+                className="p-3.5 rounded-xl border flex flex-col gap-2.5"
+                style={{ background: 'var(--nz-card)', borderColor: 'var(--nz-border)' }}
+              >
+                <div className="flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="text-[13px] font-bold">Stiker & Kategori Mini App</div>
+                    <p className="text-[11px] mt-0.5" style={{ color: 'var(--nz-text-muted)' }}>
+                      Kategori buatan Faiz tampil di Chat Biasa, Chat Nobar, dan Komentar.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setStickerCreatorInitCat(
+                        selectedStickerCategory !== '__all__'
+                          ? selectedStickerCategory
+                          : newStickerCategoryName.trim() || ownerStickerCategories[0] || ''
+                      );
+                      setStickerCreatorOpen(true);
+                    }}
+                    className="h-9 px-3.5 rounded-xl nz-btn-3d text-[12px] font-bold inline-flex items-center gap-1.5 shrink-0"
+                  >
+                    <Plus className="w-4 h-4" strokeWidth={2.2} />
+                    <span>Add Stiker</span>
+                  </button>
+                </div>
+
+                {/* Quick Create New Category + Add Sticker */}
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    value={newStickerCategoryName}
+                    onChange={(e) => setNewStickerCategoryName(e.target.value.slice(0, 36))}
+                    placeholder="Namai kategori baru (misal: Stiker Random, Stiker Kpop, Stiker Lucu)..."
+                    className="flex-1 min-w-0 h-9 px-3 rounded-xl border text-[12px] focus:outline-none"
+                    style={{
+                      background: 'var(--nz-elevated)',
+                      borderColor: 'var(--nz-border)',
+                      color: 'var(--nz-text)',
+                    }}
+                  />
+                  <button
+                    type="button"
+                    disabled={!newStickerCategoryName.trim()}
+                    onClick={() => {
+                      const cat = newStickerCategoryName.trim();
+                      if (!cat) return;
+                      setStickerCreatorInitCat(cat);
+                      setStickerCreatorOpen(true);
+                    }}
+                    className="h-9 px-3 rounded-xl nz-btn-3d-soft text-[11.5px] font-bold shrink-0 disabled:opacity-45"
+                    style={{ color: 'var(--nz-accent-text)' }}
+                  >
+                    + Kategori
+                  </button>
+                </div>
+
+                {/* Category Filter Pills */}
+                {ownerStickerCategories.length > 0 && (
+                  <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-0.5">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedStickerCategory('__all__')}
+                      className={`h-7.5 px-2.5 rounded-lg text-[11px] font-bold shrink-0 ${
+                        selectedStickerCategory === '__all__' ? 'nz-btn-3d' : 'nz-btn-3d-soft'
+                      }`}
+                      style={selectedStickerCategory !== '__all__' ? { color: 'var(--nz-text-muted)' } : undefined}
+                    >
+                      Semua ({ownerStickers.length})
+                    </button>
+                    {ownerStickerCategories.map((cat) => {
+                      const count = ownerStickers.filter(
+                        (s) => ((s.category || 'Stiker Bawaan').trim() || 'Stiker Bawaan') === cat
+                      ).length;
+                      const active = selectedStickerCategory === cat;
+                      return (
+                        <button
+                          key={cat}
+                          type="button"
+                          onClick={() => setSelectedStickerCategory(cat)}
+                          className={`h-7.5 px-2.5 rounded-lg text-[11px] font-bold shrink-0 whitespace-nowrap ${
+                            active ? 'nz-btn-3d' : 'nz-btn-3d-soft'
+                          }`}
+                          style={!active ? { color: 'var(--nz-text-muted)' } : undefined}
+                        >
+                          {cat} ({count})
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {stickerError && (
+                <div className="p-2.5 rounded-xl border border-[#FF453A]/35 bg-[#FF453A]/10 text-[12px] text-[#FF453A] font-medium">
+                  {stickerError}
+                </div>
+              )}
+
+              {stickersLoading ? (
+                <div className="py-10 text-center text-[12.5px]" style={{ color: 'var(--nz-text-muted)' }}>
+                  Memuat stiker bawaan...
+                </div>
+              ) : ownerStickers.length === 0 ? (
+                <div
+                  className="py-10 text-center rounded-xl border text-[12.5px]"
+                  style={{ background: 'var(--nz-card)', borderColor: 'var(--nz-border)', color: 'var(--nz-text-muted)' }}
+                >
+                  Belum ada stiker bawaan. Ketuk "Add Stiker" atau buat kategori baru untuk menambahkan.
+                </div>
+              ) : (
+                <div className="flex flex-col gap-3">
+                  {(selectedStickerCategory === '__all__'
+                    ? ownerStickerCategories
+                    : ownerStickerCategories.filter((c) => c === selectedStickerCategory)
+                  ).map((cat) => {
+                    const catStickers = ownerStickers.filter(
+                      (s) => ((s.category || 'Stiker Bawaan').trim() || 'Stiker Bawaan') === cat
+                    );
+                    if (catStickers.length === 0) return null;
+                    const isRenaming = renamingCategory === cat;
+                    return (
+                      <div
+                        key={cat}
+                        className="p-3 rounded-xl border flex flex-col gap-2.5"
+                        style={{ background: 'var(--nz-card)', borderColor: 'var(--nz-border)' }}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          {isRenaming ? (
+                            <div className="flex items-center gap-1.5 flex-1 min-w-0">
+                              <input
+                                type="text"
+                                value={renameCategoryValue}
+                                onChange={(e) => setRenameCategoryValue(e.target.value.slice(0, 36))}
+                                className="flex-1 min-w-0 h-8 px-2.5 rounded-lg border text-[12px] focus:outline-none"
+                                style={{
+                                  background: 'var(--nz-elevated)',
+                                  borderColor: 'var(--nz-border)',
+                                  color: 'var(--nz-text)',
+                                }}
+                                autoFocus
+                              />
+                              <button
+                                type="button"
+                                disabled={stickerBusyId === `rename:${cat}`}
+                                onClick={() => handleRenameStickerCategory(cat)}
+                                className="h-8 px-2.5 rounded-lg nz-btn-3d text-[11px] font-bold flex items-center gap-1 shrink-0"
+                              >
+                                <Check className="w-3.5 h-3.5" />
+                                <span>Simpan</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setRenamingCategory(null)}
+                                className="h-8 w-8 rounded-lg nz-btn-3d-soft flex items-center justify-center shrink-0"
+                                style={{ color: 'var(--nz-text-muted)' }}
+                              >
+                                <X className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          ) : (
+                            <>
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                <span className="text-[12.5px] font-bold truncate">{cat}</span>
+                                <span className="text-[11px] tabular-nums" style={{ color: 'var(--nz-text-muted)' }}>
+                                  ({catStickers.length})
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setRenamingCategory(cat);
+                                    setRenameCategoryValue(cat);
+                                  }}
+                                  className="p-1 rounded-md hover:opacity-80"
+                                  style={{ color: 'var(--nz-text-muted)' }}
+                                  title="Ubah nama kategori"
+                                  aria-label={`Ubah nama kategori ${cat}`}
+                                >
+                                  <Edit3 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setStickerCreatorInitCat(cat);
+                                  setStickerCreatorOpen(true);
+                                }}
+                                className="h-7 px-2.5 rounded-lg nz-btn-3d text-[11px] font-bold inline-flex items-center gap-1 shrink-0"
+                              >
+                                <Plus className="w-3.5 h-3.5" />
+                                <span>Tambah ke sini</span>
+                              </button>
+                            </>
+                          )}
+                        </div>
+
+                        <div className="grid grid-cols-3 gap-2">
+                          {catStickers.map((stk) => {
+                            const safeUrl = sanitizeMediaUrl(stk.image_url);
+                            if (!safeUrl) return null;
+                            return (
+                              <div
+                                key={stk.id}
+                                className="p-2 rounded-xl border flex flex-col items-center gap-1.5 relative"
+                                style={{ background: 'var(--nz-elevated)', borderColor: 'var(--nz-border)' }}
+                              >
+                                <img
+                                  src={safeUrl}
+                                  alt={stk.name}
+                                  referrerPolicy="no-referrer"
+                                  className="w-16 h-16 object-contain drop-shadow"
+                                />
+                                <div className="text-[10.5px] font-semibold truncate w-full text-center">
+                                  {stk.name}
+                                </div>
+                                <button
+                                  type="button"
+                                  disabled={stickerBusyId === stk.id}
+                                  onClick={() => handleDeleteOwnerSticker(stk.id)}
+                                  className="w-full h-6.5 rounded-lg border border-[#FF453A]/35 text-[#FF453A] text-[10px] font-semibold flex items-center justify-center gap-1 hover:bg-[#FF453A]/10 disabled:opacity-50"
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                  <span>Hapus</span>
+                                </button>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           ) : (
             /* Coin Semua User (Owner Only) */
             <div className="flex flex-col gap-3">
@@ -2614,6 +2952,25 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
           )}
         </div>
       </div>
+
+      {stickerCreatorOpen && (
+        <StickerCreatorModal
+          mode="owner"
+          title="Add Stiker Bawaan Mini App"
+          submitLabel="Tambahkan ke Kategori"
+          initialCategory={stickerCreatorInitCat}
+          existingCategories={ownerStickerCategories}
+          onClose={() => setStickerCreatorOpen(false)}
+          onCreated={(created) => {
+            setStickerCreatorOpen(false);
+            setNewStickerCategoryName('');
+            setOwnerStickers((prev) => [created, ...prev]);
+            if (created.category) {
+              setSelectedStickerCategory(created.category);
+            }
+          }}
+        />
+      )}
     </div>
   );
 };

@@ -1,13 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Heart, MessageSquare, Reply, Send, Smile, Trash2, X } from 'lucide-react';
-import type { Player, Post, PostComment } from '../types';
+import { Heart, MessageSquare, Reply, Send, Smile, Sticker, Trash2, X } from 'lucide-react';
+import type { Player, Post, PostComment, StickerItem } from '../types';
 import { api } from '../services/api';
-import { formatNumber, formatRelativeTime } from '../utils/format';
+import { formatNumber, formatRelativeTime, sanitizeMediaUrl } from '../utils/format';
 import { AppleEmojiText } from './AppleEmoji';
 import { AppleEmojiPicker } from './AppleEmojiPicker';
 import { Avatar } from './Avatar';
 import { RichCaption } from './RichCaption';
 import { OwnerBadge } from './PlayerBadges';
+import { StickerPicker, StickerPreviewSheet } from './StickerPicker';
 
 interface CommentsSheetProps {
   post: Post | null;
@@ -26,6 +27,7 @@ interface CommentNodeProps {
   onToggleLike: (commentId: string) => void;
   onDelete: (commentId: string) => void;
   onOpenProfile: (username: string) => void;
+  onPreviewSticker: (comment: PostComment) => void;
 }
 
 const CommentNode: React.FC<CommentNodeProps> = ({
@@ -36,6 +38,7 @@ const CommentNode: React.FC<CommentNodeProps> = ({
   onToggleLike,
   onDelete,
   onOpenProfile,
+  onPreviewSticker,
 }) => {
   const isMine = node.player_id === currentUser.id;
   const canDelete = isMine || Boolean(currentUser.is_owner);
@@ -100,7 +103,22 @@ const CommentNode: React.FC<CommentNodeProps> = ({
               Komentar ini dihapus
             </p>
           ) : (
-            <RichCaption text={node.text} onSelectUsername={onOpenProfile} className="mt-1" />
+            <>
+              {node.sticker_url && sanitizeMediaUrl(node.sticker_url) && (
+                <div className="mt-1.5">
+                  <img
+                    src={sanitizeMediaUrl(node.sticker_url)!}
+                    alt={node.sticker_name || 'Stiker komentar'}
+                    referrerPolicy="no-referrer"
+                    onClick={() => onPreviewSticker(node)}
+                    className="w-[104px] h-[104px] object-contain cursor-pointer transition-transform active:scale-95 drop-shadow-[0_4px_10px_rgba(0,0,0,0.3)]"
+                  />
+                </div>
+              )}
+              {node.text && (
+                <RichCaption text={node.text} onSelectUsername={onOpenProfile} className="mt-1" />
+              )}
+            </>
           )}
 
           {!node.is_deleted && (
@@ -164,6 +182,7 @@ const CommentNode: React.FC<CommentNodeProps> = ({
               onToggleLike={onToggleLike}
               onDelete={onDelete}
               onOpenProfile={onOpenProfile}
+              onPreviewSticker={onPreviewSticker}
             />
           ))}
         </div>
@@ -190,6 +209,14 @@ export const CommentsSheet: React.FC<CommentsSheetProps> = ({
   const [replyTarget, setReplyTarget] = useState<PostComment | null>(null);
   const [commentError, setCommentError] = useState<string | null>(null);
   const [emojiOpen, setEmojiOpen] = useState(false);
+  const [stickerOpen, setStickerOpen] = useState(false);
+  const [previewSticker, setPreviewSticker] = useState<{
+    id?: string | null;
+    image_url: string;
+    name?: string | null;
+    scope?: string | null;
+    creator?: string | null;
+  } | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -204,6 +231,8 @@ export const CommentsSheet: React.FC<CommentsSheetProps> = ({
     }
     setReplyTarget(null);
     setCommentError(null);
+    setEmojiOpen(false);
+    setStickerOpen(false);
     api
       .getComments(post.id)
       .then((res) => {
@@ -301,6 +330,75 @@ export const CommentsSheet: React.FC<CommentsSheetProps> = ({
       setText((prev) => prev || draftText);
       if (draftReply) setReplyTarget(draftReply);
       setCommentError(err?.message || 'Gagal mengirim komentar. Coba lagi.');
+    }
+  };
+
+  const handleSendSticker = async (sticker: StickerItem) => {
+    if (currentUser.is_guest) {
+      onRequireTelegram?.();
+      return;
+    }
+    const draftReply = replyTarget;
+    const tempId = `temp-comment-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const optimisticComment: PostComment = {
+      id: tempId,
+      post_id: post.id,
+      player_id: currentUser.id,
+      parent_comment_id: draftReply?.id || null,
+      text: '',
+      sticker_url: sticker.image_url,
+      sticker_id: sticker.id,
+      sticker_name: sticker.name,
+      sticker_creator: sticker.created_by_username || null,
+      is_deleted: false,
+      likes_count: 0,
+      created_at: new Date().toISOString(),
+      player: currentUser,
+      liked_by_me: false,
+    };
+
+    const nextOptimisticCount = Math.max(post.comments_count || 0, comments.length) + 1;
+    setCommentError(null);
+    setStickerOpen(false);
+    setEmojiOpen(false);
+    setReplyTarget(null);
+    setComments((prev) => {
+      const next = [...prev, optimisticComment];
+      commentsCache.set(post.id, next);
+      return next;
+    });
+    onCommentsCountChange(post.id, nextOptimisticCount);
+
+    try {
+      const resolvedParentId =
+        draftReply?.id && !draftReply.id.startsWith('temp-') ? draftReply.id : null;
+      const res = await api.addComment(post.id, '', resolvedParentId, {
+        sticker_url: sticker.image_url,
+        sticker_id: sticker.id,
+        sticker_name: sticker.name,
+        sticker_creator: sticker.created_by_username || null,
+      });
+      setComments((prev) => {
+        const next = prev.map((c) => {
+          if (c.id === tempId) return res.comment;
+          if (c.parent_comment_id === tempId) {
+            return { ...c, parent_comment_id: res.comment.id };
+          }
+          return c;
+        });
+        commentsCache.set(post.id, next);
+        return next;
+      });
+      onCommentsCountChange(post.id, res.comments_count);
+    } catch (err: any) {
+      setComments((prev) => {
+        const next = prev.filter((c) => c.id !== tempId);
+        commentsCache.set(post.id, next);
+        return next;
+      });
+      onCommentsCountChange(post.id, Math.max(0, nextOptimisticCount - 1));
+      if (draftReply) setReplyTarget(draftReply);
+      setCommentError(err?.message || 'Gagal mengirim stiker komentar.');
     }
   };
 
@@ -447,6 +545,16 @@ export const CommentsSheet: React.FC<CommentsSheetProps> = ({
                   onClose();
                   onOpenProfile(username);
                 }}
+                onPreviewSticker={(comment) => {
+                  if (!comment.sticker_url) return;
+                  setPreviewSticker({
+                    id: comment.sticker_id || null,
+                    image_url: comment.sticker_url,
+                    name: comment.sticker_name || 'Stiker',
+                    scope: comment.sticker_id?.startsWith('gstick_') ? 'global' : 'personal',
+                    creator: comment.sticker_creator || comment.player?.username || null,
+                  });
+                }}
               />
             ))
           )}
@@ -493,11 +601,24 @@ export const CommentsSheet: React.FC<CommentsSheetProps> = ({
               />
             </div>
           )}
-          <div className="flex items-center gap-2">
+          {stickerOpen && (
+            <div className="pb-2.5">
+              <StickerPicker
+                currentUser={currentUser}
+                onSelectSticker={handleSendSticker}
+                onClose={() => setStickerOpen(false)}
+                onRequireTelegram={onRequireTelegram}
+              />
+            </div>
+          )}
+          <div className="flex items-center gap-1.5">
             <Avatar player={currentUser} size={36} />
             <button
               type="button"
-              onClick={() => setEmojiOpen((v) => !v)}
+              onClick={() => {
+                setStickerOpen(false);
+                setEmojiOpen((v) => !v);
+              }}
               className="w-9 h-9 rounded-[12px] border flex items-center justify-center shrink-0 nz-press"
               style={{
                 background: emojiOpen ? 'var(--nz-btn-bg)' : 'var(--nz-elevated)',
@@ -508,13 +629,30 @@ export const CommentsSheet: React.FC<CommentsSheetProps> = ({
             >
               <Smile className="w-4 h-4" />
             </button>
+            <button
+              type="button"
+              onClick={() => {
+                setEmojiOpen(false);
+                setStickerOpen((v) => !v);
+              }}
+              className="w-9 h-9 rounded-[12px] border flex items-center justify-center shrink-0 nz-press"
+              style={{
+                background: stickerOpen ? 'var(--nz-btn-bg)' : 'var(--nz-elevated)',
+                borderColor: 'var(--nz-border)',
+                color: stickerOpen ? 'var(--nz-btn-text)' : 'var(--nz-text-muted)',
+              }}
+              aria-label="Kirim stiker"
+              title="Kirim stiker"
+            >
+              <Sticker className="w-4 h-4" />
+            </button>
             <input
               ref={inputRef}
               type="text"
               value={text}
               onChange={(e) => setText(e.target.value)}
               placeholder={replyTarget ? 'Tulis balasan...' : 'Tulis komentar...'}
-              className="flex-1 h-10 border rounded-[16px] px-3.5 text-[13px] focus:outline-none"
+              className="flex-1 min-w-0 h-10 border rounded-[16px] px-3.5 text-[13px] focus:outline-none"
               style={{
                 background: 'var(--nz-elevated)',
                 borderColor: 'var(--nz-border)',
@@ -533,6 +671,13 @@ export const CommentsSheet: React.FC<CommentsSheetProps> = ({
           </div>
         </form>
       </div>
+
+      <StickerPreviewSheet
+        sticker={previewSticker}
+        currentUser={currentUser}
+        onClose={() => setPreviewSticker(null)}
+        onRequireTelegram={onRequireTelegram}
+      />
     </div>
   );
 };

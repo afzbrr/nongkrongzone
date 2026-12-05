@@ -71,6 +71,7 @@ const channelMemberCache = new Map<number, { ts: number; joined: boolean; status
 const gateStatusCache = new Map<string, { ts: number; ok: boolean }>();
 let bordersCatalogCache: { ts: number; rows: any[] } | null = null;
 let catalogStateCache: { ts: number; states: Map<string, 'archived' | 'deleted'> } | null = null;
+let globalStickersCache: { ts: number; stickers: any[] } | null = null;
 const playerSongCache = new Map<
   string,
   { ts: number; song: { song_title: string; song_artist: string; song_url: string; song_cover_url: string | null } | null }
@@ -103,6 +104,9 @@ function invalidatePlayerAuthCache(playerId?: string | null) {
 function invalidateCatalogStateCache() {
   catalogStateCache = null;
   bordersCatalogCache = null;
+}
+function invalidateGlobalStickersCache() {
+  globalStickersCache = null;
 }
 function invalidateFeedCache() {
   homeFeedRawCache = null;
@@ -1007,6 +1011,132 @@ async function clearCatalogItemState(sb: SupabaseClient, kind: 'border' | 'gift'
   invalidateCatalogStateCache();
 }
 
+interface StickerRecord {
+  id: string;
+  name: string;
+  image_url: string;
+  emoji: string;
+  category: string;
+  scope: 'global' | 'personal';
+  created_by: string | null;
+  created_by_username?: string | null;
+  created_at: string;
+}
+
+function parseStickerRow(row: any, fallbackScope: 'global' | 'personal' = 'personal'): StickerRecord | null {
+  if (!row || typeof row.message !== 'string') return null;
+  try {
+    const parsed = JSON.parse(row.message);
+    const imageUrl = sanitizeUrl(parsed?.image_url);
+    if (!imageUrl) return null;
+    const id =
+      typeof parsed?.id === 'string' && parsed.id.trim()
+        ? parsed.id.trim()
+        : typeof row.title === 'string' && row.title.trim()
+          ? row.title.trim()
+          : String(row.id || crypto.randomUUID());
+    const resolvedScope: 'global' | 'personal' =
+      parsed?.scope === 'global' || fallbackScope === 'global' ? 'global' : 'personal';
+    const rawCategory =
+      typeof parsed?.category === 'string' && parsed.category.trim()
+        ? parsed.category.trim().slice(0, 36)
+        : '';
+    const category =
+      rawCategory || (resolvedScope === 'global' ? 'Stiker Bawaan' : 'Stiker Buatan Kamu');
+    return {
+      id,
+      name:
+        typeof parsed?.name === 'string' && parsed.name.trim()
+          ? parsed.name.trim().slice(0, 48)
+          : 'Stiker',
+      image_url: imageUrl,
+      emoji:
+        typeof parsed?.emoji === 'string' && parsed.emoji.trim()
+          ? parsed.emoji.trim().slice(0, 16)
+          : '✨',
+      category,
+      scope: resolvedScope,
+      created_by:
+        typeof parsed?.created_by === 'string' && parsed.created_by.trim()
+          ? parsed.created_by.trim()
+          : row.from_player_id || null,
+      created_by_username:
+        typeof parsed?.created_by_username === 'string' && parsed.created_by_username.trim()
+          ? parsed.created_by_username.trim()
+          : null,
+      created_at:
+        typeof parsed?.created_at === 'string' && parsed.created_at
+          ? parsed.created_at
+          : row.created_at || new Date().toISOString(),
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function fetchGlobalStickers(sb: SupabaseClient): Promise<StickerRecord[]> {
+  if (globalStickersCache && Date.now() - globalStickersCache.ts < 30_000) {
+    return globalStickersCache.stickers;
+  }
+  const { data: rows } = await sb
+    .from('notifications')
+    .select('id, title, message, from_player_id, created_at')
+    .eq('type', 'sticker_global')
+    .order('created_at', { ascending: false })
+    .limit(300);
+
+  const list: StickerRecord[] = [];
+  const seen = new Set<string>();
+  for (const r of rows || []) {
+    const parsed = parseStickerRow(r, 'global');
+    if (!parsed || seen.has(parsed.id)) continue;
+    seen.add(parsed.id);
+    list.push(parsed);
+  }
+  globalStickersCache = { ts: Date.now(), stickers: list };
+  return list;
+}
+
+async function fetchUserStickers(sb: SupabaseClient, playerId: string): Promise<StickerRecord[]> {
+  const { data: rows } = await sb
+    .from('notifications')
+    .select('id, title, message, from_player_id, created_at')
+    .eq('type', 'sticker_user')
+    .eq('from_player_id', playerId)
+    .order('created_at', { ascending: false })
+    .limit(200);
+
+  const list: StickerRecord[] = [];
+  const seen = new Set<string>();
+  for (const r of rows || []) {
+    const parsed = parseStickerRow(r, 'personal');
+    if (!parsed || seen.has(parsed.id)) continue;
+    seen.add(parsed.id);
+    list.push(parsed);
+  }
+  return list;
+}
+
+async function fetchSavedStickers(sb: SupabaseClient, playerId: string): Promise<StickerRecord[]> {
+  const { data: rows } = await sb
+    .from('notifications')
+    .select('id, title, message, from_player_id, created_at')
+    .eq('type', 'sticker_saved')
+    .eq('from_player_id', playerId)
+    .order('created_at', { ascending: false })
+    .limit(250);
+
+  const list: StickerRecord[] = [];
+  const seenUrls = new Set<string>();
+  for (const r of rows || []) {
+    const parsed = parseStickerRow(r, 'personal');
+    if (!parsed || seenUrls.has(parsed.image_url)) continue;
+    seenUrls.add(parsed.image_url);
+    list.push(parsed);
+  }
+  return list;
+}
+
 function sanitizeProfileSongPayload(raw: any): {
   song_title: string;
   song_artist: string;
@@ -1480,7 +1610,12 @@ interface ServerNobarMessage {
   room_id: string;
   player_id: string;
   text: string;
-  kind: 'chat' | 'gift' | 'coin' | 'system';
+  kind: 'chat' | 'sticker' | 'gift' | 'coin' | 'system';
+  sticker_url?: string | null;
+  sticker_id?: string | null;
+  sticker_name?: string | null;
+  sticker_category?: string | null;
+  sticker_creator?: string | null;
   gift_id?: string | null;
   gift_name?: string | null;
   coin_amount?: number | null;
@@ -1702,6 +1837,9 @@ async function syncNobarFromDb(sb: SupabaseClient, maxAgeMs = 1500): Promise<voi
             };
             if (!parsed || !parsed.id || !parsed.room_id || parsed.is_deleted) continue;
             if (nobarRecentlyDeletedMsgIds.has(parsed.id)) continue;
+            if (parsed.sticker_url) {
+              parsed.sticker_url = sanitizeUrl(parsed.sticker_url);
+            }
             const arr = dbMsgsByRoom.get(parsed.room_id) || [];
             if (!arr.some((m) => m.id === parsed.id)) {
               arr.push(parsed);
@@ -1999,6 +2137,11 @@ async function serializeNobarMessages(
       sender,
       text: m.text,
       kind: m.kind || 'chat',
+      sticker_url: m.sticker_url ? sanitizeUrl(m.sticker_url) : null,
+      sticker_id: m.sticker_id || null,
+      sticker_name: m.sticker_name || null,
+      sticker_category: m.sticker_category || null,
+      sticker_creator: m.sticker_creator || null,
       gift_id: m.gift_id || null,
       gift_name: m.gift_name || null,
       coin_amount: m.coin_amount ?? null,
@@ -2010,7 +2153,8 @@ async function serializeNobarMessages(
             player_id: replyOrig.player_id,
             sender_name: replySender?.name || 'Pengguna',
             sender_username: replySender?.username || 'user',
-            text: replyOrig.text,
+            text: replyOrig.text || (replyOrig.kind === 'sticker' ? 'Stiker' : ''),
+            sticker_url: replyOrig.sticker_url ? sanitizeUrl(replyOrig.sticker_url) : null,
           }
         : null,
       reactions,
@@ -6831,6 +6975,388 @@ export async function createApp(): Promise<express.Express> {
     }
   });
 
+  // Stickers (Global Owner Stickers + User Custom Stickers + Saved Stickers)
+  app.get('/api/stickers', async (req: Request, res: Response) => {
+    const sb = getSupabase();
+    if (!sb) return res.status(503).json({ error: 'SUPABASE_NOT_CONFIGURED' });
+    try {
+      const me = await resolveViewerOrGuest(sb, req);
+      const [globalStickers, myStickers, savedStickers] = await Promise.all([
+        fetchGlobalStickers(sb),
+        me?.id ? fetchUserStickers(sb, me.id) : Promise.resolve([] as StickerRecord[]),
+        me?.id ? fetchSavedStickers(sb, me.id) : Promise.resolve([] as StickerRecord[]),
+      ]);
+      const globalCategories = Array.from(
+        new Set(globalStickers.map((s) => s.category || 'Stiker Bawaan').filter(Boolean))
+      );
+      return res.json({ globalStickers, myStickers, savedStickers, globalCategories });
+    } catch (err: any) {
+      return res.status(err?.status || 500).json({ error: err?.message || 'Gagal memuat daftar stiker' });
+    }
+  });
+
+  app.post('/api/stickers', async (req: Request, res: Response) => {
+    const sb = getSupabase();
+    if (!sb) return res.status(503).json({ error: 'SUPABASE_NOT_CONFIGURED' });
+    try {
+      const me = await ensureOwnerAndResolvePlayer(sb, req);
+      if (!isValidRealTelegramPlayerRow(me)) {
+        return res.status(401).json({
+          code: 'TELEGRAM_AUTH_REQUIRED',
+          error: 'Buka aplikasi langsung lewat Bot Telegram untuk membuat stiker.',
+        });
+      }
+      const gate = await requireOwnerAndChannelGate(sb, me);
+      if (!gate.ok) {
+        return res.status(403).json({
+          error: 'OWNER_GATE_REQUIRED',
+          message: gate.message,
+          follows_owner: gate.follows_owner,
+          joined_channel: gate.joined_channel,
+        });
+      }
+
+      const imageUrl = sanitizeUrl(req.body?.image_url);
+      if (!imageUrl) {
+        return res.status(400).json({ error: 'Gambar stiker tidak valid' });
+      }
+      const name =
+        typeof req.body?.name === 'string' && req.body.name.trim()
+          ? req.body.name.trim().slice(0, 48)
+          : 'Stiker Saya';
+      const emoji =
+        typeof req.body?.emoji === 'string' && req.body.emoji.trim()
+          ? req.body.emoji.trim().slice(0, 16)
+          : '✨';
+
+      const stickerId = `stk_${crypto.randomUUID()}`;
+      const record: StickerRecord = {
+        id: stickerId,
+        name,
+        image_url: imageUrl,
+        emoji,
+        category: 'Stiker Buatan Kamu',
+        scope: 'personal',
+        created_by: me.id,
+        created_by_username: me.username,
+        created_at: new Date().toISOString(),
+      };
+
+      const { error } = await sb.from('notifications').insert({
+        user_id: null,
+        to_player_id: null,
+        from_player_id: me.id,
+        type: 'sticker_user',
+        title: stickerId,
+        message: JSON.stringify(record),
+        post_id: null,
+        is_read: true,
+      });
+      if (error) throw error;
+
+      // Auto-save newly created sticker to user's saved tab too
+      const saveKey = `${me.id}:${compactHash(imageUrl)}`;
+      await sb.from('notifications').delete().eq('type', 'sticker_saved').eq('title', saveKey);
+      await sb
+        .from('notifications')
+        .insert({
+          user_id: null,
+          to_player_id: null,
+          from_player_id: me.id,
+          type: 'sticker_saved',
+          title: saveKey,
+          message: JSON.stringify(record),
+          post_id: null,
+          is_read: true,
+        })
+        .then(
+          () => null,
+          () => null
+        );
+
+      return res.status(201).json({ sticker: record });
+    } catch (err: any) {
+      return res.status(err?.status || 500).json({ error: err?.message || 'Gagal membuat stiker' });
+    }
+  });
+
+  app.post('/api/stickers/save', async (req: Request, res: Response) => {
+    const sb = getSupabase();
+    if (!sb) return res.status(503).json({ error: 'SUPABASE_NOT_CONFIGURED' });
+    try {
+      const me = await ensureOwnerAndResolvePlayer(sb, req);
+      if (!isValidRealTelegramPlayerRow(me)) {
+        return res.status(401).json({
+          code: 'TELEGRAM_AUTH_REQUIRED',
+          error: 'Buka aplikasi langsung lewat Bot Telegram untuk menyimpan stiker.',
+        });
+      }
+      const gate = await requireOwnerAndChannelGate(sb, me);
+      if (!gate.ok) {
+        return res.status(403).json({
+          error: 'OWNER_GATE_REQUIRED',
+          message: gate.message,
+          follows_owner: gate.follows_owner,
+          joined_channel: gate.joined_channel,
+        });
+      }
+
+      const imageUrl = sanitizeUrl(req.body?.image_url);
+      if (!imageUrl) {
+        return res.status(400).json({ error: 'URL stiker tidak valid' });
+      }
+      const stickerId =
+        typeof req.body?.sticker_id === 'string' && req.body.sticker_id.trim()
+          ? req.body.sticker_id.trim().slice(0, 80)
+          : `saved_${compactHash(imageUrl)}`;
+      const name =
+        typeof req.body?.name === 'string' && req.body.name.trim()
+          ? req.body.name.trim().slice(0, 48)
+          : 'Stiker Tersimpan';
+      const emoji =
+        typeof req.body?.emoji === 'string' && req.body.emoji.trim()
+          ? req.body.emoji.trim().slice(0, 16)
+          : '✨';
+      const scope = req.body?.scope === 'global' ? 'global' : 'personal';
+      const category =
+        typeof req.body?.category === 'string' && req.body.category.trim()
+          ? req.body.category.trim().slice(0, 36)
+          : scope === 'global'
+            ? 'Stiker Bawaan'
+            : 'Stiker Buatan Kamu';
+      const createdByUsername =
+        typeof req.body?.created_by_username === 'string' && req.body.created_by_username.trim()
+          ? req.body.created_by_username.trim().slice(0, 48)
+          : null;
+
+      const saveKey = `${me.id}:${compactHash(imageUrl)}`;
+      const record: StickerRecord = {
+        id: stickerId,
+        name,
+        image_url: imageUrl,
+        emoji,
+        category,
+        scope,
+        created_by: me.id,
+        created_by_username: createdByUsername,
+        created_at: new Date().toISOString(),
+      };
+
+      await sb.from('notifications').delete().eq('type', 'sticker_saved').eq('title', saveKey);
+      const { error } = await sb.from('notifications').insert({
+        user_id: null,
+        to_player_id: null,
+        from_player_id: me.id,
+        type: 'sticker_saved',
+        title: saveKey,
+        message: JSON.stringify(record),
+        post_id: null,
+        is_read: true,
+      });
+      if (error) throw error;
+
+      return res.json({ ok: true, sticker: record });
+    } catch (err: any) {
+      return res.status(err?.status || 500).json({ error: err?.message || 'Gagal menyimpan stiker' });
+    }
+  });
+
+  app.delete('/api/stickers/save', async (req: Request, res: Response) => {
+    const sb = getSupabase();
+    if (!sb) return res.status(503).json({ error: 'SUPABASE_NOT_CONFIGURED' });
+    try {
+      const me = await ensureOwnerAndResolvePlayer(sb, req);
+      const rawUrl =
+        typeof req.query.image_url === 'string'
+          ? req.query.image_url
+          : typeof req.body?.image_url === 'string'
+            ? req.body.image_url
+            : '';
+      const imageUrl = sanitizeUrl(rawUrl);
+      if (!imageUrl) {
+        return res.status(400).json({ error: 'URL stiker tidak valid' });
+      }
+      const saveKey = `${me.id}:${compactHash(imageUrl)}`;
+      await sb
+        .from('notifications')
+        .delete()
+        .eq('type', 'sticker_saved')
+        .eq('from_player_id', me.id)
+        .eq('title', saveKey);
+      return res.json({ ok: true });
+    } catch (err: any) {
+      return res.status(err?.status || 500).json({ error: err?.message || 'Gagal menghapus stiker tersimpan' });
+    }
+  });
+
+  app.delete('/api/stickers/:id', async (req: Request, res: Response) => {
+    const sb = getSupabase();
+    if (!sb) return res.status(503).json({ error: 'SUPABASE_NOT_CONFIGURED' });
+    try {
+      const me = await ensureOwnerAndResolvePlayer(sb, req);
+      const stickerId = String(req.params.id || '').trim();
+      if (!stickerId) return res.status(400).json({ error: 'ID stiker tidak valid' });
+
+      const { data: row } = await sb
+        .from('notifications')
+        .select('id, from_player_id, message')
+        .eq('type', 'sticker_user')
+        .eq('title', stickerId)
+        .maybeSingle();
+
+      if (!row) {
+        return res.status(404).json({ error: 'Stiker tidak ditemukan' });
+      }
+      if (row.from_player_id !== me.id && !isUnlimitedOwner(me)) {
+        return res.status(403).json({ error: 'Tidak bisa menghapus stiker pengguna lain' });
+      }
+
+      const parsed = parseStickerRow(row, 'personal');
+      await sb.from('notifications').delete().eq('id', row.id);
+      if (parsed?.image_url) {
+        const saveKey = `${me.id}:${compactHash(parsed.image_url)}`;
+        await sb
+          .from('notifications')
+          .delete()
+          .eq('type', 'sticker_saved')
+          .eq('from_player_id', me.id)
+          .eq('title', saveKey);
+      }
+
+      return res.json({ ok: true });
+    } catch (err: any) {
+      return res.status(err?.status || 500).json({ error: err?.message || 'Gagal menghapus stiker' });
+    }
+  });
+
+  app.post('/api/owner/stickers', async (req: Request, res: Response) => {
+    const sb = getSupabase();
+    if (!sb) return res.status(503).json({ error: 'SUPABASE_NOT_CONFIGURED' });
+    try {
+      const me = await ensureOwnerAndResolvePlayer(sb, req);
+      if (!isUnlimitedOwner(me)) {
+        return res.status(403).json({ error: 'Hanya Owner Faiz yang dapat menambah stiker bawaan' });
+      }
+      const imageUrl = sanitizeUrl(req.body?.image_url);
+      if (!imageUrl) {
+        return res.status(400).json({ error: 'Gambar stiker tidak valid' });
+      }
+      const name =
+        typeof req.body?.name === 'string' && req.body.name.trim()
+          ? req.body.name.trim().slice(0, 48)
+          : 'Stiker Mini App';
+      const emoji =
+        typeof req.body?.emoji === 'string' && req.body.emoji.trim()
+          ? req.body.emoji.trim().slice(0, 16)
+          : '✨';
+      const category =
+        typeof req.body?.category === 'string' && req.body.category.trim()
+          ? req.body.category.trim().slice(0, 36)
+          : 'Stiker Bawaan';
+
+      const stickerId = `gstick_${crypto.randomUUID()}`;
+      const record: StickerRecord = {
+        id: stickerId,
+        name,
+        image_url: imageUrl,
+        emoji,
+        category,
+        scope: 'global',
+        created_by: me.id,
+        created_by_username: me.username,
+        created_at: new Date().toISOString(),
+      };
+
+      const { error } = await sb.from('notifications').insert({
+        user_id: null,
+        to_player_id: null,
+        from_player_id: me.id,
+        type: 'sticker_global',
+        title: stickerId,
+        message: JSON.stringify(record),
+        post_id: null,
+        is_read: true,
+      });
+      if (error) throw error;
+
+      invalidateGlobalStickersCache();
+      broadcastToAll('stickers:updated', { action: 'global_added', sticker: record });
+      return res.status(201).json({ sticker: record });
+    } catch (err: any) {
+      return res.status(err?.status || 500).json({ error: err?.message || 'Gagal menambah stiker bawaan' });
+    }
+  });
+
+  app.patch('/api/owner/stickers/category', async (req: Request, res: Response) => {
+    const sb = getSupabase();
+    if (!sb) return res.status(503).json({ error: 'SUPABASE_NOT_CONFIGURED' });
+    try {
+      const me = await ensureOwnerAndResolvePlayer(sb, req);
+      if (!isUnlimitedOwner(me)) {
+        return res.status(403).json({ error: 'Hanya Owner Faiz yang dapat mengubah kategori stiker' });
+      }
+      const oldCat = typeof req.body?.old_category === 'string' ? req.body.old_category.trim() : '';
+      const newCat = typeof req.body?.new_category === 'string' ? req.body.new_category.trim().slice(0, 36) : '';
+      if (!oldCat || !newCat) {
+        return res.status(400).json({ error: 'Nama kategori lama dan baru wajib diisi' });
+      }
+      if (oldCat === newCat) {
+        return res.json({ ok: true, updated_count: 0 });
+      }
+
+      const { data: rows, error } = await sb
+        .from('notifications')
+        .select('id, title, message, from_player_id, created_at')
+        .eq('type', 'sticker_global')
+        .limit(400);
+      if (error) throw error;
+
+      let updatedCount = 0;
+      for (const r of rows || []) {
+        const parsed = parseStickerRow(r, 'global');
+        if (!parsed) continue;
+        if (parsed.category.toLowerCase() === oldCat.toLowerCase()) {
+          const updatedRecord: StickerRecord = { ...parsed, category: newCat };
+          await sb
+            .from('notifications')
+            .update({ message: JSON.stringify(updatedRecord) })
+            .eq('id', r.id);
+          updatedCount += 1;
+        }
+      }
+
+      invalidateGlobalStickersCache();
+      broadcastToAll('stickers:updated', {
+        action: 'category_renamed',
+        old_category: oldCat,
+        new_category: newCat,
+      });
+      return res.json({ ok: true, updated_count: updatedCount });
+    } catch (err: any) {
+      return res.status(err?.status || 500).json({ error: err?.message || 'Gagal mengubah nama kategori stiker' });
+    }
+  });
+
+  app.delete('/api/owner/stickers/:id', async (req: Request, res: Response) => {
+    const sb = getSupabase();
+    if (!sb) return res.status(503).json({ error: 'SUPABASE_NOT_CONFIGURED' });
+    try {
+      const me = await ensureOwnerAndResolvePlayer(sb, req);
+      if (!isUnlimitedOwner(me)) {
+        return res.status(403).json({ error: 'Hanya Owner Faiz yang dapat menghapus stiker bawaan' });
+      }
+      const stickerId = String(req.params.id || '').trim();
+      if (!stickerId) return res.status(400).json({ error: 'ID stiker tidak valid' });
+
+      await sb.from('notifications').delete().eq('type', 'sticker_global').eq('title', stickerId);
+      invalidateGlobalStickersCache();
+      broadcastToAll('stickers:updated', { action: 'global_deleted', id: stickerId });
+      return res.json({ ok: true });
+    } catch (err: any) {
+      return res.status(err?.status || 500).json({ error: err?.message || 'Gagal menghapus stiker bawaan' });
+    }
+  });
+
   // Search / list players (Owner always included)
   app.get('/api/players', async (req: Request, res: Response) => {
     const sb = getSupabase();
@@ -7337,7 +7863,11 @@ export async function createApp(): Promise<express.Express> {
         r.type === 'border_owned' ||
         r.type === 'nobar_room' ||
         r.type === 'nobar_msg' ||
-        r.type === 'nobar_msg_react'
+        r.type === 'nobar_msg_react' ||
+        r.type === 'sticker_global' ||
+        r.type === 'sticker_user' ||
+        r.type === 'sticker_saved' ||
+        r.type === 'comment_meta'
       ) {
         continue;
       }
@@ -7503,6 +8033,10 @@ export async function createApp(): Promise<express.Express> {
       'nobar_room',
       'nobar_msg',
       'nobar_msg_react',
+      'sticker_global',
+      'sticker_user',
+      'sticker_saved',
+      'comment_meta',
     ]);
     for (const r of notifRes?.data || []) {
       if (!r.post_id) continue;
@@ -8394,7 +8928,7 @@ export async function createApp(): Promise<express.Express> {
       const tgIds = commentRows.map((c) => Number(c.telegram_id)).filter((n) => Number.isFinite(n) && n > 0);
       const commentIds = commentRows.map((c) => c.id);
 
-      const [playersMap, myLikesRes] = await Promise.all([
+      const [playersMap, myLikesRes, commentMetaRes] = await Promise.all([
         getPlayersMap(sb, playerIds, tgIds),
         me?.id && commentIds.length > 0 && caps.commentsLikesCount
           ? sb
@@ -8404,7 +8938,44 @@ export async function createApp(): Promise<express.Express> {
               .in('comment_id', commentIds)
               .then((r) => r, () => ({ data: [] as any[] }))
           : Promise.resolve({ data: [] as any[] }),
+        commentIds.length > 0
+          ? sb
+              .from('notifications')
+              .select('title, message')
+              .eq('type', 'comment_meta')
+              .eq('post_id', postId)
+              .then((r) => r, () => ({ data: [] as any[] }))
+          : Promise.resolve({ data: [] as any[] }),
       ]);
+
+      const commentMetaMap = new Map<
+        string,
+        {
+          sticker_url: string | null;
+          sticker_id: string | null;
+          sticker_name: string | null;
+          sticker_creator: string | null;
+          caption: string | null;
+        }
+      >();
+      for (const mr of commentMetaRes.data || []) {
+        const cid = typeof mr.title === 'string' ? mr.title.trim() : '';
+        if (!cid || typeof mr.message !== 'string') continue;
+        try {
+          const parsed = JSON.parse(mr.message);
+          const sUrl = sanitizeUrl(parsed?.sticker_url);
+          if (!sUrl) continue;
+          commentMetaMap.set(cid, {
+            sticker_url: sUrl,
+            sticker_id: typeof parsed?.sticker_id === 'string' ? parsed.sticker_id : null,
+            sticker_name: typeof parsed?.sticker_name === 'string' ? parsed.sticker_name : null,
+            sticker_creator: typeof parsed?.sticker_creator === 'string' ? parsed.sticker_creator : null,
+            caption: typeof parsed?.caption === 'string' ? parsed.caption : null,
+          });
+        } catch {
+          // ignore malformed meta
+        }
+      }
 
       const likedSet = new Set((myLikesRes.data || []).map((l: any) => l.comment_id));
       const comments = commentRows
@@ -8412,10 +8983,20 @@ export async function createApp(): Promise<express.Express> {
           const rawText = c.text ?? c.comment ?? '';
           const author = resolveAuthorFromRow(c, playersMap);
           if (!author || !isUuid(author.id)) return null;
+          const meta = !c.is_deleted ? commentMetaMap.get(c.id) : undefined;
+          const resolvedText = c.is_deleted
+            ? 'Komentar ini dihapus'
+            : meta
+              ? meta.caption ?? (rawText === '[Stiker]' ? '' : rawText)
+              : rawText;
           return {
             ...c,
             player_id: c.player_id || author.id,
-            text: c.is_deleted ? 'Komentar ini dihapus' : rawText,
+            text: resolvedText,
+            sticker_url: meta?.sticker_url || null,
+            sticker_id: meta?.sticker_id || null,
+            sticker_name: meta?.sticker_name || null,
+            sticker_creator: meta?.sticker_creator || null,
             likes_count: Number(c.likes_count || 0),
             player: author,
             liked_by_me: likedSet.has(c.id),
@@ -8452,10 +9033,23 @@ export async function createApp(): Promise<express.Express> {
       }
       const postId = req.params.id;
       const text = typeof req.body?.text === 'string' ? req.body.text.trim() : '';
+      const stickerUrl = sanitizeUrl(req.body?.sticker_url);
+      const stickerId =
+        typeof req.body?.sticker_id === 'string' && req.body.sticker_id.trim()
+          ? req.body.sticker_id.trim().slice(0, 80)
+          : null;
+      const stickerName =
+        typeof req.body?.sticker_name === 'string' && req.body.sticker_name.trim()
+          ? req.body.sticker_name.trim().slice(0, 48)
+          : null;
+      const stickerCreator =
+        typeof req.body?.sticker_creator === 'string' && req.body.sticker_creator.trim()
+          ? req.body.sticker_creator.trim().slice(0, 48)
+          : null;
       const parentCommentId = isUuid(req.body?.parent_comment_id) ? req.body.parent_comment_id : null;
 
-      if (!isUuid(postId) || !text) {
-        return res.status(400).json({ error: 'Komentar tidak boleh kosong' });
+      if (!isUuid(postId) || (!text && !stickerUrl)) {
+        return res.status(400).json({ error: 'Komentar atau stiker tidak boleh kosong' });
       }
 
       let postQ = sb.from('posts').select('*').eq('id', postId);
@@ -8463,13 +9057,14 @@ export async function createApp(): Promise<express.Express> {
       const { data: post } = await postQ.maybeSingle();
       if (!post) return res.status(404).json({ error: 'Postingan tidak ditemukan' });
 
+      const dbText = text || '[Stiker]';
       const commentInsert: Record<string, any> = { post_id: postId, player_id: me.id };
       if (caps.commentsTelegramId && me.telegram_id) commentInsert.telegram_id = me.telegram_id;
       if (caps.commentsUsername) commentInsert.username = me.username;
       if (caps.commentsFullName) commentInsert.full_name = me.full_name || me.name;
       if (caps.commentsAvatarUrl) commentInsert.avatar_url = me.avatar_url || null;
-      if (caps.commentsText) commentInsert.text = text;
-      if (caps.commentsComment) commentInsert.comment = text;
+      if (caps.commentsText) commentInsert.text = dbText;
+      if (caps.commentsComment) commentInsert.comment = dbText;
       if (caps.commentsParentId) commentInsert.parent_comment_id = parentCommentId;
       if (caps.commentsIsDeleted) commentInsert.is_deleted = false;
       if (caps.commentsLikesCount) commentInsert.likes_count = 0;
@@ -8481,13 +9076,36 @@ export async function createApp(): Promise<express.Express> {
         .single();
       if (error) throw error;
 
+      const sideEffects: Promise<any>[] = [];
+
+      if (stickerUrl) {
+        sideEffects.push(
+          Promise.resolve(
+            sb.from('notifications').insert({
+              user_id: null,
+              to_player_id: null,
+              from_player_id: me.id,
+              type: 'comment_meta',
+              title: inserted.id,
+              message: JSON.stringify({
+                sticker_url: stickerUrl,
+                sticker_id: stickerId,
+                sticker_name: stickerName,
+                sticker_creator: stickerCreator,
+                caption: text,
+              }),
+              post_id: postId,
+              is_read: true,
+            })
+          )
+        );
+      }
+
       const { count } = await sb
         .from('post_comments')
         .select('*', { count: 'exact', head: true })
         .eq('post_id', postId);
       const commentsCount = count ?? (post.comments_count || 0) + 1;
-
-      const sideEffects: Promise<any>[] = [];
 
       if (caps.postsCommentsCount) {
         sideEffects.push(
@@ -8504,7 +9122,10 @@ export async function createApp(): Promise<express.Express> {
                 to_player_id: post.player_id,
                 from_player_id: me.id,
                 type: 'comment',
-                title: `@${me.username} mengomentari postinganmu`,
+                title:
+                  !text && stickerUrl
+                    ? `@${me.username} mengirim stiker di postinganmu`
+                    : `@${me.username} mengomentari postinganmu`,
                 post_id: postId,
                 is_read: false,
               })
@@ -8537,7 +9158,10 @@ export async function createApp(): Promise<express.Express> {
                   to_player_id: parent.player_id,
                   from_player_id: me.id,
                   type: 'comment',
-                  title: `@${me.username} membalas komentarmu`,
+                  title:
+                    !text && stickerUrl
+                      ? `@${me.username} membalas komentarmu dengan stiker`
+                      : `@${me.username} membalas komentarmu`,
                   post_id: postId,
                   is_read: false,
                 })
@@ -8594,7 +9218,11 @@ export async function createApp(): Promise<express.Express> {
         comment: {
           ...inserted,
           player_id: inserted.player_id || me.id,
-          text: inserted.text ?? inserted.comment ?? text,
+          text,
+          sticker_url: stickerUrl || null,
+          sticker_id: stickerId,
+          sticker_name: stickerName,
+          sticker_creator: stickerCreator,
           likes_count: Number(inserted.likes_count || 0),
           player: me,
           liked_by_me: false,
@@ -10733,16 +11361,17 @@ export async function createApp(): Promise<express.Express> {
       const replyToId = isUuid(req.body?.reply_to_id) ? req.body.reply_to_id : null;
       const text = typeof req.body?.text === 'string' ? req.body.text.trim() : null;
       const mediaUrl = sanitizeUrl(req.body?.media_url);
-      const mediaType =
-        typeof req.body?.media_type === 'string'
-          ? req.body.media_type
-          : mediaUrl
-            ? /^data:audio\/|\.(mp3|m4a|wav|ogg|webm|aac|flac)(\?|$)/i.test(mediaUrl)
-              ? 'audio'
-              : /\.(mp4|mov|m4v)(\?|$)/i.test(mediaUrl)
-                ? 'video'
-                : 'image'
-            : 'text';
+      const allowedChatMediaTypes = new Set(['text', 'image', 'video', 'audio', 'sticker']);
+      const rawMediaType = typeof req.body?.media_type === 'string' ? req.body.media_type.trim() : '';
+      const mediaType = allowedChatMediaTypes.has(rawMediaType)
+        ? rawMediaType
+        : mediaUrl
+          ? /^data:audio\/|\.(mp3|m4a|wav|ogg|webm|aac|flac)(\?|$)/i.test(mediaUrl)
+            ? 'audio'
+            : /\.(mp4|mov|m4v)(\?|$)/i.test(mediaUrl)
+              ? 'video'
+              : 'image'
+          : 'text';
 
       if (!receiverId && !groupId) {
         return res.status(400).json({ error: 'Tujuan pesan wajib diisi' });
@@ -11030,9 +11659,13 @@ export async function createApp(): Promise<express.Express> {
     'nobar_room',
     'nobar_msg',
     'nobar_msg_react',
+    'sticker_global',
+    'sticker_user',
+    'sticker_saved',
+    'comment_meta',
   ]);
   const INTERNAL_NOTIF_FILTER =
-    'type.is.null,type.not.in.(post_view,post_pin,post_meta,story_meta,player_song,catalog_item_state,chat_pin,chat_hidden,chat_appearance,chat_streak,streak_restore_quota,border_drop_meta,gift_drop_meta,gift_bag,gift_pin,gift_order,msg_react,presence_seen,presence_privacy,border_owned,nobar_room,nobar_msg,nobar_msg_react)';
+    'type.is.null,type.not.in.(post_view,post_pin,post_meta,story_meta,player_song,catalog_item_state,chat_pin,chat_hidden,chat_appearance,chat_streak,streak_restore_quota,border_drop_meta,gift_drop_meta,gift_bag,gift_pin,gift_order,msg_react,presence_seen,presence_privacy,border_owned,nobar_room,nobar_msg,nobar_msg_react,sticker_global,sticker_user,sticker_saved,comment_meta)';
 
   app.get('/api/notifications', async (req: Request, res: Response) => {
     const sb = getSupabase();
@@ -12910,10 +13543,28 @@ export async function createApp(): Promise<express.Express> {
         return res.status(403).json({ error: 'Akses room private ditolak' });
       }
 
-      const text = String(req.body?.text || '').trim().slice(0, 600);
-      if (!text) {
+      const cleanText = String(req.body?.text || '').trim().slice(0, 600);
+      const stickerUrl = sanitizeUrl(req.body?.sticker_url);
+      if (!cleanText && !stickerUrl) {
         return res.status(400).json({ error: 'Pesan tidak boleh kosong' });
       }
+      const stickerId =
+        stickerUrl && typeof req.body?.sticker_id === 'string' && req.body.sticker_id.trim()
+          ? req.body.sticker_id.trim().slice(0, 80)
+          : null;
+      const stickerName =
+        stickerUrl && typeof req.body?.sticker_name === 'string' && req.body.sticker_name.trim()
+          ? req.body.sticker_name.trim().slice(0, 48)
+          : null;
+      const stickerCategory =
+        stickerUrl && typeof req.body?.sticker_category === 'string' && req.body.sticker_category.trim()
+          ? req.body.sticker_category.trim().slice(0, 36)
+          : null;
+      const stickerCreator =
+        stickerUrl && typeof req.body?.sticker_creator === 'string' && req.body.sticker_creator.trim()
+          ? req.body.sticker_creator.trim().slice(0, 48)
+          : null;
+
       const replyToId =
         typeof req.body?.reply_to_id === 'string' && req.body.reply_to_id.trim()
           ? req.body.reply_to_id.trim()
@@ -12926,8 +13577,17 @@ export async function createApp(): Promise<express.Express> {
         id: crypto.randomUUID(),
         room_id: room.id,
         player_id: me.id,
-        text,
-        kind: 'chat',
+        text: cleanText,
+        kind: stickerUrl ? 'sticker' : 'chat',
+        ...(stickerUrl
+          ? {
+              sticker_url: stickerUrl,
+              sticker_id: stickerId,
+              sticker_name: stickerName,
+              sticker_category: stickerCategory,
+              sticker_creator: stickerCreator,
+            }
+          : {}),
         reply_to_id: replyOrig ? replyOrig.id : null,
         created_at: new Date().toISOString(),
       };
@@ -12952,7 +13612,8 @@ export async function createApp(): Promise<express.Express> {
               player_id: replyOrig.player_id,
               sender_name: replySender?.name || 'Pengguna',
               sender_username: replySender?.username || 'user',
-              text: replyOrig.text,
+              text: replyOrig.text || (replyOrig.kind === 'sticker' ? 'Stiker' : ''),
+              sticker_url: replyOrig.sticker_url ? sanitizeUrl(replyOrig.sticker_url) : null,
             }
           : null,
         reactions: [],

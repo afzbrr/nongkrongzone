@@ -495,6 +495,10 @@ export default function App() {
         'presence_seen',
         'presence_privacy',
         'border_owned',
+        'sticker_global',
+        'sticker_user',
+        'sticker_saved',
+        'comment_meta',
       ]);
       const mergedNotifs = (notifRes.notifications || [])
         .filter((n) => !internalTypes.has(String(n.type || '')))
@@ -1245,6 +1249,10 @@ export default function App() {
                 'nobar_room',
                 'nobar_msg',
                 'nobar_msg_react',
+                'sticker_global',
+                'sticker_user',
+                'sticker_saved',
+                'comment_meta',
               ]);
               if (internalTypes.has(String(notif.type || ''))) return;
               if (!seenWsNotifIdsRef.current.has(notif.id)) {
@@ -1567,6 +1575,10 @@ export default function App() {
                     'presence_seen',
                     'presence_privacy',
                     'border_owned',
+                    'sticker_global',
+                    'sticker_user',
+                    'sticker_saved',
+                    'comment_meta',
                   ].includes(String(row.type || '')) &&
                   !seenWsNotifIdsRef.current.has(row.id)
                 ) {

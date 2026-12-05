@@ -103,6 +103,10 @@ export interface PostComment {
   player_id: string;
   parent_comment_id: string | null;
   text: string;
+  sticker_url?: string | null;
+  sticker_id?: string | null;
+  sticker_name?: string | null;
+  sticker_creator?: string | null;
   is_deleted: boolean;
   likes_count: number;
   created_at: string;
@@ -170,7 +174,7 @@ export interface Message {
   reply_to_id: string | null;
   text: string | null;
   media_url: string | null;
-  media_type: 'image' | 'video' | 'audio' | 'text' | string | null;
+  media_type: 'image' | 'video' | 'audio' | 'sticker' | 'text' | string | null;
   react_emoji: string | null;
   react_by: string | null;
   reactions?: MessageReaction[];
@@ -400,7 +404,12 @@ export interface NobarChatMessage {
   player_id: string;
   sender?: Player | null;
   text: string;
-  kind?: 'chat' | 'gift' | 'coin' | 'system';
+  kind?: 'chat' | 'sticker' | 'gift' | 'coin' | 'system';
+  sticker_url?: string | null;
+  sticker_id?: string | null;
+  sticker_name?: string | null;
+  sticker_category?: string | null;
+  sticker_creator?: string | null;
   gift_id?: string | null;
   gift_name?: string | null;
   coin_amount?: number | null;
@@ -412,6 +421,7 @@ export interface NobarChatMessage {
     sender_name: string;
     sender_username: string;
     text: string;
+    sticker_url?: string | null;
   } | null;
   reactions?: NobarChatReaction[];
   created_at: string;
@@ -426,6 +436,18 @@ export interface NobarSupportAlert {
   gift?: GiftItem | null;
   coin_amount?: number;
   note?: string | null;
+  created_at: string;
+}
+
+export interface StickerItem {
+  id: string;
+  name: string;
+  image_url: string;
+  emoji: string;
+  category?: string | null;
+  scope: 'global' | 'personal';
+  created_by: string | null;
+  created_by_username?: string | null;
   created_at: string;
 }
 

@@ -22,6 +22,7 @@ import {
   Send,
   Smile,
   Sparkles,
+  Sticker,
   Trash2,
   Tv,
   Users,
@@ -36,15 +37,17 @@ import type {
   NobarSupportAlert,
   NobarVisibility,
   Player,
+  StickerItem,
 } from '../types';
 import { api } from '../services/api';
 import { GIFT_CATALOG } from '../data/storeCatalog';
-import { formatNumber } from '../utils/format';
+import { formatNumber, sanitizeMediaUrl } from '../utils/format';
 import { AppleEmoji, AppleEmojiText } from './AppleEmoji';
 import { AppleEmojiPicker } from './AppleEmojiPicker';
 import { Avatar } from './Avatar';
 import { OwnerBadge } from './PlayerBadges';
 import { SendGiftModal } from './SendGiftModal';
+import { StickerPicker, StickerPreviewSheet } from './StickerPicker';
 import { SwipeToReplyRow } from './SwipeToReplyRow';
 import { TransferCoinModal } from './TransferCoinModal';
 import type { ActiveGiftCelebration } from './GiftCelebrationOverlay';
@@ -243,6 +246,8 @@ export const NobarView: React.FC<NobarViewProps> = ({
   const [sendingChat, setSendingChat] = useState(false);
   const [replyTo, setReplyTo] = useState<NobarChatMessage | null>(null);
   const [composerEmojiOpen, setComposerEmojiOpen] = useState(false);
+  const [composerStickerOpen, setComposerStickerOpen] = useState(false);
+  const [previewStickerMsg, setPreviewStickerMsg] = useState<NobarChatMessage | null>(null);
   const [reactPickerMsgId, setReactPickerMsgId] = useState<string | null>(null);
   const [typingUsers, setTypingUsers] = useState<Map<string, string>>(new Map());
   const typingTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
@@ -258,6 +263,7 @@ export const NobarView: React.FC<NobarViewProps> = ({
     setReplyTo(msg);
     setReactPickerMsgId(null);
     setComposerEmojiOpen(false);
+    setComposerStickerOpen(false);
     setTimeout(() => {
       chatInputRef.current?.focus();
     }, 60);
@@ -1554,6 +1560,7 @@ export const NobarView: React.FC<NobarViewProps> = ({
     if (!clean) return;
     setSendingChat(true);
     setComposerEmojiOpen(false);
+    setComposerStickerOpen(false);
     const replyId = replyTo?.id || null;
     setChatText('');
     setReplyTo(null);
@@ -1575,6 +1582,39 @@ export const NobarView: React.FC<NobarViewProps> = ({
       });
     } catch {
       setChatText(clean);
+    } finally {
+      setSendingChat(false);
+    }
+  };
+
+  const handleSendSticker = async (sticker: StickerItem) => {
+    if (!activeRoom || sendingChat) return;
+    if (currentUser.is_guest) {
+      onRequireTelegram();
+      return;
+    }
+    setSendingChat(true);
+    setComposerEmojiOpen(false);
+    setComposerStickerOpen(false);
+    const replyId = replyTo?.id || null;
+    setReplyTo(null);
+    try {
+      const res = await api.sendNobarMessage(activeRoom.id, '', replyId, {
+        sticker_url: sticker.image_url,
+        sticker_id: sticker.id,
+        sticker_name: sticker.name,
+        sticker_category: sticker.category || null,
+        sticker_creator: sticker.created_by_username || null,
+      });
+      setMessages((prev) =>
+        prev.some((m) => m.id === res.message.id) ? prev : [...prev, res.message]
+      );
+      broadcastRoomRealtime('nobar:message:new', {
+        room_id: activeRoom.id,
+        message: res.message,
+      });
+    } catch {
+      // ignore failure
     } finally {
       setSendingChat(false);
     }
@@ -2877,81 +2917,158 @@ export const NobarView: React.FC<NobarViewProps> = ({
                         )}
                       </button>
 
-                      <div
-                        className={`min-w-0 rounded-2xl px-3 py-1.5 border shadow-sm ${
-                          isMine ? 'rounded-br-sm' : 'rounded-bl-sm'
-                        }`}
-                        style={
-                          isMine
-                            ? {
-                                background:
-                                  'linear-gradient(135deg, #2D2310 0%, #1F180B 100%)',
-                                borderColor: 'rgba(229, 193, 88, 0.45)',
-                                color: '#FAF5E6',
-                              }
-                            : {
-                                background: '#161722',
-                                borderColor: 'rgba(255, 255, 255, 0.1)',
-                                color: '#F4F4F5',
-                              }
+                      {(() => {
+                        const safeStickerUrl =
+                          msg.kind === 'sticker' && msg.sticker_url
+                            ? sanitizeMediaUrl(msg.sticker_url)
+                            : null;
+                        if (safeStickerUrl) {
+                          return (
+                            <div
+                              className={`min-w-0 flex flex-col ${
+                                isMine ? 'items-end' : 'items-start'
+                              }`}
+                            >
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  msg.sender?.username && onOpenProfile(msg.sender.username)
+                                }
+                                className={`flex items-center gap-1.5 min-w-0 text-left hover:opacity-85 mb-1 px-2 py-0.5 rounded-full bg-black/45 backdrop-blur-sm ${
+                                  isMine ? 'justify-end' : 'justify-start'
+                                }`}
+                              >
+                                <span
+                                  className="text-[10.5px] font-bold truncate"
+                                  style={{ color: isMine ? '#F5D77F' : '#E5C158' }}
+                                >
+                                  <AppleEmojiText text={msg.sender?.name || 'Pengguna'} />
+                                </span>
+                                {msg.sender?.is_owner && <OwnerBadge compact />}
+                                {isMsgHost && (
+                                  <span className="px-1.5 py-0.5 rounded bg-[#E5C158]/20 text-[8.5px] font-extrabold text-[#F5D77F] shrink-0">
+                                    HOST
+                                  </span>
+                                )}
+                                <span className="text-[9.5px] text-white/60 truncate">
+                                  @{msg.sender?.username || 'user'}
+                                </span>
+                              </button>
+
+                              {msg.reply_to && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const target = messageRefs.current.get(msg.reply_to!.id);
+                                    target?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                                  }}
+                                  className="mb-1 max-w-[210px] text-left px-2.5 py-1 rounded-xl border-l-2 bg-black/55 backdrop-blur-sm hover:bg-black/65 transition-colors"
+                                  style={{ borderLeftColor: '#E5C158' }}
+                                >
+                                  <div className="text-[10px] font-bold text-[#F5D77F] truncate">
+                                    <AppleEmojiText text={msg.reply_to.sender_name} /> (@
+                                    {msg.reply_to.sender_username})
+                                  </div>
+                                  <div className="text-[10.5px] text-[#D4D4D8] truncate">
+                                    <AppleEmojiText text={msg.reply_to.text || 'Stiker'} />
+                                  </div>
+                                </button>
+                              )}
+
+                              <div className="relative inline-block">
+                                <img
+                                  src={safeStickerUrl}
+                                  alt={msg.sticker_name || 'Stiker Nobar'}
+                                  referrerPolicy="no-referrer"
+                                  onClick={() => setPreviewStickerMsg(msg)}
+                                  className="w-[120px] h-[120px] object-contain cursor-pointer transition-transform active:scale-95 drop-shadow-[0_6px_12px_rgba(0,0,0,0.45)]"
+                                />
+                                <span className="absolute bottom-0.5 right-0.5 px-1.5 py-0.5 rounded-full bg-black/60 backdrop-blur-sm text-[9px] text-white/90 tabular-nums pointer-events-none">
+                                  {formatWibClock(msg.created_at)}
+                                </span>
+                              </div>
+                            </div>
+                          );
                         }
-                      >
-                        {/* Account Name + Owner/Host Tag + @username */}
-                        <button
-                          type="button"
-                          onClick={() =>
-                            msg.sender?.username && onOpenProfile(msg.sender.username)
-                          }
-                          className={`flex items-center gap-1.5 min-w-0 text-left hover:opacity-85 mb-0.5 ${
-                            isMine ? 'justify-end ml-auto' : 'justify-start'
-                          }`}
-                        >
-                          <span
-                            className="text-[11px] font-bold truncate"
-                            style={{ color: isMine ? '#F5D77F' : '#E5C158' }}
-                          >
-                            <AppleEmojiText text={msg.sender?.name || 'Pengguna'} />
-                          </span>
-                          {msg.sender?.is_owner && <OwnerBadge compact />}
-                          {isMsgHost && (
-                            <span className="px-1.5 py-0.5 rounded bg-[#E5C158]/20 text-[8.5px] font-extrabold text-[#F5D77F] shrink-0">
-                              HOST
-                            </span>
-                          )}
-                          <span className="text-[10px] text-white/60 truncate">
-                            @{msg.sender?.username || 'user'}
-                          </span>
-                        </button>
 
-                        {/* Quoted Reply Preview */}
-                        {msg.reply_to && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const target = messageRefs.current.get(msg.reply_to!.id);
-                              target?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-                            }}
-                            className="my-1 w-full text-left px-2 py-1 rounded-lg border-l-2 bg-black/25 hover:bg-black/35 transition-colors"
-                            style={{ borderLeftColor: '#E5C158' }}
+                        return (
+                          <div
+                            className={`min-w-0 rounded-2xl px-3 py-1.5 border shadow-sm ${
+                              isMine ? 'rounded-br-sm' : 'rounded-bl-sm'
+                            }`}
+                            style={
+                              isMine
+                                ? {
+                                    background:
+                                      'linear-gradient(135deg, #2D2310 0%, #1F180B 100%)',
+                                    borderColor: 'rgba(229, 193, 88, 0.45)',
+                                    color: '#FAF5E6',
+                                  }
+                                : {
+                                    background: '#161722',
+                                    borderColor: 'rgba(255, 255, 255, 0.1)',
+                                    color: '#F4F4F5',
+                                  }
+                            }
                           >
-                            <div className="text-[10px] font-bold text-[#F5D77F] truncate">
-                              <AppleEmojiText text={msg.reply_to.sender_name} /> (@
-                              {msg.reply_to.sender_username})
-                            </div>
-                            <div className="text-[10.5px] text-[#D4D4D8] truncate">
-                              <AppleEmojiText text={msg.reply_to.text} />
-                            </div>
-                          </button>
-                        )}
+                            {/* Account Name + Owner/Host Tag + @username */}
+                            <button
+                              type="button"
+                              onClick={() =>
+                                msg.sender?.username && onOpenProfile(msg.sender.username)
+                              }
+                              className={`flex items-center gap-1.5 min-w-0 text-left hover:opacity-85 mb-0.5 ${
+                                isMine ? 'justify-end ml-auto' : 'justify-start'
+                              }`}
+                            >
+                              <span
+                                className="text-[11px] font-bold truncate"
+                                style={{ color: isMine ? '#F5D77F' : '#E5C158' }}
+                              >
+                                <AppleEmojiText text={msg.sender?.name || 'Pengguna'} />
+                              </span>
+                              {msg.sender?.is_owner && <OwnerBadge compact />}
+                              {isMsgHost && (
+                                <span className="px-1.5 py-0.5 rounded bg-[#E5C158]/20 text-[8.5px] font-extrabold text-[#F5D77F] shrink-0">
+                                  HOST
+                                </span>
+                              )}
+                              <span className="text-[10px] text-white/60 truncate">
+                                @{msg.sender?.username || 'user'}
+                              </span>
+                            </button>
 
-                        {/* Message Body + Inline Bottom-Right WIB Clock */}
-                        <div className="text-[12.5px] leading-[1.4] break-words">
-                          <AppleEmojiText text={msg.text} />
-                        </div>
-                        <div className="mt-0.5 flex items-center justify-end text-[9px] text-white/55 tabular-nums">
-                          {formatWibClock(msg.created_at)}
-                        </div>
-                      </div>
+                            {/* Quoted Reply Preview */}
+                            {msg.reply_to && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const target = messageRefs.current.get(msg.reply_to!.id);
+                                  target?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                                }}
+                                className="my-1 w-full text-left px-2 py-1 rounded-lg border-l-2 bg-black/25 hover:bg-black/35 transition-colors"
+                                style={{ borderLeftColor: '#E5C158' }}
+                              >
+                                <div className="text-[10px] font-bold text-[#F5D77F] truncate">
+                                  <AppleEmojiText text={msg.reply_to.sender_name} /> (@
+                                  {msg.reply_to.sender_username})
+                                </div>
+                                <div className="text-[10.5px] text-[#D4D4D8] truncate">
+                                  <AppleEmojiText text={msg.reply_to.text || 'Stiker'} />
+                                </div>
+                              </button>
+                            )}
+
+                            {/* Message Body + Inline Bottom-Right WIB Clock */}
+                            <div className="text-[12.5px] leading-[1.4] break-words">
+                              <AppleEmojiText text={msg.text} />
+                            </div>
+                            <div className="mt-0.5 flex items-center justify-end text-[9px] text-white/55 tabular-nums">
+                              {formatWibClock(msg.created_at)}
+                            </div>
+                          </div>
+                        );
+                      })()}
                     </div>
 
                     {/* Grouped Apple Emoji Reactions Row */}
@@ -3003,6 +3120,7 @@ export const NobarView: React.FC<NobarViewProps> = ({
                         type="button"
                         onClick={() => {
                           setComposerEmojiOpen(false);
+                          setComposerStickerOpen(false);
                           setReactPickerMsgId((cur) => (cur === msg.id ? null : msg.id));
                         }}
                         className="inline-flex items-center gap-1 hover:text-[#F5D77F] py-0.5"
@@ -3030,8 +3148,8 @@ export const NobarView: React.FC<NobarViewProps> = ({
             )}
           </div>
 
-          {/* Anchored Emoji Picker Inside Chat Area (never covers video player) */}
-          {(composerEmojiOpen || reactPickerMsgId) && (
+          {/* Anchored Emoji & Sticker Picker Inside Chat Area (never covers video player) */}
+          {(composerEmojiOpen || composerStickerOpen || reactPickerMsgId) && (
             <div className="absolute left-2 right-2 bottom-[54px] z-30">
               {reactPickerMsgId ? (
                 <AppleEmojiPicker
@@ -3040,6 +3158,13 @@ export const NobarView: React.FC<NobarViewProps> = ({
                   title="Semua Emoji Reaksi iPhone"
                   onSelect={(emoji) => handleReactMsg(reactPickerMsgId, emoji)}
                   onClose={() => setReactPickerMsgId(null)}
+                />
+              ) : composerStickerOpen ? (
+                <StickerPicker
+                  currentUser={currentUser}
+                  onSelectSticker={handleSendSticker}
+                  onClose={() => setComposerStickerOpen(false)}
+                  onRequireTelegram={onRequireTelegram}
                 />
               ) : (
                 <AppleEmojiPicker
@@ -3078,7 +3203,9 @@ export const NobarView: React.FC<NobarViewProps> = ({
                     Membalas @{replyTo.sender?.username || 'user'}
                   </div>
                   <div className="text-[10.5px] text-[#D4D4D8] truncate">
-                    <AppleEmojiText text={replyTo.text} />
+                    <AppleEmojiText
+                      text={replyTo.text || (replyTo.kind === 'sticker' ? 'Stiker' : '')}
+                    />
                   </div>
                 </div>
                 <button
@@ -3097,6 +3224,7 @@ export const NobarView: React.FC<NobarViewProps> = ({
                 type="button"
                 onClick={() => {
                   setReactPickerMsgId(null);
+                  setComposerStickerOpen(false);
                   setComposerEmojiOpen((v) => !v);
                 }}
                 className="w-9 h-9 rounded-xl border flex items-center justify-center shrink-0"
@@ -3110,6 +3238,27 @@ export const NobarView: React.FC<NobarViewProps> = ({
                 aria-label="Emoji iPhone"
               >
                 <Smile className="w-4 h-4" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setReactPickerMsgId(null);
+                  setComposerEmojiOpen(false);
+                  setComposerStickerOpen((v) => !v);
+                }}
+                className="w-9 h-9 rounded-xl border flex items-center justify-center shrink-0"
+                style={{
+                  background: composerStickerOpen
+                    ? 'rgba(229, 193, 88, 0.2)'
+                    : 'rgba(255, 255, 255, 0.04)',
+                  borderColor: 'rgba(229, 193, 88, 0.24)',
+                  color: composerStickerOpen ? '#F5D77F' : '#A1A1AA',
+                }}
+                aria-label="Kirim stiker"
+                title="Kirim stiker"
+              >
+                <Sticker className="w-4 h-4" />
               </button>
 
               <input
@@ -3366,6 +3515,41 @@ export const NobarView: React.FC<NobarViewProps> = ({
           }}
         />
       )}
+
+      <StickerPreviewSheet
+        sticker={
+          previewStickerMsg && previewStickerMsg.sticker_url
+            ? {
+                id: previewStickerMsg.sticker_id || null,
+                image_url: previewStickerMsg.sticker_url,
+                name: previewStickerMsg.sticker_name || 'Stiker Nobar',
+                category: previewStickerMsg.sticker_category || null,
+                scope: previewStickerMsg.sticker_id?.startsWith('gstick_') ? 'global' : 'personal',
+                creator:
+                  previewStickerMsg.sticker_creator || previewStickerMsg.sender?.username || null,
+              }
+            : null
+        }
+        currentUser={currentUser}
+        onClose={() => setPreviewStickerMsg(null)}
+        onRequireTelegram={onRequireTelegram}
+        onReact={
+          previewStickerMsg
+            ? () => {
+                setComposerEmojiOpen(false);
+                setComposerStickerOpen(false);
+                setReactPickerMsgId(previewStickerMsg.id);
+              }
+            : undefined
+        }
+        onReply={previewStickerMsg ? () => triggerNobarReply(previewStickerMsg) : undefined}
+        onDeleteForAll={
+          previewStickerMsg &&
+          (previewStickerMsg.player_id === currentUser.id || isHost || currentUser.is_owner)
+            ? () => handleDeleteMsg(previewStickerMsg.id)
+            : undefined
+        }
+      />
     </div>
   );
 };
