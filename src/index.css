@@ -1266,12 +1266,125 @@
   animation: gift-bag-sheen 3.2s ease-in-out infinite;
 }
 
+@keyframes gift-3d-sword {
+  0%, 100% {
+    transform: perspective(240px) rotateX(8deg) rotateY(-10deg) rotateZ(-2deg) translateY(0px) scale(1);
+  }
+  42% {
+    transform: perspective(240px) rotateX(-5deg) rotateY(9deg) rotateZ(2.5deg) translateY(-4.5px) scale(1.045);
+  }
+  72% {
+    transform: perspective(240px) rotateX(4deg) rotateY(11deg) rotateZ(-1deg) translateY(-2px) scale(1.02);
+  }
+}
+
+@keyframes gift-3d-cute-sword {
+  0%, 100% {
+    transform: perspective(240px) rotateX(6deg) rotateY(-8deg) rotateZ(-2deg) translateY(0px) scale(1);
+  }
+  50% {
+    transform: perspective(240px) rotateX(-6deg) rotateY(8deg) rotateZ(2.5deg) translateY(-4.5px) scale(1.04);
+  }
+}
+
+@keyframes cupid-wing-flap-l {
+  0%, 100% {
+    transform: rotate(0deg) scaleX(1) scaleY(1);
+  }
+  45% {
+    transform: rotate(-11deg) scaleX(0.92) scaleY(1.05);
+  }
+}
+
+@keyframes cupid-wing-flap-r {
+  0%, 100% {
+    transform: rotate(0deg) scaleX(1) scaleY(1);
+  }
+  45% {
+    transform: rotate(11deg) scaleX(0.92) scaleY(1.05);
+  }
+}
+
+@keyframes sword-gleam {
+  0% {
+    transform: translate(-34px, 34px);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.85;
+  }
+  55% {
+    transform: translate(42px, -42px);
+    opacity: 0;
+  }
+  100% {
+    transform: translate(42px, -42px);
+    opacity: 0;
+  }
+}
+
+@keyframes sword-slash-pulse {
+  0%, 100% {
+    opacity: 0.32;
+    transform: scale(0.96);
+  }
+  50% {
+    opacity: 0.9;
+    transform: scale(1.05);
+  }
+}
+
+.nz-gift-3d-sword {
+  transform-style: preserve-3d;
+  animation: gift-3d-sword 2.9s ease-in-out infinite;
+}
+
+.nz-gift-3d-cute-sword {
+  transform-style: preserve-3d;
+  animation: gift-3d-cute-sword 3s ease-in-out infinite;
+}
+
+.nz-cupid-wing-l {
+  transform-box: fill-box;
+  transform-origin: 92% 65%;
+  animation: cupid-wing-flap-l 1.25s ease-in-out infinite;
+}
+
+.nz-cupid-wing-r {
+  transform-box: fill-box;
+  transform-origin: 8% 65%;
+  animation: cupid-wing-flap-r 1.25s ease-in-out infinite;
+}
+
+.nz-cupid-dangling {
+  transform-box: fill-box;
+  transform-origin: 50% 8%;
+  animation: gift-charm-swing 1.9s ease-in-out infinite;
+}
+
+.nz-sword-gleam {
+  animation: sword-gleam 2.5s ease-in-out infinite;
+}
+
+.nz-sword-slash {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: sword-slash-pulse 2.2s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .nz-gift-3d-cool,
   .nz-gift-3d-cruiser,
   .nz-gift-3d-press,
   .nz-gift-3d-cute,
   .nz-gift-3d-bell,
+  .nz-gift-3d-sword,
+  .nz-gift-3d-cute-sword,
+  .nz-cupid-wing-l,
+  .nz-cupid-wing-r,
+  .nz-cupid-dangling,
+  .nz-sword-gleam,
+  .nz-sword-slash,
   .nz-gift-jelly,
   .nz-gift-lid,
   .nz-gift-bell-l,

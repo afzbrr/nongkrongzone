@@ -4094,6 +4094,395 @@ export const GiftVisual: React.FC<GiftVisualProps> = ({
           </svg>
         );
 
+      case 'pedang_cowo':
+        return (
+          <svg
+            viewBox="0 0 80 80"
+            className={`w-full h-full ${animate ? 'nz-gift-3d-sword' : ''}`}
+            aria-hidden="true"
+          >
+            <defs>
+              <linearGradient id={`swc-blade-top-${uid}`} x1="0" y1="1" x2="1" y2="0">
+                <stop offset="0%" stopColor="#94A3B8" />
+                <stop offset="48%" stopColor="#F8FAFC" />
+                <stop offset="100%" stopColor="#E0F2FE" />
+              </linearGradient>
+              <linearGradient id={`swc-blade-bot-${uid}`} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#475569" />
+                <stop offset="55%" stopColor="#1E293B" />
+                <stop offset="100%" stopColor="#0F172A" />
+              </linearGradient>
+              <linearGradient id={`swc-core-${uid}`} x1="0" y1="1" x2="1" y2="0">
+                <stop offset="0%" stopColor="#0284C7" />
+                <stop offset="50%" stopColor="#38BDF8" />
+                <stop offset="100%" stopColor="#A5F3FC" />
+              </linearGradient>
+              <linearGradient id={`swc-guard-${uid}`} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#E2E8F0" />
+                <stop offset="50%" stopColor="#64748B" />
+                <stop offset="100%" stopColor="#1E293B" />
+              </linearGradient>
+              <linearGradient id={`swc-slash-${uid}`} x1="0" y1="1" x2="1" y2="0">
+                <stop offset="0%" stopColor="#6366F1" stopOpacity="0.1" />
+                <stop offset="50%" stopColor="#38BDF8" stopOpacity="0.88" />
+                <stop offset="100%" stopColor="#A5F3FC" stopOpacity="0.2" />
+              </linearGradient>
+              <clipPath id={`swc-clip-${uid}`}>
+                <polygon points="31,43 63,11 69,11 69,17 37,49" />
+              </clipPath>
+            </defs>
+
+            {/* 3D Energy Slash Arc */}
+            <path
+              d="M15 24C27 10 53 11 67 27C55 17 33 17 19 29Z"
+              fill={`url(#swc-slash-${uid})`}
+              className={animate ? 'nz-sword-slash' : ''}
+            />
+            <path
+              d="M24 58C40 69 61 61 68 44C59 56 41 61 28 54Z"
+              fill={`url(#swc-slash-${uid})`}
+              opacity="0.7"
+              className={animate ? 'nz-sword-slash' : ''}
+            />
+
+            {/* Soft 3D Ground Shadow */}
+            <ellipse cx="41" cy="68" rx="22" ry="4" fill="#0F172A" opacity="0.26" />
+
+            {/* Pommel */}
+            <polygon points="10,69 17,67 20,60 13,62" fill="#1E293B" stroke="#94A3B8" strokeWidth="1" />
+            <polygon points="12,67 16,66 18,62 14,63" fill="#38BDF8" />
+
+            {/* Grip */}
+            <path d="M16 58L28 46L34 52L22 64Z" fill="#0F172A" stroke="#475569" strokeWidth="1.2" />
+            <path d="M19 56L24 61M22 53L27 58M25 50L30 55" stroke="#38BDF8" strokeWidth="1.3" strokeLinecap="round" opacity="0.85" />
+
+            {/* 3D Blade Lower Bevel */}
+            <polygon points="34,46 69,11 69,17 37,49" fill={`url(#swc-blade-bot-${uid})`} />
+            {/* 3D Blade Upper Bevel */}
+            <polygon points="31,43 63,11 69,11 34,46" fill={`url(#swc-blade-top-${uid})`} />
+            {/* Glowing Cyber Spine Channel */}
+            <line x1="34.5" y1="45.5" x2="64" y2="16" stroke={`url(#swc-core-${uid})`} strokeWidth="2.3" strokeLinecap="round" />
+            <line x1="35" y1="45" x2="64" y2="16" stroke="#E0F2FE" strokeWidth="0.9" strokeLinecap="round" opacity="0.95" />
+
+            {/* Metallic Gleam Sweep */}
+            {animate && (
+              <g clipPath={`url(#swc-clip-${uid})`}>
+                <polygon
+                  points="20,40 28,32 48,52 40,60"
+                  fill="#FFFFFF"
+                  opacity="0.7"
+                  className="nz-sword-gleam"
+                />
+              </g>
+            )}
+
+            {/* Blade Edge Highlight */}
+            <polyline points="31,43 63,11 69,11 69,17 37,49" fill="none" stroke="#FFFFFF" strokeWidth="0.9" opacity="0.75" />
+
+            {/* 3D Sculpted Winged Crossguard */}
+            <polygon points="21,36 29,39 39,49 44,59 34,53 26,45" fill={`url(#swc-guard-${uid})`} stroke="#E2E8F0" strokeWidth="1.1" strokeLinejoin="round" />
+            <polygon points="24,39 30,41 37,48 40,54 33,50 28,45" fill="#1E293B" />
+            {/* Center Energy Gem */}
+            <polygon points="32,42 36,44 38,48 34,46" fill="#67E8F9" stroke="#FFFFFF" strokeWidth="0.8" />
+
+            {/* Cool Twinkling Sparks */}
+            <path d="M59 35l1.3 2.8 2.8 1.3-2.8 1.3-1.3 2.8-1.3-2.8-2.8-1.3 2.8-1.3z" fill="#38BDF8" style={animate ? { animation: 'twinkle 1.3s ease-in-out infinite' } : undefined} />
+            <path d="M22 25l1 2.2 2.2 1-2.2 1-1 2.2-1-2.2-2.2-1 2.2-1z" fill="#A5F3FC" style={animate ? { animation: 'twinkle 1.6s ease-in-out 0.35s infinite' } : undefined} />
+          </svg>
+        );
+
+      case 'pedang_cewe':
+        return (
+          <svg
+            viewBox="0 0 80 80"
+            className={`w-full h-full ${animate ? 'nz-gift-3d-cute-sword' : ''}`}
+            aria-hidden="true"
+          >
+            <defs>
+              <linearGradient id={`swg-blade-top-${uid}`} x1="0" y1="1" x2="1" y2="0">
+                <stop offset="0%" stopColor="#FBCFE8" />
+                <stop offset="50%" stopColor="#FFF1F2" />
+                <stop offset="100%" stopColor="#FFFFFF" />
+              </linearGradient>
+              <linearGradient id={`swg-blade-bot-${uid}`} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#F472B6" />
+                <stop offset="60%" stopColor="#DB2777" />
+                <stop offset="100%" stopColor="#9D174D" />
+              </linearGradient>
+              <linearGradient id={`swg-gold-${uid}`} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#FEF08A" />
+                <stop offset="55%" stopColor="#FACC15" />
+                <stop offset="100%" stopColor="#D97706" />
+              </linearGradient>
+              <linearGradient id={`swg-ribbon-${uid}`} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#F9A8D4" />
+                <stop offset="100%" stopColor="#EC4899" />
+              </linearGradient>
+              <clipPath id={`swg-clip-${uid}`}>
+                <polygon points="32,42 62,12 68,12 68,18 38,48" />
+              </clipPath>
+            </defs>
+
+            {/* Soft Starlight Aura */}
+            <circle cx="43" cy="38" r="24" fill="#F472B6" opacity="0.14" />
+            <path
+              d="M17 24C29 11 52 13 65 27"
+              fill="none"
+              stroke="#F9A8D4"
+              strokeWidth="2.4"
+              strokeLinecap="round"
+              opacity="0.65"
+              className={animate ? 'nz-sword-slash' : ''}
+            />
+
+            {/* Pommel Heart */}
+            <path
+              d="M15 62c-1.8-1.8-4.5-0.4-3.8 2.2 0.5 2 3.8 4.4 3.8 4.4s3.3-2.4 3.8-4.4c0.7-2.6-2-4-3.8-2.2z"
+              fill={`url(#swg-gold-${uid})`}
+              stroke="#FFFBEB"
+              strokeWidth="0.9"
+            />
+
+            {/* Pearl Pink Grip */}
+            <path d="M17 57L28 46L34 52L23 63Z" fill="#FDF2F8" stroke="#F472B6" strokeWidth="1.2" />
+            <path d="M20 55L25 60M23 52L28 57M26 49L31 54" stroke="#FACC15" strokeWidth="1.3" strokeLinecap="round" />
+
+            {/* 3D Crystal Blade */}
+            <polygon points="35,45 68,12 68,18 38,48" fill={`url(#swg-blade-bot-${uid})`} />
+            <polygon points="32,42 62,12 68,12 35,45" fill={`url(#swg-blade-top-${uid})`} />
+            <line x1="35" y1="45" x2="64.5" y2="15.5" stroke="#FDF2F8" strokeWidth="1.5" strokeLinecap="round" opacity="0.95" />
+
+            {/* Blade Gleam */}
+            {animate && (
+              <g clipPath={`url(#swg-clip-${uid})`}>
+                <polygon
+                  points="20,40 28,32 48,52 40,60"
+                  fill="#FFFFFF"
+                  opacity="0.82"
+                  className="nz-sword-gleam"
+                />
+              </g>
+            )}
+
+            <polyline points="32,42 62,12 68,12 68,18 38,48" fill="none" stroke="#FFFFFF" strokeWidth="0.95" opacity="0.85" />
+
+            {/* Golden Fairy Wing Crossguard */}
+            <path
+              d="M21 37c3-2 7 0 11 4l7 7c4 4 6 8 4 11-3 2-8-1-12-5l-5-5c-4-4-7-9-5-12z"
+              fill={`url(#swg-gold-${uid})`}
+              stroke="#FFFBEB"
+              strokeWidth="1"
+            />
+            {/* Center Ruby Heart Gem */}
+            <path
+              d="M34 43c-1.3-1.4-3.5-0.3-3 1.7 0.4 1.6 3 3.4 3 3.4s2.6-1.8 3-3.4c0.5-2-1.7-3.1-3-1.7z"
+              fill="#EC4899"
+              stroke="#FFF1F2"
+              strokeWidth="0.8"
+            />
+
+            {/* Fluttering Satin Bow */}
+            <g className={animate ? 'nz-gift-ribbon' : ''}>
+              <path d="M27 52c-5 2-8 6-6 9 2 2 6-1 8-5z" fill={`url(#swg-ribbon-${uid})`} stroke="#FFF1F2" strokeWidth="0.8" />
+              <path d="M29 53c1 5 5 8 8 7 2-1 0-6-4-8z" fill={`url(#swg-ribbon-${uid})`} stroke="#FFF1F2" strokeWidth="0.8" />
+              <circle cx="28" cy="52" r="2.2" fill="#FDE047" stroke="#FFFFFF" strokeWidth="0.7" />
+            </g>
+
+            {/* Cute Rising Heart & Twinkle Stars */}
+            <path
+              d="M21 26c-1.1-1.2-3-0.3-2.5 1.5 0.3 1.4 2.5 2.9 2.5 2.9s2.2-1.5 2.5-2.9c0.5-1.8-1.4-2.7-2.5-1.5z"
+              fill="#F472B6"
+              className={animate ? 'nz-gift-rise' : ''}
+            />
+            <path d="M58 34l1.3 2.8 2.8 1.3-2.8 1.3-1.3 2.8-1.3-2.8-2.8-1.3 2.8-1.3z" fill="#FDE047" style={animate ? { animation: 'twinkle 1.3s ease-in-out infinite' } : undefined} />
+            <path d="M44 16l1 2.2 2.2 1-2.2 1-1 2.2-1-2.2-2.2-1 2.2-1z" fill="#F9A8D4" style={animate ? { animation: 'twinkle 1.6s ease-in-out 0.3s infinite' } : undefined} />
+          </svg>
+        );
+
+      case 'cupid_cewe':
+        return (
+          <svg
+            viewBox="0 0 80 80"
+            className={`w-full h-full ${animate ? 'nz-gift-3d-cute' : ''}`}
+            aria-hidden="true"
+          >
+            <defs>
+              <radialGradient id={`cupc-heart-${uid}`} cx="36%" cy="32%" r="70%">
+                <stop offset="0%" stopColor="#FFE4E6" />
+                <stop offset="35%" stopColor="#F9A8D4" />
+                <stop offset="78%" stopColor="#EC4899" />
+                <stop offset="100%" stopColor="#BE185D" />
+              </radialGradient>
+              <linearGradient id={`cupc-wing-${uid}`} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#FFFFFF" />
+                <stop offset="65%" stopColor="#FCE7F3" />
+                <stop offset="100%" stopColor="#FBCFE8" />
+              </linearGradient>
+              <linearGradient id={`cupc-gold-${uid}`} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#FEF08A" />
+                <stop offset="55%" stopColor="#FACC15" />
+                <stop offset="100%" stopColor="#D97706" />
+              </linearGradient>
+            </defs>
+
+            {/* Top Golden Charm Loop */}
+            <circle cx="40" cy="11" r="4" fill="none" stroke={`url(#cupc-gold-${uid})`} strokeWidth="2.3" />
+            <ellipse cx="40" cy="16" rx="10" ry="2.6" fill="none" stroke="#FDE047" strokeWidth="1.5" opacity="0.88" />
+
+            {/* Flapping Angel Wings */}
+            <g className={animate ? 'nz-cupid-wing-l' : ''}>
+              <path
+                d="M27 36C18 25 8 24 6 31c-1 5 4 9 10 9-4 2-5 6-1 8 4 2 10 0 13-4z"
+                fill={`url(#cupc-wing-${uid})`}
+                stroke="#F9A8D4"
+                strokeWidth="1.1"
+                strokeLinejoin="round"
+              />
+              <path d="M12 31c4 1 8 3 11 5M12 37c4 0 8 1 11 2" stroke="#F472B6" strokeWidth="0.9" strokeLinecap="round" opacity="0.65" />
+            </g>
+            <g className={animate ? 'nz-cupid-wing-r' : ''}>
+              <path
+                d="M53 36C62 25 72 24 74 31c1 5-4 9-10 9 4 2 5 6 1 8-4 2-10 0-13-4z"
+                fill={`url(#cupc-wing-${uid})`}
+                stroke="#F9A8D4"
+                strokeWidth="1.1"
+                strokeLinejoin="round"
+              />
+              <path d="M68 31c-4 1-8 3-11 5M68 37c-4 0-8 1-11 2" stroke="#F472B6" strokeWidth="0.9" strokeLinecap="round" opacity="0.65" />
+            </g>
+
+            {/* Arrow Tail Behind Heart */}
+            <line x1="15" y1="21" x2="29" y2="33" stroke={`url(#cupc-gold-${uid})`} strokeWidth="2.6" strokeLinecap="round" />
+            <polygon points="12,18 19,19 16,24" fill="#F472B6" stroke="#FFFFFF" strokeWidth="0.7" />
+            <polygon points="15,15 21,17 18,21" fill="#F9A8D4" stroke="#FFFFFF" strokeWidth="0.7" />
+
+            {/* 3D Puffy Cupid Heart */}
+            <path
+              d="M40 27c-4.5-6.2-15.5-4.5-15.5 5.2 0 9.6 15.5 21.5 15.5 21.5S55.5 41.8 55.5 32.2c0-9.7-11-11.4-15.5-5.2z"
+              fill={`url(#cupc-heart-${uid})`}
+              stroke="#FFF1F2"
+              strokeWidth="1.5"
+            />
+            {/* Glossy 3D Highlight */}
+            <ellipse cx="32.5" cy="30" rx="4.2" ry="2.4" transform="rotate(-24 32.5 30)" fill="#FFFFFF" opacity="0.72" />
+            <circle cx="30" cy="34.5" r="1.3" fill="#FFFFFF" opacity="0.6" />
+
+            {/* Arrow Front Shaft & Cute Heart Tip */}
+            <line x1="39" y1="41" x2="61" y2="57" stroke={`url(#cupc-gold-${uid})`} strokeWidth="2.6" strokeLinecap="round" />
+            <polygon points="58,52 67,61 55,58" fill={`url(#cupc-gold-${uid})`} stroke="#FFFBEB" strokeWidth="0.9" strokeLinejoin="round" />
+
+            {/* Swinging Dangling Crystal Heart Charm */}
+            <g className={animate ? 'nz-cupid-dangling' : ''}>
+              <line x1="40" y1="53" x2="40" y2="60" stroke="#FACC15" strokeWidth="1.6" />
+              <circle cx="40" cy="57" r="1.4" fill="#FEF08A" />
+              <path
+                d="M40 61.5c-1.5-1.7-4.2-0.5-3.6 2.1 0.5 2 3.6 4.4 3.6 4.4s3.1-2.4 3.6-4.4c0.6-2.6-2.1-3.8-3.6-2.1z"
+                fill="#F472B6"
+                stroke="#FFF1F2"
+                strokeWidth="1"
+              />
+            </g>
+
+            {/* Cute Rising Heart & Sparkles */}
+            <path
+              d="M62 20c-1.1-1.2-3-0.3-2.5 1.5 0.3 1.4 2.5 2.8 2.5 2.8s2.2-1.4 2.5-2.8c0.5-1.8-1.4-2.7-2.5-1.5z"
+              fill="#F9A8D4"
+              className={animate ? 'nz-gift-rise' : ''}
+            />
+            <path d="M18 52l1.2 2.5 2.5 1.2-2.5 1.2-1.2 2.5-1.2-2.5-2.5-1.2 2.5-1.2z" fill="#FDE047" style={animate ? { animation: 'twinkle 1.3s ease-in-out infinite' } : undefined} />
+          </svg>
+        );
+
+      case 'cupid_cowo':
+        return (
+          <svg
+            viewBox="0 0 80 80"
+            className={`w-full h-full ${animate ? 'nz-gift-3d-cool' : ''}`}
+            aria-hidden="true"
+          >
+            <defs>
+              <radialGradient id={`cupm-heart-${uid}`} cx="34%" cy="30%" r="72%">
+                <stop offset="0%" stopColor="#BAE6FD" />
+                <stop offset="35%" stopColor="#38BDF8" />
+                <stop offset="76%" stopColor="#2563EB" />
+                <stop offset="100%" stopColor="#0F172A" />
+              </radialGradient>
+              <linearGradient id={`cupm-wing-${uid}`} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#F8FAFC" />
+                <stop offset="55%" stopColor="#94A3B8" />
+                <stop offset="100%" stopColor="#334155" />
+              </linearGradient>
+              <linearGradient id={`cupm-steel-${uid}`} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#F8FAFC" />
+                <stop offset="55%" stopColor="#94A3B8" />
+                <stop offset="100%" stopColor="#475569" />
+              </linearGradient>
+            </defs>
+
+            {/* Top Titanium Charm Ring */}
+            <circle cx="40" cy="11" r="4" fill="none" stroke={`url(#cupm-steel-${uid})`} strokeWidth="2.4" />
+            <path d="M35 15h10" stroke="#38BDF8" strokeWidth="1.7" strokeLinecap="round" />
+
+            {/* Flapping Sleek Mecha-Angel Wings */}
+            <g className={animate ? 'nz-cupid-wing-l' : ''}>
+              <path
+                d="M27 35L7 22l4 10-5 4 10 5-3 4 15-2z"
+                fill={`url(#cupm-wing-${uid})`}
+                stroke="#E2E8F0"
+                strokeWidth="1"
+                strokeLinejoin="round"
+              />
+              <path d="M12 27l12 8M12 36l12 4" stroke="#38BDF8" strokeWidth="1.1" strokeLinecap="round" opacity="0.85" />
+            </g>
+            <g className={animate ? 'nz-cupid-wing-r' : ''}>
+              <path
+                d="M53 35l20-13-4 10 5 4-10 5 3 4-15-2z"
+                fill={`url(#cupm-wing-${uid})`}
+                stroke="#E2E8F0"
+                strokeWidth="1"
+                strokeLinejoin="round"
+              />
+              <path d="M68 27l-12 8M68 36l-12 4" stroke="#38BDF8" strokeWidth="1.1" strokeLinecap="round" opacity="0.85" />
+            </g>
+
+            {/* Precision Arrow Tail */}
+            <line x1="15" y1="20" x2="29" y2="32" stroke={`url(#cupm-steel-${uid})`} strokeWidth="2.5" strokeLinecap="round" />
+            <polygon points="11,16 19,17 15,23" fill="#38BDF8" stroke="#FFFFFF" strokeWidth="0.7" />
+
+            {/* 3D Sapphire Faceted Cupid Crest Heart */}
+            <path
+              d="M40 27c-4.5-6.2-15.5-4.5-15.5 5.2 0 9.6 15.5 21.5 15.5 21.5S55.5 41.8 55.5 32.2c0-9.7-11-11.4-15.5-5.2z"
+              fill={`url(#cupm-heart-${uid})`}
+              stroke="#E0F2FE"
+              strokeWidth="1.5"
+            />
+            {/* Inner 3D Crystal Facet & Gloss */}
+            <polygon points="40,30 49,34 40,48 31,34" fill="#60A5FA" opacity="0.32" />
+            <ellipse cx="32.5" cy="30" rx="4" ry="2.2" transform="rotate(-24 32.5 30)" fill="#FFFFFF" opacity="0.7" />
+
+            {/* Precision Arrow Front Shaft & Diamond Tip */}
+            <line x1="39" y1="41" x2="61" y2="57" stroke="#E2E8F0" strokeWidth="2.5" strokeLinecap="round" />
+            <line x1="41" y1="42.5" x2="58" y2="54.8" stroke="#38BDF8" strokeWidth="1" strokeLinecap="round" />
+            <polygon points="57,51 67,61 54,58" fill="#38BDF8" stroke="#FFFFFF" strokeWidth="0.9" strokeLinejoin="round" />
+
+            {/* Swinging Sapphire Prism Charm */}
+            <g className={animate ? 'nz-cupid-dangling' : ''}>
+              <line x1="40" y1="53" x2="40" y2="59" stroke="#CBD5E1" strokeWidth="1.6" />
+              <polygon
+                points="40,59 44.5,64.5 40,70 35.5,64.5"
+                fill="#38BDF8"
+                stroke="#E0F2FE"
+                strokeWidth="1"
+              />
+              <polygon points="40,59 44.5,64.5 40,64.5" fill="#BAE6FD" opacity="0.75" />
+            </g>
+
+            {/* Cool Icy Stars */}
+            <path d="M62 20l1.2 2.6 2.6 1.2-2.6 1.2-1.2 2.6-1.2-2.6-2.6-1.2 2.6-1.2z" fill="#7DD3FC" style={animate ? { animation: 'twinkle 1.3s ease-in-out infinite' } : undefined} />
+            <path d="M18 52l1.1 2.4 2.4 1.1-2.4 1.1-1.1 2.4-1.1-2.4-2.4-1.1 2.4-1.1z" fill="#A5B4FC" style={animate ? { animation: 'twinkle 1.6s ease-in-out 0.35s infinite' } : undefined} />
+          </svg>
+        );
+
       case 'rocket':
       default:
         return (
