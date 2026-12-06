@@ -49,15 +49,7 @@ const CommentNode: React.FC<CommentNodeProps> = ({
       className={
         depth > 0
           ? 'relative ml-3.5 pl-3.5 mt-2.5'
-          : 'my-2.5 p-3.5 rounded-[18px] border'
-      }
-      style={
-        depth > 0
-          ? undefined
-          : {
-              background: 'color-mix(in srgb, var(--nz-elevated) 54%, var(--nz-card))',
-              borderColor: 'var(--nz-border)',
-            }
+          : 'my-2.5 p-3.5 rounded-[22px] nz-card-soft'
       }
     >
       {depth > 0 && (
@@ -126,7 +118,7 @@ const CommentNode: React.FC<CommentNodeProps> = ({
               <button
                 type="button"
                 onClick={() => onToggleLike(node.id)}
-                className="h-7 px-2 rounded-[9px] flex items-center gap-1 text-[11px] font-semibold nz-press"
+                className="h-7 px-2.5 rounded-full flex items-center gap-1 text-[11px] font-semibold nz-press"
                 style={
                   node.liked_by_me
                     ? {
@@ -148,7 +140,7 @@ const CommentNode: React.FC<CommentNodeProps> = ({
               <button
                 type="button"
                 onClick={() => onReply(node)}
-                className="h-7 px-2 rounded-[9px] flex items-center gap-1 text-[11px] font-semibold nz-press"
+                className="h-7 px-2.5 rounded-full flex items-center gap-1 text-[11px] font-semibold nz-press"
                 style={{ color: 'var(--nz-text-muted)' }}
               >
                 <Reply className="w-3.5 h-3.5" strokeWidth={1.65} />
@@ -159,7 +151,7 @@ const CommentNode: React.FC<CommentNodeProps> = ({
                 <button
                   type="button"
                   onClick={() => onDelete(node.id)}
-                  className="h-7 px-2 rounded-[9px] flex items-center gap-1 text-[11px] font-semibold text-[#FF453A] hover:bg-[#FF453A]/10 nz-press ml-auto"
+                  className="h-7 px-2.5 rounded-full flex items-center gap-1 text-[11px] font-semibold text-[#FF453A] hover:bg-[#FF453A]/10 nz-press ml-auto"
                 >
                   <Trash2 className="w-3.5 h-3.5" strokeWidth={1.65} />
                   <span>Hapus</span>
@@ -457,11 +449,8 @@ export const CommentsSheet: React.FC<CommentsSheetProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 backdrop-blur-xs">
-      <div
-        className="w-full max-w-[480px] h-[84dvh] border-t border-x rounded-t-[28px] flex flex-col overflow-hidden nz-sheet-enter shadow-2xl"
-        style={{ background: 'var(--nz-modal-bg)', borderColor: 'var(--nz-border)' }}
-      >
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-md">
+      <div className="w-full max-w-[480px] h-[84dvh] rounded-t-[28px] sm:rounded-[28px] nz-surface-card flex flex-col overflow-hidden nz-sheet-enter shadow-2xl">
         <div className="pt-2.5 pb-1 flex justify-center shrink-0">
           <span
             className="w-10 h-1 rounded-full opacity-40"
@@ -479,7 +468,7 @@ export const CommentsSheet: React.FC<CommentsSheetProps> = ({
             </h3>
             {comments.length > 0 && (
               <span
-                className="px-2 py-0.5 rounded-[8px] text-[11px] font-bold tabular-nums"
+                className="px-2.5 py-0.5 rounded-full text-[11px] font-bold tabular-nums"
                 style={{
                   background: 'color-mix(in srgb, var(--nz-accent) 16%, var(--nz-elevated))',
                   color: 'var(--nz-accent-text)',
@@ -492,12 +481,8 @@ export const CommentsSheet: React.FC<CommentsSheetProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="w-9 h-9 rounded-[12px] border flex items-center justify-center nz-press"
-            style={{
-              background: 'var(--nz-elevated)',
-              borderColor: 'var(--nz-border)',
-              color: 'var(--nz-text-muted)',
-            }}
+            className="w-8.5 h-8.5 rounded-full nz-card-soft flex items-center justify-center nz-press"
+            style={{ color: 'var(--nz-text-muted)' }}
             aria-label="Tutup komentar"
           >
             <X className="w-4 h-4" strokeWidth={2} />
@@ -512,12 +497,8 @@ export const CommentsSheet: React.FC<CommentsSheetProps> = ({
           ) : commentTree.length === 0 ? (
             <div className="py-16 flex flex-col items-center justify-center gap-2.5 text-center">
               <span
-                className="w-12 h-12 rounded-[16px] flex items-center justify-center border"
-                style={{
-                  background: 'var(--nz-elevated)',
-                  borderColor: 'var(--nz-border)',
-                  color: 'var(--nz-text-muted)',
-                }}
+                className="w-12 h-12 rounded-full nz-card-soft flex items-center justify-center"
+                style={{ color: 'var(--nz-text-muted)' }}
               >
                 <MessageSquare className="w-5 h-5" strokeWidth={1.75} />
               </span>
@@ -619,12 +600,10 @@ export const CommentsSheet: React.FC<CommentsSheetProps> = ({
                 setStickerOpen(false);
                 setEmojiOpen((v) => !v);
               }}
-              className="w-9 h-9 rounded-[12px] border flex items-center justify-center shrink-0 nz-press"
-              style={{
-                background: emojiOpen ? 'var(--nz-btn-bg)' : 'var(--nz-elevated)',
-                borderColor: 'var(--nz-border)',
-                color: emojiOpen ? 'var(--nz-btn-text)' : 'var(--nz-text-muted)',
-              }}
+              className={`w-9.5 h-9.5 rounded-full flex items-center justify-center shrink-0 nz-press ${
+                emojiOpen ? 'nz-btn-3d' : 'nz-btn-3d-soft'
+              }`}
+              style={!emojiOpen ? { color: 'var(--nz-text-muted)' } : undefined}
               aria-label="Emoji iPhone"
             >
               <Smile className="w-4 h-4" />
@@ -635,12 +614,10 @@ export const CommentsSheet: React.FC<CommentsSheetProps> = ({
                 setEmojiOpen(false);
                 setStickerOpen((v) => !v);
               }}
-              className="w-9 h-9 rounded-[12px] border flex items-center justify-center shrink-0 nz-press"
-              style={{
-                background: stickerOpen ? 'var(--nz-btn-bg)' : 'var(--nz-elevated)',
-                borderColor: 'var(--nz-border)',
-                color: stickerOpen ? 'var(--nz-btn-text)' : 'var(--nz-text-muted)',
-              }}
+              className={`w-9.5 h-9.5 rounded-full flex items-center justify-center shrink-0 nz-press ${
+                stickerOpen ? 'nz-btn-3d' : 'nz-btn-3d-soft'
+              }`}
+              style={!stickerOpen ? { color: 'var(--nz-text-muted)' } : undefined}
               aria-label="Kirim stiker"
               title="Kirim stiker"
             >
@@ -652,21 +629,16 @@ export const CommentsSheet: React.FC<CommentsSheetProps> = ({
               value={text}
               onChange={(e) => setText(e.target.value)}
               placeholder={replyTarget ? 'Tulis balasan...' : 'Tulis komentar...'}
-              className="flex-1 min-w-0 h-10 border rounded-[16px] px-3.5 text-[13px] focus:outline-none"
-              style={{
-                background: 'var(--nz-elevated)',
-                borderColor: 'var(--nz-border)',
-                color: 'var(--nz-text)',
-              }}
+              className="flex-1 min-w-0 h-10 nz-card-soft rounded-full px-4 text-[13px] focus:outline-none"
+              style={{ color: 'var(--nz-text)' }}
             />
             <button
               type="submit"
               disabled={!text.trim()}
-              className="w-10 h-10 rounded-[13px] flex items-center justify-center disabled:opacity-40 nz-press shrink-0"
-              style={{ background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }}
+              className="w-10 h-10 rounded-full nz-btn-3d flex items-center justify-center disabled:opacity-40 nz-press shrink-0"
               aria-label="Kirim komentar"
             >
-              <Send className="w-4 h-4" strokeWidth={1.85} />
+              <Send className="w-4 h-4" strokeWidth={1.9} />
             </button>
           </div>
         </form>

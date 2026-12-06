@@ -213,7 +213,11 @@ function inferMimeFromFilename(filename: string): string {
   return map[ext] || '';
 }
 
-function compressChatImageToDataUrl(file: File, maxSize = 1080): Promise<string> {
+function compressChatImageToDataUrl(
+  file: File,
+  maxSize = 1080,
+  preserveAlpha = false
+): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = () => reject(new Error('Gagal membaca file foto'));
@@ -233,6 +237,15 @@ function compressChatImageToDataUrl(file: File, maxSize = 1080): Promise<string>
             return;
           }
           ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          if (preserveAlpha) {
+            const webpUrl = canvas.toDataURL('image/webp', 0.9);
+            if (webpUrl.startsWith('data:image/webp')) {
+              resolve(webpUrl);
+              return;
+            }
+            resolve(canvas.toDataURL('image/png'));
+            return;
+          }
           resolve(canvas.toDataURL('image/jpeg', 0.84));
         } catch {
           resolve(rawDataUrl);
@@ -246,20 +259,29 @@ function compressChatImageToDataUrl(file: File, maxSize = 1080): Promise<string>
 
 export async function uploadMediaFile(file: File): Promise<{ url: string; mediaType: string }> {
   const rawMime = (file.type || inferMimeFromFilename(file.name) || '').trim();
-  const isGif = rawMime.toLowerCase() === 'image/gif';
-  const isImage = rawMime.toLowerCase().startsWith('image/');
+  const lowerMime = rawMime.toLowerCase();
+  const isGif = lowerMime === 'image/gif';
+  const isTransparentCapable = lowerMime === 'image/png' || lowerMime === 'image/webp';
+  const isImage = lowerMime.startsWith('image/');
 
   let mimeType = rawMime;
   let dataBase64 = '';
 
   if (isImage && !isGif) {
-    const shouldCompress =
-      file.size > 380_000 ||
-      rawMime.toLowerCase() === 'image/heic' ||
-      rawMime.toLowerCase() === 'image/heif';
+    const shouldCompress = isTransparentCapable
+      ? file.size > 900_000
+      : file.size > 380_000 || lowerMime === 'image/heic' || lowerMime === 'image/heif';
     if (shouldCompress) {
-      dataBase64 = await compressChatImageToDataUrl(file, 1080);
-      mimeType = 'image/jpeg';
+      dataBase64 = await compressChatImageToDataUrl(
+        file,
+        isTransparentCapable ? 512 : 1080,
+        isTransparentCapable
+      );
+      mimeType = dataBase64.startsWith('data:image/webp')
+        ? 'image/webp'
+        : dataBase64.startsWith('data:image/png')
+          ? 'image/png'
+          : 'image/jpeg';
     }
   }
 
@@ -695,6 +717,16 @@ export const api = {
 
   patChatStreak: (payload: { target_type: 'dm' | 'group'; target_id: string }) =>
     apiFetch<{ ok: boolean; streak: import('../types').ChatStreakInfo }>('/api/chat/streak/pat', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  renameChatStreak: (payload: {
+    target_type: 'dm' | 'group';
+    target_id: string;
+    pet_name: string;
+  }) =>
+    apiFetch<{ ok: boolean; streak: import('../types').ChatStreakInfo }>('/api/chat/streak/rename', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),

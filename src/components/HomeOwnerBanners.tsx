@@ -74,17 +74,17 @@ export const HomeOwnerBanners: React.FC<HomeOwnerBannersProps> = ({
       {activeBroadcasts.map((bc) => (
         <div
           key={bc.id}
-          className="px-3.5 py-2.5 rounded-[18px] nz-surface-card flex items-center justify-between gap-2"
+          className="px-3.5 py-2.5 rounded-[22px] nz-surface-card flex items-center justify-between gap-2.5"
           style={{
-            background: 'color-mix(in srgb, var(--nz-accent) 12%, var(--nz-card))',
-            borderColor: 'color-mix(in srgb, var(--nz-accent) 46%, var(--nz-border))',
+            background: 'color-mix(in srgb, var(--nz-accent) 10%, var(--nz-card))',
+            borderColor: 'color-mix(in srgb, var(--nz-accent) 36%, var(--nz-border))',
           }}
         >
-          <div className="flex items-center gap-2 min-w-0 flex-1">
+          <div className="flex items-center gap-2.5 min-w-0 flex-1">
             <span
-              className="w-6 h-6 rounded-[9px] flex items-center justify-center shrink-0"
+              className="w-7 h-7 rounded-full flex items-center justify-center shrink-0"
               style={{
-                background: 'color-mix(in srgb, var(--nz-accent) 18%, var(--nz-elevated))',
+                background: 'color-mix(in srgb, var(--nz-accent) 16%, var(--nz-elevated))',
                 color: 'var(--nz-accent-text)',
               }}
             >
@@ -112,7 +112,7 @@ export const HomeOwnerBanners: React.FC<HomeOwnerBannersProps> = ({
           <button
             type="button"
             onClick={() => setDismissedIds((prev) => ({ ...prev, [bc.id]: true }))}
-            className="w-6 h-6 rounded-full flex items-center justify-center shrink-0 opacity-70 hover:opacity-100 nz-press"
+            className="w-7 h-7 rounded-full nz-card-soft flex items-center justify-center shrink-0 opacity-75 hover:opacity-100 nz-press"
             style={{ color: 'var(--nz-text-muted)' }}
             aria-label="Tutup broadcast"
           >
@@ -139,18 +139,18 @@ export const HomeOwnerBanners: React.FC<HomeOwnerBannersProps> = ({
         return (
           <div
             key={gw.id}
-            className="px-3 py-2 rounded-[16px] nz-surface-card flex flex-col gap-1"
+            className="px-3.5 py-2.5 rounded-[22px] nz-surface-card flex flex-col gap-1"
             style={{
               borderColor: !isWaiting && !isFull
-                ? 'color-mix(in srgb, var(--nz-accent) 45%, var(--nz-border))'
+                ? 'color-mix(in srgb, var(--nz-accent) 40%, var(--nz-border))'
                 : 'var(--nz-border)',
             }}
           >
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0 flex-1">
+              <div className="flex items-center gap-2.5 min-w-0 flex-1">
                 {isBorder && borderVisual ? (
                   <div
-                    className="w-6 h-6 rounded-full p-[2px] flex items-center justify-center shrink-0"
+                    className="w-7 h-7 rounded-full p-[2px] flex items-center justify-center shrink-0"
                     style={{
                       background: borderVisual.conicGradient,
                       boxShadow: borderVisual.ringShadow,
@@ -165,14 +165,14 @@ export const HomeOwnerBanners: React.FC<HomeOwnerBannersProps> = ({
                   </div>
                 ) : isGift && giftObj ? (
                   <div
-                    className="w-6 h-6 rounded-md flex items-center justify-center shrink-0 p-0.5"
+                    className="w-7 h-7 rounded-full flex items-center justify-center shrink-0 p-0.5"
                     style={{ background: 'var(--nz-elevated)' }}
                   >
-                    <GiftVisual giftId={giftObj.id} size={20} animate />
+                    <GiftVisual giftId={giftObj.id} size={22} animate />
                   </div>
                 ) : (
                   <div
-                    className="w-6 h-6 rounded-md flex items-center justify-center shrink-0"
+                    className="w-7 h-7 rounded-full flex items-center justify-center shrink-0"
                     style={{ background: 'var(--nz-elevated)' }}
                   >
                     <Gift className="w-3.5 h-3.5 text-[#FACC15]" strokeWidth={2} />
@@ -181,7 +181,7 @@ export const HomeOwnerBanners: React.FC<HomeOwnerBannersProps> = ({
 
                 <div className="min-w-0 flex-1 leading-tight">
                   <div className="flex items-center gap-1.5 min-w-0">
-                    <span className="font-display text-[11.5px] font-bold truncate">
+                    <span className="font-display text-[12px] font-bold truncate">
                       {isBorder
                         ? `Bagi-Bagi Border: ${gw.border?.name || 'Border'}`
                         : isGift
@@ -190,7 +190,7 @@ export const HomeOwnerBanners: React.FC<HomeOwnerBannersProps> = ({
                     </span>
                     {isWaiting ? (
                       <span
-                        className="text-[9.5px] font-semibold px-1 py-0.5 rounded inline-flex items-center gap-0.5 tabular-nums shrink-0 whitespace-nowrap"
+                        className="text-[9.5px] font-semibold px-2 py-0.5 rounded-full inline-flex items-center gap-0.5 tabular-nums shrink-0 whitespace-nowrap"
                         style={{ background: 'var(--nz-elevated)', color: '#FACC15' }}
                       >
                         <Clock className="w-2.5 h-2.5" strokeWidth={2} />
@@ -198,8 +198,8 @@ export const HomeOwnerBanners: React.FC<HomeOwnerBannersProps> = ({
                       </span>
                     ) : !isFull ? (
                       <span
-                        className="text-[9px] font-extrabold px-1 py-0.5 rounded uppercase shrink-0 whitespace-nowrap"
-                        style={{ background: 'var(--nz-elevated)', color: '#30D158' }}
+                        className="text-[9px] font-extrabold px-2 py-0.5 rounded-full uppercase shrink-0 whitespace-nowrap"
+                        style={{ background: 'rgba(48,209,88,0.14)', color: '#30D158' }}
                       >
                         LIVE
                       </span>
@@ -237,33 +237,33 @@ export const HomeOwnerBanners: React.FC<HomeOwnerBannersProps> = ({
                 <button
                   type="button"
                   onClick={onOpenOwnerPanel}
-                  className="h-7 px-2.5 rounded-[10px] nz-btn-3d-soft text-[10.5px] font-bold shrink-0 whitespace-nowrap tabular-nums"
+                  className="h-7.5 px-3 rounded-full nz-btn-3d-soft text-[10.5px] font-bold shrink-0 whitespace-nowrap tabular-nums"
                   style={{ color: 'var(--nz-accent-text)' }}
                 >
                   {gw.claimed_count}/{gw.max_winners} Klaim
                 </button>
               ) : gw.claimed_by_me ? (
-                <span className="h-6 px-2 rounded-lg bg-[#30D158]/15 text-[#30D158] text-[10.5px] font-bold inline-flex items-center gap-1 shrink-0 whitespace-nowrap">
+                <span className="h-7 px-2.5 rounded-full bg-[#30D158]/15 text-[#30D158] text-[10.5px] font-bold inline-flex items-center gap-1 shrink-0 whitespace-nowrap">
                   <Check className="w-3 h-3" strokeWidth={2.4} />
                   <span>Diklaim</span>
                 </span>
               ) : alreadyOwnedBorder ? (
                 <span
-                  className="h-6 px-2 rounded-lg text-[10.5px] font-semibold inline-flex items-center shrink-0 whitespace-nowrap"
+                  className="h-7 px-2.5 rounded-full text-[10.5px] font-semibold inline-flex items-center shrink-0 whitespace-nowrap"
                   style={{ background: 'var(--nz-elevated)', color: 'var(--nz-text-muted)' }}
                 >
                   Dimiliki
                 </span>
               ) : isFull ? (
                 <span
-                  className="h-6 px-2 rounded-lg text-[10.5px] font-semibold inline-flex items-center shrink-0 whitespace-nowrap"
+                  className="h-7 px-2.5 rounded-full text-[10.5px] font-semibold inline-flex items-center shrink-0 whitespace-nowrap"
                   style={{ background: 'var(--nz-elevated)', color: 'var(--nz-text-muted)' }}
                 >
                   Habis
                 </span>
               ) : isWaiting ? (
                 <span
-                  className="h-6 px-2 rounded-lg text-[10.5px] font-semibold inline-flex items-center shrink-0 tabular-nums whitespace-nowrap"
+                  className="h-7 px-2.5 rounded-full text-[10.5px] font-semibold inline-flex items-center shrink-0 tabular-nums whitespace-nowrap"
                   style={{ background: 'var(--nz-elevated)', color: 'var(--nz-text-muted)' }}
                 >
                   Tunggu
@@ -299,7 +299,7 @@ export const HomeOwnerBanners: React.FC<HomeOwnerBannersProps> = ({
                       setClaimingId(null);
                     }
                   }}
-                  className="h-7 px-3 rounded-[10px] nz-btn-3d text-[10.5px] font-extrabold inline-flex items-center gap-1 shrink-0 whitespace-nowrap disabled:opacity-50"
+                  className="h-7.5 px-3.5 rounded-full nz-btn-3d text-[10.5px] font-extrabold inline-flex items-center gap-1 shrink-0 whitespace-nowrap disabled:opacity-50"
                 >
                   <span>
                     {claimingId === gw.id

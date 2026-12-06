@@ -9,25 +9,24 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({ size = 'sm' }) => {
 
   return (
     <span
-      className={`font-brand font-extrabold italic uppercase tracking-tight inline-flex items-baseline gap-1.5 select-none leading-none ${textSize}`}
-      style={{ transform: 'skewX(-6deg)' }}
+      className={`font-brand font-extrabold italic uppercase tracking-tight inline-flex items-baseline gap-1 select-none leading-none ${textSize}`}
+      style={{ transform: 'skewX(-5deg)' }}
     >
       <span style={{ color: 'var(--nz-brand-nongkrong)' }}>NONGKRONG</span>
       <span className="relative inline-flex items-baseline">
         <span
           style={{
             color: 'var(--nz-brand-zone)',
-            textShadow: 'var(--nz-brand-zone-glow)',
+            textShadow: '0 0 14px color-mix(in srgb, var(--nz-brand-zone) 42%, transparent)',
           }}
         >
           ZONE.
         </span>
         <span
           aria-hidden="true"
-          className="absolute left-0 right-1 -bottom-1 h-[2.5px] rounded-full"
+          className="absolute left-0 right-1 -bottom-1 h-[2px] rounded-full opacity-90"
           style={{
-            background: 'var(--nz-brand-zone)',
-            boxShadow: 'var(--nz-brand-zone-glow)',
+            background: 'linear-gradient(90deg, var(--nz-brand-zone) 0%, transparent 100%)',
           }}
         />
       </span>

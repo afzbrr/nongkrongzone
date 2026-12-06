@@ -201,6 +201,7 @@ export interface ChatStreakInfo {
   today_day: string;
   today_completed: boolean;
   today_senders: string[];
+  required_today_senders?: number;
   i_sent_today: boolean;
   peer_sent_today?: boolean;
   can_restore: boolean;
@@ -211,6 +212,7 @@ export interface ChatStreakInfo {
   monthly_restore_remaining: number;
   reward_200_claimed: boolean;
   reward_200_just_unlocked?: boolean;
+  milestone_unlocked?: number | null;
   pet_stage: 'egg' | 'hatch' | 'spark' | 'scarf' | 'aura' | 'royal' | 'broken';
   pet_name: string;
   pet_mood: 'happy' | 'waiting' | 'broken' | 'sleeping';

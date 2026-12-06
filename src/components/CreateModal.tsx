@@ -444,11 +444,8 @@ export const CreateModal: React.FC<CreateModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-end sm:items-center justify-center">
-      <div
-        className="w-full max-w-[480px] max-h-[92dvh] border rounded-t-[28px] sm:rounded-[26px] flex flex-col overflow-hidden nz-sheet-enter shadow-2xl"
-        style={{ background: 'var(--nz-modal-bg)', borderColor: 'var(--nz-border)' }}
-      >
+    <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-end sm:items-center justify-center">
+      <div className="w-full max-w-[480px] max-h-[92dvh] rounded-t-[28px] sm:rounded-[28px] nz-surface-card flex flex-col overflow-hidden nz-sheet-enter shadow-2xl">
         {/* Mobile Drag Handle */}
         <div className="sm:hidden pt-2.5 pb-1 flex justify-center shrink-0">
           <span
@@ -462,14 +459,14 @@ export const CreateModal: React.FC<CreateModalProps> = ({
           className="px-4 h-[56px] border-b flex items-center justify-between shrink-0 nz-glass-bar"
           style={{ borderColor: 'var(--nz-border)' }}
         >
-          <div className="flex items-center gap-1.5 p-1.5 rounded-[17px] nz-segmented-track">
+          <div className="flex items-center gap-1 p-1 rounded-full nz-segmented-track">
             <button
               type="button"
               onClick={() => {
                 setError(null);
                 setMode('post');
               }}
-              className={`px-4 py-1.5 text-[12px] font-bold rounded-[12px] transition-all ${
+              className={`px-4 py-1.5 text-[12px] font-bold rounded-full transition-all ${
                 mode === 'post' ? 'nz-btn-3d' : ''
               }`}
               style={mode !== 'post' ? { color: 'var(--nz-text-muted)' } : undefined}
@@ -482,7 +479,7 @@ export const CreateModal: React.FC<CreateModalProps> = ({
                 setError(null);
                 setMode('story');
               }}
-              className={`px-4 py-1.5 text-[12px] font-bold rounded-[12px] transition-all ${
+              className={`px-4 py-1.5 text-[12px] font-bold rounded-full transition-all ${
                 mode === 'story' ? 'nz-btn-3d' : ''
               }`}
               style={mode !== 'story' ? { color: 'var(--nz-text-muted)' } : undefined}
@@ -494,7 +491,7 @@ export const CreateModal: React.FC<CreateModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="w-10 h-10 rounded-[14px] nz-btn-3d-soft flex items-center justify-center"
+            className="w-9 h-9 rounded-full nz-card-soft flex items-center justify-center"
             style={{ color: 'var(--nz-text-muted)' }}
             aria-label="Tutup"
           >
@@ -544,7 +541,7 @@ export const CreateModal: React.FC<CreateModalProps> = ({
                     <button
                       type="button"
                       onClick={() => setPostEmojiOpen((v) => !v)}
-                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[12px] text-[11.5px] font-bold ${
+                      className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-[11.5px] font-bold ${
                         postEmojiOpen ? 'nz-btn-3d' : 'nz-btn-3d-soft'
                       }`}
                       style={!postEmojiOpen ? { color: 'var(--nz-text)' } : undefined}
@@ -563,13 +560,7 @@ export const CreateModal: React.FC<CreateModalProps> = ({
                 )}
 
                 {caption.includes('@') && (
-                  <div
-                    className="px-3.5 py-2 rounded-[14px] border flex flex-col gap-1"
-                    style={{
-                      background: 'color-mix(in srgb, var(--nz-elevated) 60%, var(--nz-card))',
-                      borderColor: 'var(--nz-border)',
-                    }}
-                  >
+                  <div className="px-3.5 py-2.5 rounded-[18px] nz-card-soft flex flex-col gap-1">
                     <span className="text-[10.5px] font-semibold" style={{ color: 'var(--nz-text-muted)' }}>
                       Pratinjau Tag Akun (biru = ada di mini app)
                     </span>
@@ -582,7 +573,7 @@ export const CreateModal: React.FC<CreateModalProps> = ({
                 )}
 
                 {mentionCandidates.length > 0 && (
-                  <div className="rounded-[16px] nz-surface-card overflow-hidden">
+                  <div className="rounded-[20px] nz-surface-card overflow-hidden">
                     {mentionCandidates.map((p) => (
                       <button
                         key={p.id}
@@ -619,7 +610,7 @@ export const CreateModal: React.FC<CreateModalProps> = ({
                         key={item.id}
                         type="button"
                         onClick={() => handleSelectPostKind(item.id)}
-                        className={`h-11 rounded-[15px] text-[12.5px] font-bold flex items-center justify-center gap-1.5 transition-all ${
+                        className={`h-10.5 rounded-full text-[12.5px] font-bold flex items-center justify-center gap-1.5 transition-all ${
                           active ? 'nz-btn-3d' : 'nz-btn-3d-soft'
                         }`}
                         style={!active ? { color: 'var(--nz-text)' } : undefined}
@@ -632,15 +623,15 @@ export const CreateModal: React.FC<CreateModalProps> = ({
                 </div>
 
                 {(postKind === 'image' || postKind === 'video') && (
-                  <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-[18px] nz-card-soft">
+                  <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-[20px] nz-card-soft">
                     <span className="text-[12px] font-semibold" style={{ color: 'var(--nz-text-muted)' }}>
                       Posisi Teks
                     </span>
-                    <div className="inline-flex items-center gap-1.5 p-1 rounded-[13px] nz-segmented-track">
+                    <div className="inline-flex items-center gap-1 p-1 rounded-full nz-segmented-track">
                       <button
                         type="button"
                         onClick={() => setTextPosition('top')}
-                        className={`h-7.5 px-2.5 rounded-[9px] text-[11.5px] font-bold inline-flex items-center gap-1 transition-all ${
+                        className={`h-7.5 px-3 rounded-full text-[11.5px] font-bold inline-flex items-center gap-1 transition-all ${
                           textPosition === 'top' ? 'nz-btn-3d' : ''
                         }`}
                         style={textPosition !== 'top' ? { color: 'var(--nz-text-muted)' } : undefined}
@@ -651,7 +642,7 @@ export const CreateModal: React.FC<CreateModalProps> = ({
                       <button
                         type="button"
                         onClick={() => setTextPosition('bottom')}
-                        className={`h-7.5 px-2.5 rounded-[9px] text-[11.5px] font-bold inline-flex items-center gap-1 transition-all ${
+                        className={`h-7.5 px-3 rounded-full text-[11.5px] font-bold inline-flex items-center gap-1 transition-all ${
                           textPosition === 'bottom' ? 'nz-btn-3d' : ''
                         }`}
                         style={textPosition !== 'bottom' ? { color: 'var(--nz-text-muted)' } : undefined}
@@ -900,18 +891,14 @@ export const CreateModal: React.FC<CreateModalProps> = ({
                   <button
                     type="button"
                     onClick={() => setMusicPickerTarget('post')}
-                    className="h-10 px-3.5 rounded-[14px] border flex items-center justify-between gap-2 text-[12.5px] font-semibold nz-press"
-                    style={{
-                      background: 'var(--nz-elevated)',
-                      borderColor: 'var(--nz-border)',
-                      color: 'var(--nz-text)',
-                    }}
+                    className="h-11 px-4 rounded-full nz-card-soft flex items-center justify-between gap-2 text-[12.5px] font-semibold nz-press"
+                    style={{ color: 'var(--nz-text)' }}
                   >
                     <span className="flex items-center gap-2">
                       <Music className="w-4 h-4" style={{ color: 'var(--nz-accent-text)' }} />
                       <span>Tambah Lagu Musik (Opsional)</span>
                     </span>
-                    <span className="text-[11px]" style={{ color: 'var(--nz-accent-text)' }}>
+                    <span className="text-[11px] font-bold" style={{ color: 'var(--nz-accent-text)' }}>
                       Pilih Lagu
                     </span>
                   </button>
@@ -947,7 +934,7 @@ export const CreateModal: React.FC<CreateModalProps> = ({
                         key={item.id}
                         type="button"
                         onClick={() => handleSelectStoryKind(item.id)}
-                        className={`h-11 rounded-[15px] text-[12.5px] font-bold flex items-center justify-center gap-1.5 transition-all ${
+                        className={`h-10.5 rounded-full text-[12.5px] font-bold flex items-center justify-center gap-1.5 transition-all ${
                           active ? 'nz-btn-3d' : 'nz-btn-3d-soft'
                         }`}
                         style={!active ? { color: 'var(--nz-text)' } : undefined}
@@ -1303,7 +1290,7 @@ export const CreateModal: React.FC<CreateModalProps> = ({
                           key={opt.hours}
                           type="button"
                           onClick={() => setDurationHours(opt.hours)}
-                          className={`h-9.5 rounded-[13px] text-[12px] font-bold transition-all ${
+                          className={`h-9.5 rounded-full text-[12px] font-bold transition-all ${
                             active ? 'nz-btn-3d' : 'nz-btn-3d-soft'
                           }`}
                           style={!active ? { color: 'var(--nz-text)' } : undefined}
@@ -1318,7 +1305,7 @@ export const CreateModal: React.FC<CreateModalProps> = ({
                 {/* Story Music Picker Section */}
                 {storySong ? (
                   <div
-                    className="p-2.5 rounded-[16px] border flex items-center gap-2.5"
+                    className="p-2.5 rounded-[18px] border flex items-center gap-2.5"
                     style={{
                       background: 'color-mix(in srgb, var(--nz-accent) 10%, var(--nz-elevated))',
                       borderColor: 'color-mix(in srgb, var(--nz-accent) 36%, var(--nz-border))',
@@ -1327,7 +1314,7 @@ export const CreateModal: React.FC<CreateModalProps> = ({
                     <button
                       type="button"
                       onClick={() => void audioController.toggle('composer:story', storySong.song_url)}
-                      className="relative w-10 h-10 rounded-[10px] overflow-hidden shrink-0 flex items-center justify-center border"
+                      className="relative w-10 h-10 rounded-[12px] overflow-hidden shrink-0 flex items-center justify-center border"
                       style={{ background: 'var(--nz-card)', borderColor: 'var(--nz-border)' }}
                       aria-label="Putar lagu story"
                     >
@@ -1365,12 +1352,8 @@ export const CreateModal: React.FC<CreateModalProps> = ({
                     <button
                       type="button"
                       onClick={() => setMusicPickerTarget('story')}
-                      className="px-2.5 py-1 rounded-[10px] text-[11px] font-bold border nz-press"
-                      style={{
-                        background: 'var(--nz-card)',
-                        borderColor: 'var(--nz-border)',
-                        color: 'var(--nz-text)',
-                      }}
+                      className="px-3 py-1 rounded-full nz-card-soft text-[11px] font-bold nz-press"
+                      style={{ color: 'var(--nz-text)' }}
                     >
                       Ganti
                     </button>
@@ -1391,18 +1374,14 @@ export const CreateModal: React.FC<CreateModalProps> = ({
                   <button
                     type="button"
                     onClick={() => setMusicPickerTarget('story')}
-                    className="h-10 px-3.5 rounded-[14px] border flex items-center justify-between gap-2 text-[12.5px] font-semibold nz-press"
-                    style={{
-                      background: 'var(--nz-elevated)',
-                      borderColor: 'var(--nz-border)',
-                      color: 'var(--nz-text)',
-                    }}
+                    className="h-11 px-4 rounded-full nz-card-soft flex items-center justify-between gap-2 text-[12.5px] font-semibold nz-press"
+                    style={{ color: 'var(--nz-text)' }}
                   >
                     <span className="flex items-center gap-2">
                       <Music className="w-4 h-4" style={{ color: 'var(--nz-accent-text)' }} />
                       <span>Tambah Musik Story (Opsional)</span>
                     </span>
-                    <span className="text-[11px]" style={{ color: 'var(--nz-accent-text)' }}>
+                    <span className="text-[11px] font-bold" style={{ color: 'var(--nz-accent-text)' }}>
                       Pilih Lagu
                     </span>
                   </button>
@@ -1418,7 +1397,7 @@ export const CreateModal: React.FC<CreateModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="h-11 px-4 rounded-[14px] nz-btn-3d-soft text-[13px] font-semibold"
+              className="h-10.5 px-5 rounded-full nz-btn-3d-soft text-[13px] font-semibold"
               style={{ color: 'var(--nz-text-muted)' }}
             >
               Batal
@@ -1426,7 +1405,7 @@ export const CreateModal: React.FC<CreateModalProps> = ({
             <button
               type="submit"
               disabled={submitting || uploading}
-              className="h-11 px-6 rounded-[14px] nz-btn-3d text-[13px] font-bold disabled:opacity-40"
+              className="h-10.5 px-6 rounded-full nz-btn-3d text-[13px] font-bold disabled:opacity-40"
             >
               {submitting ? 'Memproses...' : mode === 'post' ? 'Bagikan' : 'Terbitkan Story'}
             </button>

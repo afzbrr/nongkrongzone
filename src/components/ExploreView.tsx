@@ -126,26 +126,25 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
 
   return (
     <div className="w-full pb-24">
-      {/* Sleek 3D Glass Search Header */}
+      {/* Sleek Glass Search Header */}
       <div
-        className="px-3 py-2.5 border-b sticky top-[56px] z-20 nz-glass-bar"
-        style={{ borderColor: 'var(--nz-border)' }}
+        className="px-3.5 py-2.5 border-b sticky top-[56px] z-20 nz-glass-bar"
+        style={{ borderColor: 'color-mix(in srgb, var(--nz-border) 60%, transparent)' }}
       >
         <div className="relative flex items-center">
           <span className="absolute left-3.5 pointer-events-none flex items-center justify-center">
-            <Search3DIcon size={19} active={Boolean(query)} />
+            <Search3DIcon size={18} active={Boolean(query)} />
           </span>
           <input
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Cari orang, @username, atau postingan..."
-            className="w-full h-11 border border-b-2 rounded-[16px] pl-10 pr-10 text-[13.5px] focus:outline-none transition-colors shadow-[inset_0_2px_6px_rgba(0,0,0,0.22)]"
+            className="w-full h-10.5 nz-card-soft rounded-full pl-10 pr-10 text-[13.5px] focus:outline-none transition-colors"
             style={{
-              background: 'var(--nz-card)',
               borderColor: query
-                ? 'color-mix(in srgb, var(--nz-accent) 52%, var(--nz-border))'
-                : 'var(--nz-border)',
+                ? 'color-mix(in srgb, var(--nz-accent) 55%, var(--nz-border))'
+                : undefined,
               color: 'var(--nz-text)',
             }}
           />
@@ -153,7 +152,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
             <button
               type="button"
               onClick={() => setQuery('')}
-              className="absolute right-2.5 w-7 h-7 rounded-full nz-btn-3d-soft flex items-center justify-center"
+              className="absolute right-2 w-7 h-7 rounded-full nz-btn-3d-soft flex items-center justify-center"
               style={{ color: 'var(--nz-text-muted)' }}
               aria-label="Hapus pencarian"
             >
@@ -168,13 +167,13 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
         <div className="rounded-[24px] nz-surface-card overflow-hidden">
           <div
             className="px-4 py-3 border-b flex items-center justify-between gap-2"
-            style={{ borderColor: 'var(--nz-border)' }}
+            style={{ borderColor: 'color-mix(in srgb, var(--nz-border) 60%, transparent)' }}
           >
-            <div className="flex items-center gap-2 min-w-0">
+            <div className="flex items-center gap-2.5 min-w-0">
               <span
-                className="w-8 h-8 rounded-[11px] flex items-center justify-center shrink-0"
+                className="w-9 h-9 rounded-full nz-card-soft flex items-center justify-center shrink-0"
                 style={{
-                  background: 'color-mix(in srgb, var(--nz-accent) 16%, var(--nz-elevated))',
+                  background: 'color-mix(in srgb, var(--nz-accent) 14%, var(--nz-elevated))',
                   color: 'var(--nz-accent-text)',
                 }}
               >
@@ -186,7 +185,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
               </span>
               <div className="min-w-0">
                 <div
-                  className="font-display text-[14px] font-bold truncate leading-tight"
+                  className="font-display text-[14.5px] font-bold tracking-tight truncate leading-tight"
                   style={{ color: 'var(--nz-text)' }}
                 >
                   {peopleTab === 'members' ? 'Anggota' : 'Leaderboard Coin'}
@@ -197,17 +196,17 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-1.5 p-1 rounded-[15px] nz-segmented-track shrink-0">
+            <div className="grid grid-cols-2 gap-1 p-1 rounded-full nz-segmented-track shrink-0">
               <button
                 type="button"
                 onClick={() => setPeopleTab('members')}
-                className={`px-3 h-8 rounded-[10px] text-[11.5px] font-bold transition-all ${
+                className={`px-3.5 h-8 rounded-full text-[11.5px] font-bold transition-all ${
                   peopleTab === 'members' ? 'nz-btn-3d' : ''
                 }`}
                 style={
-                  peopleTab !== 'members'
-                    ? { color: 'var(--nz-text-muted)' }
-                    : undefined
+                  peopleTab === 'members'
+                    ? { background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }
+                    : { color: 'var(--nz-text-muted)' }
                 }
               >
                 Anggota
@@ -215,13 +214,13 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
               <button
                 type="button"
                 onClick={() => setPeopleTab('leaderboard')}
-                className={`px-3 h-8 rounded-[10px] text-[11.5px] font-bold transition-all ${
+                className={`px-3.5 h-8 rounded-full text-[11.5px] font-bold transition-all ${
                   peopleTab === 'leaderboard' ? 'nz-btn-3d' : ''
                 }`}
                 style={
-                  peopleTab !== 'leaderboard'
-                    ? { color: 'var(--nz-text-muted)' }
-                    : undefined
+                  peopleTab === 'leaderboard'
+                    ? { background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }
+                    : { color: 'var(--nz-text-muted)' }
                 }
               >
                 Top Coin
@@ -264,8 +263,8 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
                     >
                       {peopleTab === 'leaderboard' && (
                         <span
-                          className={`w-7.5 h-7.5 rounded-[10px] border border-b-[3px] text-[11px] font-extrabold tabular-nums shrink-0 flex items-center justify-center ${
-                            idx < 3 ? 'shadow-md' : ''
+                          className={`w-7.5 h-7.5 rounded-full border text-[11px] font-extrabold tabular-nums shrink-0 flex items-center justify-center ${
+                            idx < 3 ? 'shadow-sm' : ''
                           }`}
                           style={
                             rankBadgeColor
@@ -273,12 +272,11 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
                                   background: rankBadgeColor.bg,
                                   color: rankBadgeColor.text,
                                   borderColor: rankBadgeColor.border,
-                                  boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.28), 0 4px 10px -2px rgba(0,0,0,0.35)',
                                 }
                               : {
                                   background: 'var(--nz-elevated)',
                                   color: 'var(--nz-text-muted)',
-                                  borderColor: 'var(--nz-border)',
+                                  borderColor: 'color-mix(in srgb, var(--nz-border) 75%, transparent)',
                                 }
                           }
                         >
@@ -323,7 +321,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
                         <button
                           type="button"
                           onClick={() => setUnfollowTarget(p)}
-                          className="h-8.5 px-3 rounded-[12px] nz-btn-3d-soft text-[11.5px] font-semibold shrink-0"
+                          className="h-8.5 px-3.5 rounded-full nz-btn-3d-soft text-[11.5px] font-semibold shrink-0"
                           style={{ color: 'var(--nz-text-muted)' }}
                         >
                           Mengikuti
@@ -332,7 +330,8 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
                         <button
                           type="button"
                           onClick={() => handleFollow(p)}
-                          className="h-8.5 px-3.5 rounded-[12px] nz-btn-3d text-[11.5px] font-bold shrink-0"
+                          className="h-8.5 px-4 rounded-full nz-btn-3d text-[11.5px] font-bold shrink-0"
+                          style={{ background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }}
                         >
                           {p.follows_me ? 'Ikuti Balik' : 'Ikuti'}
                         </button>
@@ -421,19 +420,19 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
       </div>
 
       {unfollowTarget && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-center justify-center p-4">
           <div
-            className="w-full max-w-[340px] border rounded-[22px] p-4 flex flex-col gap-3 shadow-2xl"
-            style={{ background: 'var(--nz-modal-bg)', borderColor: 'var(--nz-border)' }}
+            className="w-full max-w-[340px] nz-surface-card rounded-[28px] p-5 flex flex-col gap-3.5 nz-modal-enter"
+            style={{ color: 'var(--nz-text)' }}
           >
-            <h3 className="font-display text-[15px] font-bold" style={{ color: 'var(--nz-text)' }}>
+            <h3 className="font-display text-[15.5px] font-bold tracking-tight" style={{ color: 'var(--nz-text)' }}>
               Berhenti Mengikuti @{unfollowTarget.username}?
             </h3>
             <div className="flex items-center justify-end gap-2 pt-1">
               <button
                 type="button"
                 onClick={() => setUnfollowTarget(null)}
-                className="h-9 px-4 rounded-[12px] text-[12.5px] font-medium nz-press"
+                className="h-9.5 px-4 rounded-full nz-btn-3d-soft text-[12.5px] font-semibold"
                 style={{ color: 'var(--nz-text-muted)' }}
               >
                 Batal
@@ -441,7 +440,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
               <button
                 type="button"
                 onClick={handleConfirmUnfollow}
-                className="h-9 px-4 rounded-[12px] text-[12.5px] font-bold text-white bg-[#FF453A] nz-press"
+                className="h-9.5 px-4 rounded-full text-[12.5px] font-bold text-white bg-[#FF453A] nz-press"
               >
                 Ya, Unfollow
               </button>

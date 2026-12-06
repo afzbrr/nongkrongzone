@@ -138,16 +138,16 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
           color: 'var(--nz-text)',
         }}
       >
-        {/* Sticky 3D Glass Header */}
+        {/* Sticky Glass Header */}
         <div
           className="h-[56px] px-3.5 border-b flex items-center justify-between shrink-0 nz-glass-bar"
-          style={{ borderColor: 'var(--nz-border)' }}
+          style={{ borderColor: 'color-mix(in srgb, var(--nz-border) 60%, transparent)' }}
         >
           <div className="flex items-center gap-2.5">
             <button
               type="button"
               onClick={onClose}
-              className="w-10 h-10 rounded-[14px] nz-btn-3d-soft flex items-center justify-center"
+              className="w-10 h-10 rounded-full nz-btn-3d-soft flex items-center justify-center"
               style={{ color: 'var(--nz-text)' }}
               aria-label="Kembali"
             >
@@ -175,7 +175,7 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
             <button
               type="button"
               onClick={onMarkAllRead}
-              className="h-9 px-3 rounded-[13px] nz-btn-3d-soft text-[11.5px] font-bold flex items-center gap-1.5"
+              className="h-9 px-3.5 rounded-full nz-btn-3d-soft text-[11.5px] font-bold flex items-center gap-1.5"
               style={{ color: 'var(--nz-accent-text)' }}
             >
               <CheckCheck className="w-3.5 h-3.5" strokeWidth={2.2} />
@@ -184,26 +184,34 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
           )}
         </div>
 
-        {/* 3D Segmented Filter */}
-        <div className="px-3 pt-2.5 pb-1.5 shrink-0">
-          <div className="grid grid-cols-2 gap-1.5 p-1 rounded-[16px] nz-segmented-track">
+        {/* Sleek Segmented Filter */}
+        <div className="px-3.5 pt-2.5 pb-1.5 shrink-0">
+          <div className="grid grid-cols-2 gap-1 p-1 rounded-full nz-segmented-track">
             <button
               type="button"
               onClick={() => setFilterTab('all')}
-              className={`h-9 rounded-[12px] text-[12px] font-bold transition-all ${
+              className={`h-9 rounded-full text-[12px] font-bold transition-all ${
                 filterTab === 'all' ? 'nz-btn-3d' : ''
               }`}
-              style={filterTab !== 'all' ? { color: 'var(--nz-text-muted)' } : undefined}
+              style={
+                filterTab === 'all'
+                  ? { background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }
+                  : { color: 'var(--nz-text-muted)' }
+              }
             >
               Semua ({notifications.length})
             </button>
             <button
               type="button"
               onClick={() => setFilterTab('unread')}
-              className={`h-9 rounded-[12px] text-[12px] font-bold transition-all ${
+              className={`h-9 rounded-full text-[12px] font-bold transition-all ${
                 filterTab === 'unread' ? 'nz-btn-3d' : ''
               }`}
-              style={filterTab !== 'unread' ? { color: 'var(--nz-text-muted)' } : undefined}
+              style={
+                filterTab === 'unread'
+                  ? { background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }
+                  : { color: 'var(--nz-text-muted)' }
+              }
             >
               Belum dibaca ({unreadCount})
             </button>
@@ -298,10 +306,8 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
                             e.stopPropagation();
                             onMarkOneRead(n);
                           }}
-                          className="w-7 h-7 rounded-[10px] border flex items-center justify-center nz-press"
+                          className="w-7.5 h-7.5 rounded-full nz-btn-3d-soft flex items-center justify-center"
                           style={{
-                            background: 'var(--nz-elevated)',
-                            borderColor: 'var(--nz-border)',
                             color: 'var(--nz-accent-text)',
                           }}
                           aria-label="Tandai sudah dibaca"

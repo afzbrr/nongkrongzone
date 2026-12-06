@@ -317,14 +317,14 @@ export const StoreView: React.FC<StoreViewProps> = ({
 
   return (
     <div className="w-full pb-20">
-      {/* Top 3D Store Header */}
+      {/* Sleek Luxury Store Header */}
       <div
-        className="mx-3 mt-3 px-3.5 py-3 rounded-[24px] nz-wallet-strip flex items-center justify-between gap-2"
+        className="mx-3 mt-2.5 px-4 py-2.5 rounded-[20px] nz-wallet-strip flex items-center justify-between gap-2"
       >
         <div className="flex items-center gap-3 min-w-0">
           <div className="min-w-0">
             <h1
-              className="font-display text-[16px] font-bold tracking-[-0.4px] leading-tight"
+              className="font-display text-[15.5px] font-bold tracking-[-0.4px] leading-tight"
               style={{ color: 'var(--nz-text)' }}
             >
               Store Zone
@@ -336,23 +336,27 @@ export const StoreView: React.FC<StoreViewProps> = ({
         </div>
 
         <div
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[14px] nz-card-soft text-[12px] font-bold tabular-nums shrink-0"
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full nz-card-soft text-[12px] font-bold tabular-nums shrink-0"
           style={{ color: 'var(--nz-text)' }}
         >
           <CoinDisplay coins={currentUser.balance ?? currentUser.coins} isOwner={currentUser.is_owner} />
         </div>
       </div>
 
-      {/* 3 Store 3D Tabs: Border | Gift | Coin */}
+      {/* Store Segmented Tabs: Border | Gift | Coin */}
       <div className="px-3 pt-2.5 pb-1.5">
-        <div className="p-1.5 rounded-[18px] nz-segmented-track grid grid-cols-3 gap-1.5">
+        <div className="p-1 rounded-full nz-segmented-track grid grid-cols-3 gap-1">
           <button
             type="button"
             onClick={() => setSubTab('border')}
-            className={`h-9.5 rounded-[13px] text-[12.5px] font-bold flex items-center justify-center gap-1.5 transition-all ${
+            className={`h-9 rounded-full text-[12.5px] font-bold flex items-center justify-center gap-1.5 transition-all ${
               subTab === 'border' ? 'nz-btn-3d' : ''
             }`}
-            style={subTab !== 'border' ? { color: 'var(--nz-text-muted)' } : undefined}
+            style={
+              subTab === 'border'
+                ? { background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }
+                : { color: 'var(--nz-text-muted)' }
+            }
           >
             <Award className="w-3.5 h-3.5 shrink-0" strokeWidth={2.2} />
             <span>Border</span>
@@ -361,10 +365,14 @@ export const StoreView: React.FC<StoreViewProps> = ({
           <button
             type="button"
             onClick={() => setSubTab('gift')}
-            className={`h-9.5 rounded-[13px] text-[12.5px] font-bold flex items-center justify-center gap-1.5 transition-all ${
+            className={`h-9 rounded-full text-[12.5px] font-bold flex items-center justify-center gap-1.5 transition-all ${
               subTab === 'gift' ? 'nz-btn-3d' : ''
             }`}
-            style={subTab !== 'gift' ? { color: 'var(--nz-text-muted)' } : undefined}
+            style={
+              subTab === 'gift'
+                ? { background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }
+                : { color: 'var(--nz-text-muted)' }
+            }
           >
             <Gift className="w-3.5 h-3.5 shrink-0" strokeWidth={2.2} />
             <span>Gift</span>
@@ -373,10 +381,14 @@ export const StoreView: React.FC<StoreViewProps> = ({
           <button
             type="button"
             onClick={() => setSubTab('coin')}
-            className={`h-9.5 rounded-[13px] text-[12.5px] font-bold flex items-center justify-center gap-1.5 transition-all ${
+            className={`h-9 rounded-full text-[12.5px] font-bold flex items-center justify-center gap-1.5 transition-all ${
               subTab === 'coin' ? 'nz-btn-3d' : ''
             }`}
-            style={subTab !== 'coin' ? { color: 'var(--nz-text-muted)' } : undefined}
+            style={
+              subTab === 'coin'
+                ? { background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }
+                : { color: 'var(--nz-text-muted)' }
+            }
           >
             <Coin3DIcon size={16} className="shrink-0" />
             <span>Coin</span>
@@ -397,8 +409,8 @@ export const StoreView: React.FC<StoreViewProps> = ({
       {subTab === 'gift' && (
         <div>
           <div
-            className="px-4 py-2.5 border-b flex items-center gap-1.5 overflow-x-auto no-scrollbar"
-            style={{ borderColor: 'var(--nz-border)' }}
+            className="px-4 py-2 border-b flex items-center gap-1.5 overflow-x-auto no-scrollbar"
+            style={{ borderColor: 'color-mix(in srgb, var(--nz-border) 55%, transparent)' }}
           >
             {GIFT_CATEGORIES.map((cat) => {
               const active = giftCategory === cat;
@@ -407,10 +419,14 @@ export const StoreView: React.FC<StoreViewProps> = ({
                   key={cat}
                   type="button"
                   onClick={() => setGiftCategory(cat)}
-                  className={`h-7.5 px-3 rounded-[11px] text-[11.5px] font-bold whitespace-nowrap shrink-0 transition-all ${
-                    active ? 'nz-btn-3d' : 'nz-btn-3d-soft'
+                  className={`h-7.5 px-3 rounded-full text-[11.5px] font-semibold whitespace-nowrap shrink-0 transition-all nz-press ${
+                    active ? 'nz-btn-3d font-bold' : 'hover:bg-white/5'
                   }`}
-                  style={!active ? { color: 'var(--nz-text-muted)' } : undefined}
+                  style={
+                    active
+                      ? { background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }
+                      : { color: 'var(--nz-text-muted)' }
+                  }
                 >
                   {cat}
                 </button>
@@ -503,7 +519,7 @@ export const StoreView: React.FC<StoreViewProps> = ({
                         e.stopPropagation();
                         openBuyGiftModal(gift);
                       }}
-                      className="h-8.5 rounded-[12px] nz-btn-3d-soft text-[11.5px] font-bold disabled:opacity-45"
+                      className="h-9 rounded-full nz-btn-3d-soft text-[11.5px] font-bold disabled:opacity-45"
                       style={{ color: 'var(--nz-text)' }}
                     >
                       {isBusy ? '...' : 'Beli'}
@@ -518,7 +534,8 @@ export const StoreView: React.FC<StoreViewProps> = ({
                         }
                         setSendModalGiftId(gift.id);
                       }}
-                      className="h-8.5 rounded-[12px] nz-btn-3d text-[11.5px] font-bold inline-flex items-center justify-center gap-1"
+                      className="h-9 rounded-full nz-btn-3d text-[11.5px] font-bold inline-flex items-center justify-center gap-1"
+                      style={{ background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }}
                     >
                       <Send className="w-3 h-3" strokeWidth={2.3} />
                       <span>Kirim</span>
@@ -542,10 +559,9 @@ export const StoreView: React.FC<StoreViewProps> = ({
                       void loadArchivedGifts();
                     }
                   }}
-                  className="h-8 px-3 rounded-lg border text-[11px] font-medium inline-flex items-center gap-1.5"
+                  className="h-8.5 px-4 rounded-full nz-btn-3d-soft text-[11px] font-semibold inline-flex items-center gap-1.5"
                   style={{
-                    background: giftArchiveOpen ? 'var(--nz-elevated)' : 'var(--nz-card)',
-                    borderColor: giftArchiveOpen ? 'var(--nz-accent)' : 'var(--nz-border)',
+                    borderColor: giftArchiveOpen ? 'var(--nz-accent)' : undefined,
                     color: giftArchiveOpen ? 'var(--nz-text)' : 'var(--nz-text-muted)',
                   }}
                 >
@@ -556,8 +572,7 @@ export const StoreView: React.FC<StoreViewProps> = ({
 
               {giftArchiveOpen && (
                 <div
-                  className="rounded-2xl border p-3 flex flex-col gap-2"
-                  style={{ background: 'var(--nz-card)', borderColor: 'var(--nz-border)' }}
+                  className="rounded-[24px] nz-surface-card p-3.5 flex flex-col gap-2"
                 >
                   {loadingGiftArchive && archivedGifts.length === 0 ? (
                     <div className="py-4 text-center text-[12px]" style={{ color: 'var(--nz-text-muted)' }}>
@@ -574,8 +589,7 @@ export const StoreView: React.FC<StoreViewProps> = ({
                       return (
                         <div
                           key={g.id}
-                          className="p-2.5 rounded-xl border flex items-center justify-between gap-2"
-                          style={{ background: 'var(--nz-elevated)', borderColor: 'var(--nz-border)' }}
+                          className="p-2.5 rounded-[18px] nz-card-soft flex items-center justify-between gap-2"
                         >
                           <div className="flex items-center gap-2.5 min-w-0 flex-1">
                             <GiftVisual giftId={g.id} size={40} />
@@ -593,7 +607,7 @@ export const StoreView: React.FC<StoreViewProps> = ({
                               type="button"
                               disabled={isBusyArch}
                               onClick={() => void handleRestoreGift(g)}
-                              className="h-7 px-2.5 rounded-lg text-[11px] font-bold flex items-center gap-1 disabled:opacity-50"
+                              className="h-8 px-3 rounded-full nz-btn-3d text-[11px] font-bold flex items-center gap-1 disabled:opacity-50"
                               style={{ background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }}
                             >
                               <Eye className="w-3 h-3" />
@@ -604,7 +618,7 @@ export const StoreView: React.FC<StoreViewProps> = ({
                                 type="button"
                                 disabled={isBusyArch}
                                 onClick={() => void handleWipeGiftForever(g)}
-                                className="h-7 px-2 rounded-lg bg-[#FF453A] text-white text-[11px] font-bold disabled:opacity-50"
+                                className="h-8 px-3 rounded-full bg-[#FF453A] text-white text-[11px] font-bold disabled:opacity-50"
                               >
                                 Yakin?
                               </button>
@@ -613,7 +627,7 @@ export const StoreView: React.FC<StoreViewProps> = ({
                                 type="button"
                                 disabled={isBusyArch}
                                 onClick={() => setConfirmGiftWipeId(g.id)}
-                                className="w-7 h-7 rounded-lg border border-[#FF453A]/35 bg-[#FF453A]/10 text-[#FF453A] flex items-center justify-center disabled:opacity-50"
+                                className="w-8 h-8 rounded-full border border-[#FF453A]/35 bg-[#FF453A]/10 text-[#FF453A] flex items-center justify-center disabled:opacity-50"
                                 aria-label={`Hapus selamanya ${g.name}`}
                                 title="Hapus Selamanya"
                               >
@@ -635,12 +649,11 @@ export const StoreView: React.FC<StoreViewProps> = ({
       {/* Owner-Only Gift Detail Action Modal */}
       {currentUser.is_owner && inspectedOwnerGift && (
         <div
-          className="fixed inset-0 z-[90] bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+          className="fixed inset-0 z-[90] bg-black/75 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4"
           onClick={() => setInspectedOwnerGift(null)}
         >
           <div
-            className="w-full max-w-[400px] rounded-t-[24px] sm:rounded-[24px] border p-5 flex flex-col items-center text-center gap-3.5 nz-sheet-enter"
-            style={{ background: 'var(--nz-modal-bg)', borderColor: 'var(--nz-border)' }}
+            className="w-full max-w-[400px] rounded-t-[28px] sm:rounded-[28px] nz-surface-card p-5 flex flex-col items-center text-center gap-3.5 nz-sheet-enter"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="w-full flex items-center justify-between">
@@ -650,8 +663,8 @@ export const StoreView: React.FC<StoreViewProps> = ({
               <button
                 type="button"
                 onClick={() => setInspectedOwnerGift(null)}
-                className="w-8 h-8 rounded-full flex items-center justify-center"
-                style={{ background: 'var(--nz-elevated)', color: 'var(--nz-text-muted)' }}
+                className="w-9 h-9 rounded-full nz-btn-3d-soft flex items-center justify-center"
+                style={{ color: 'var(--nz-text-muted)' }}
                 aria-label="Tutup"
               >
                 <X className="w-4 h-4" />
@@ -677,12 +690,8 @@ export const StoreView: React.FC<StoreViewProps> = ({
                   setInspectedOwnerGift(null);
                   openBuyGiftModal(target);
                 }}
-                className="h-10 rounded-xl border text-[12.5px] font-bold"
-                style={{
-                  background: 'var(--nz-elevated)',
-                  borderColor: 'var(--nz-border)',
-                  color: 'var(--nz-text)',
-                }}
+                className="h-10.5 rounded-full nz-btn-3d-soft text-[12.5px] font-bold"
+                style={{ color: 'var(--nz-text)' }}
               >
                 Beli
               </button>
@@ -693,7 +702,7 @@ export const StoreView: React.FC<StoreViewProps> = ({
                   setInspectedOwnerGift(null);
                   setSendModalGiftId(target.id);
                 }}
-                className="h-10 rounded-xl text-[12.5px] font-bold flex items-center justify-center gap-1"
+                className="h-10.5 rounded-full nz-btn-3d text-[12.5px] font-bold flex items-center justify-center gap-1"
                 style={{ background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }}
               >
                 <Send className="w-3.5 h-3.5" />
@@ -705,7 +714,7 @@ export const StoreView: React.FC<StoreViewProps> = ({
               type="button"
               disabled={giftArchiveBusyId === inspectedOwnerGift.id}
               onClick={() => void handleArchiveGift(inspectedOwnerGift)}
-              className="w-full h-11 rounded-xl border border-[#FF453A]/45 bg-[#FF453A]/12 text-[#FF453A] text-[13px] font-bold flex items-center justify-center gap-1.5 nz-press disabled:opacity-50"
+              className="w-full h-11 rounded-full border border-[#FF453A]/45 bg-[#FF453A]/12 text-[#FF453A] text-[13px] font-bold flex items-center justify-center gap-1.5 nz-press disabled:opacity-50"
             >
               <Trash2 className="w-4 h-4" />
               <span>{giftArchiveBusyId === inspectedOwnerGift.id ? 'Menghapus...' : 'Hapus Permanen'}</span>
@@ -783,7 +792,10 @@ export const StoreView: React.FC<StoreViewProps> = ({
                   </div>
                 </div>
 
-                <div className="w-full h-9 rounded-[13px] nz-btn-3d text-[12px] font-bold flex items-center justify-center mt-auto">
+                <div
+                  className="w-full h-9 rounded-full nz-btn-3d text-[12px] font-bold flex items-center justify-center mt-auto"
+                  style={{ background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }}
+                >
                   Pilih Paket
                 </div>
               </button>
@@ -795,23 +807,22 @@ export const StoreView: React.FC<StoreViewProps> = ({
       {/* Buy Gift Modal: Akun Sendiri vs Akun Temen */}
       {buyTargetGift && (
         <div
-          className="fixed inset-0 z-50 bg-black/80 flex items-end sm:items-center justify-center"
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4"
           onClick={() => {
             if (!buyingGiftId) setBuyTargetGift(null);
           }}
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-[440px] border rounded-t-[20px] sm:rounded-[18px] p-4 flex flex-col gap-3.5 shadow-2xl"
-            style={{ background: 'var(--nz-modal-bg)', borderColor: 'var(--nz-border)' }}
+            className="w-full max-w-[440px] nz-surface-card rounded-t-[28px] sm:rounded-[28px] p-5 flex flex-col gap-3.5 nz-sheet-enter"
           >
             <div
-              className="flex items-center justify-between pb-2.5 border-b"
-              style={{ borderColor: 'var(--nz-border)' }}
+              className="flex items-center justify-between pb-3 border-b"
+              style={{ borderColor: 'color-mix(in srgb, var(--nz-border) 60%, transparent)' }}
             >
               <div className="flex items-center gap-2">
                 <Gift className="w-4.5 h-4.5" style={{ color: 'var(--nz-accent)' }} strokeWidth={2.2} />
-                <span className="font-display text-[15px] font-bold" style={{ color: 'var(--nz-text)' }}>
+                <span className="font-display text-[15.5px] font-bold tracking-tight" style={{ color: 'var(--nz-text)' }}>
                   Beli Gift
                 </span>
               </div>
@@ -819,16 +830,17 @@ export const StoreView: React.FC<StoreViewProps> = ({
                 type="button"
                 disabled={Boolean(buyingGiftId)}
                 onClick={() => setBuyTargetGift(null)}
+                className="w-9 h-9 rounded-full nz-btn-3d-soft flex items-center justify-center"
+                style={{ color: 'var(--nz-text-muted)' }}
               >
-                <X className="w-5 h-5" style={{ color: 'var(--nz-text-muted)' }} />
+                <X className="w-4 h-4" />
               </button>
             </div>
 
             <div
-              className="p-3 rounded-xl border flex items-center gap-3"
+              className="p-3.5 rounded-[20px] nz-card-soft flex items-center gap-3"
               style={{
                 background: `radial-gradient(circle at 20% 50%, ${buyTargetGift.glow_color}, var(--nz-card) 75%)`,
-                borderColor: 'var(--nz-border)',
               }}
             >
               <GiftVisual giftId={buyTargetGift.id} size={56} animate />
@@ -856,7 +868,7 @@ export const StoreView: React.FC<StoreViewProps> = ({
             </div>
 
             <div className="flex flex-col gap-1.5">
-              <span className="text-[11.5px] font-bold uppercase tracking-wide" style={{ color: 'var(--nz-text-muted)' }}>
+              <span className="text-[11px] font-bold uppercase tracking-wider" style={{ color: 'var(--nz-text-muted)' }}>
                 Pilih Tujuan Pembelian
               </span>
               <div className="grid grid-cols-2 gap-2">
@@ -866,17 +878,17 @@ export const StoreView: React.FC<StoreViewProps> = ({
                     setBuyMode('self');
                     setBuyModalError(null);
                   }}
-                  className="p-2.5 rounded-xl border text-left flex flex-col gap-1 transition-all"
+                  className="p-3 rounded-[18px] border text-left flex flex-col gap-1 transition-all nz-press"
                   style={
                     buyMode === 'self'
                       ? {
-                          background: 'var(--nz-elevated)',
+                          background: 'color-mix(in srgb, var(--nz-accent) 12%, var(--nz-elevated))',
                           borderColor: 'var(--nz-accent)',
                           color: 'var(--nz-text)',
                         }
                       : {
                           background: 'var(--nz-card)',
-                          borderColor: 'var(--nz-border)',
+                          borderColor: 'color-mix(in srgb, var(--nz-border) 75%, transparent)',
                           color: 'var(--nz-text-muted)',
                         }
                   }
@@ -896,17 +908,17 @@ export const StoreView: React.FC<StoreViewProps> = ({
                     setBuyMode('friend');
                     setBuyModalError(null);
                   }}
-                  className="p-2.5 rounded-xl border text-left flex flex-col gap-1 transition-all"
+                  className="p-3 rounded-[18px] border text-left flex flex-col gap-1 transition-all nz-press"
                   style={
                     buyMode === 'friend'
                       ? {
-                          background: 'var(--nz-elevated)',
+                          background: 'color-mix(in srgb, var(--nz-accent) 12%, var(--nz-elevated))',
                           borderColor: 'var(--nz-accent)',
                           color: 'var(--nz-text)',
                         }
                       : {
                           background: 'var(--nz-card)',
-                          borderColor: 'var(--nz-border)',
+                          borderColor: 'color-mix(in srgb, var(--nz-border) 75%, transparent)',
                           color: 'var(--nz-text-muted)',
                         }
                   }
@@ -935,10 +947,8 @@ export const StoreView: React.FC<StoreViewProps> = ({
                     setBuyModalError(null);
                   }}
                   placeholder="Contoh: @username_temen"
-                  className="w-full h-10 px-3 rounded-xl border text-[13px] focus:outline-none"
+                  className="w-full h-10.5 px-4 rounded-full nz-card-soft text-[13px] focus:outline-none"
                   style={{
-                    background: 'var(--nz-elevated)',
-                    borderColor: 'var(--nz-border)',
                     color: 'var(--nz-text)',
                   }}
                 />
@@ -952,11 +962,7 @@ export const StoreView: React.FC<StoreViewProps> = ({
                           setFriendUsername(`@${p.username}`);
                           setBuyModalError(null);
                         }}
-                        className="flex items-center gap-1.5 px-2 py-1 rounded-full border shrink-0 hover:opacity-90"
-                        style={{
-                          background: 'var(--nz-card)',
-                          borderColor: 'var(--nz-border)',
-                        }}
+                        className="flex items-center gap-1.5 px-2.5 py-1 rounded-full nz-card-soft shrink-0 hover:opacity-90 nz-press"
                       >
                         <Avatar player={p} size={28} />
                         <span className="text-[11.5px] font-semibold" style={{ color: 'var(--nz-text)' }}>
@@ -979,10 +985,9 @@ export const StoreView: React.FC<StoreViewProps> = ({
                     <button
                       type="button"
                       onClick={() => setFriendNoteEmojiOpen((v) => !v)}
-                      className="w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 hover:opacity-80"
+                      className="w-10 h-10 rounded-full nz-btn-3d-soft flex items-center justify-center shrink-0"
                       style={{
-                        background: friendNoteEmojiOpen ? 'var(--nz-btn-bg)' : 'var(--nz-elevated)',
-                        borderColor: 'var(--nz-border)',
+                        background: friendNoteEmojiOpen ? 'var(--nz-btn-bg)' : undefined,
                         color: friendNoteEmojiOpen ? 'var(--nz-btn-text)' : 'var(--nz-text-muted)',
                       }}
                       aria-label="Emoji iPhone"
@@ -995,10 +1000,8 @@ export const StoreView: React.FC<StoreViewProps> = ({
                       value={friendNote}
                       onChange={(e) => setFriendNote(e.target.value)}
                       placeholder="Tulis pesan manis untuk temanmu..."
-                      className="flex-1 h-10 px-3 rounded-xl border text-[12.5px] focus:outline-none"
+                      className="flex-1 h-10.5 px-4 rounded-full nz-card-soft text-[12.5px] focus:outline-none"
                       style={{
-                        background: 'var(--nz-elevated)',
-                        borderColor: 'var(--nz-border)',
                         color: 'var(--nz-text)',
                       }}
                     />
@@ -1083,32 +1086,35 @@ export const StoreView: React.FC<StoreViewProps> = ({
       {/* Coin Package Order Sheet */}
       {selectedCoinPkg && (
         <div
-          className="fixed inset-0 z-50 bg-black/75 flex items-end sm:items-center justify-center"
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4"
           onClick={() => setSelectedCoinPkg(null)}
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-[440px] border rounded-t-[20px] sm:rounded-[18px] p-4 flex flex-col gap-3.5 shadow-2xl"
-            style={{ background: 'var(--nz-modal-bg)', borderColor: 'var(--nz-border)' }}
+            className="w-full max-w-[440px] nz-surface-card rounded-t-[28px] sm:rounded-[28px] p-5 flex flex-col gap-3.5 nz-sheet-enter"
           >
             <div
-              className="flex items-center justify-between pb-2.5 border-b"
-              style={{ borderColor: 'var(--nz-border)' }}
+              className="flex items-center justify-between pb-3 border-b"
+              style={{ borderColor: 'color-mix(in srgb, var(--nz-border) 60%, transparent)' }}
             >
               <div className="flex items-center gap-2">
                 <Coins className="w-4.5 h-4.5 text-[#FACC15]" strokeWidth={2.2} />
-                <span className="font-display text-[15px] font-bold" style={{ color: 'var(--nz-text)' }}>
+                <span className="font-display text-[15.5px] font-bold tracking-tight" style={{ color: 'var(--nz-text)' }}>
                   Beli Coin Nongkrong Zone
                 </span>
               </div>
-              <button type="button" onClick={() => setSelectedCoinPkg(null)}>
-                <X className="w-5 h-5" style={{ color: 'var(--nz-text-muted)' }} />
+              <button
+                type="button"
+                onClick={() => setSelectedCoinPkg(null)}
+                className="w-9 h-9 rounded-full nz-btn-3d-soft flex items-center justify-center"
+                style={{ color: 'var(--nz-text-muted)' }}
+              >
+                <X className="w-4 h-4" />
               </button>
             </div>
 
             <div
-              className="p-3.5 rounded-xl border flex items-center justify-between"
-              style={{ background: 'var(--nz-card)', borderColor: 'var(--nz-border)' }}
+              className="p-4 rounded-[20px] nz-card-soft flex items-center justify-between"
             >
               <div>
                 <div className="text-[11.5px]" style={{ color: 'var(--nz-text-muted)' }}>
@@ -1145,7 +1151,7 @@ export const StoreView: React.FC<StoreViewProps> = ({
                     setSelectedCoinPkg(null);
                     onOpenChatWithOwner(msg);
                   }}
-                  className="w-full h-10 rounded-full text-[13px] font-bold flex items-center justify-center gap-2 hover:opacity-90"
+                  className="w-full h-11 rounded-full nz-btn-3d text-[13px] font-bold flex items-center justify-center gap-2"
                   style={{ background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }}
                 >
                   <MessageCircle className="w-4 h-4" strokeWidth={2} />
@@ -1161,10 +1167,8 @@ export const StoreView: React.FC<StoreViewProps> = ({
                   setCopiedOrder(true);
                   setTimeout(() => setCopiedOrder(false), 2000);
                 }}
-                className="w-full h-10 rounded-full border text-[12.5px] font-semibold flex items-center justify-center gap-1.5 hover:opacity-90"
+                className="w-full h-11 rounded-full nz-btn-3d-soft text-[12.5px] font-semibold flex items-center justify-center gap-1.5"
                 style={{
-                  background: 'var(--nz-elevated)',
-                  borderColor: 'var(--nz-border)',
                   color: 'var(--nz-text)',
                 }}
               >
@@ -1179,8 +1183,8 @@ export const StoreView: React.FC<StoreViewProps> = ({
       {/* Store Toast */}
       {toast && (
         <div
-          className="fixed bottom-20 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-xl border text-[12.5px] font-medium shadow-lg"
-          style={{ background: 'var(--nz-modal-bg)', borderColor: 'var(--nz-border)' }}
+          className="fixed bottom-20 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-full nz-glass-bar border text-[12.5px] font-semibold shadow-lg"
+          style={{ borderColor: 'var(--nz-border)' }}
         >
           <span style={{ color: toast.type === 'err' ? '#FF453A' : 'var(--nz-text)' }}>
             <AppleEmojiText text={toast.text} />

@@ -673,14 +673,13 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/75 flex items-end sm:items-center justify-center p-0 sm:p-4"
+      className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-[460px] max-h-[92dvh] border rounded-t-2xl sm:rounded-2xl overflow-hidden flex flex-col shadow-2xl"
+        className="w-full max-w-[460px] max-h-[92dvh] nz-surface-card rounded-t-[28px] sm:rounded-[28px] nz-sheet-enter overflow-hidden flex flex-col shadow-2xl"
         style={{
           background: 'var(--nz-modal-bg)',
-          borderColor: 'var(--nz-border)',
           color: 'var(--nz-text)',
         }}
         onClick={(e) => e.stopPropagation()}
@@ -691,7 +690,7 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
           style={{ borderColor: 'var(--nz-border)' }}
         >
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 rounded-full flex items-center justify-center shrink-0 border border-[#D4AF37]/60 bg-[#D4AF37]/15">
+            <div className="w-8.5 h-8.5 rounded-full flex items-center justify-center shrink-0 border border-[#D4AF37]/50 bg-[#D4AF37]/15">
               <Crown className="w-4 h-4 text-[#FFD60A]" strokeWidth={2} />
             </div>
             <div className="min-w-0">
@@ -708,11 +707,11 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-full hover:opacity-80"
+            className="w-8 h-8 rounded-full nz-card-soft flex items-center justify-center nz-press"
             style={{ color: 'var(--nz-text-muted)' }}
             aria-label="Tutup Panel Owner"
           >
-            <X className="w-5 h-5" />
+            <X className="w-4 h-4" />
           </button>
         </div>
 
@@ -724,8 +723,7 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
           <button
             type="button"
             onClick={() => setTab('users')}
-            className="px-2.5 py-1.5 rounded-lg border text-left hover:opacity-90 transition-opacity"
-            style={{ background: 'var(--nz-elevated)', borderColor: 'var(--nz-border)' }}
+            className="px-2.5 py-2 rounded-[16px] nz-card-soft text-left nz-press"
           >
             <span className="text-[10px] block" style={{ color: 'var(--nz-text-muted)' }}>
               Total User
@@ -737,8 +735,7 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
           <button
             type="button"
             onClick={() => setTab('users')}
-            className="px-2.5 py-1.5 rounded-lg border text-left hover:opacity-90 transition-opacity"
-            style={{ background: 'var(--nz-elevated)', borderColor: 'var(--nz-border)' }}
+            className="px-2.5 py-2 rounded-[16px] nz-card-soft text-left nz-press"
           >
             <span className="text-[10px] block" style={{ color: 'var(--nz-text-muted)' }}>
               Coin Beredar
@@ -747,10 +744,7 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
               {formatNumber(stats?.totalCoinsCirculating ?? 0)}
             </span>
           </button>
-          <div
-            className="px-2.5 py-1.5 rounded-lg border"
-            style={{ background: 'var(--nz-elevated)', borderColor: 'var(--nz-border)' }}
-          >
+          <div className="px-2.5 py-2 rounded-[16px] nz-card-soft">
             <span className="text-[10px] block" style={{ color: 'var(--nz-text-muted)' }}>
               Transfer Hari Ini
             </span>
@@ -763,133 +757,39 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
           </div>
         </div>
 
-        {/* Sub-Tabs */}
-        <div className="flex items-center overflow-x-auto no-scrollbar border-b shrink-0" style={{ borderColor: 'var(--nz-border)' }}>
-          <button
-            type="button"
-            onClick={() => setTab('broadcast')}
-            className="h-11 flex-1 min-w-[82px] shrink-0 flex items-center justify-center gap-1 text-[11.5px] font-semibold relative transition-colors px-2 whitespace-nowrap"
-            style={{
-              color: tab === 'broadcast' ? 'var(--nz-text)' : 'var(--nz-text-muted)',
-            }}
-          >
-            <Megaphone className="w-3.5 h-3.5 shrink-0" strokeWidth={1.8} />
-            <span>Broadcast</span>
-            {tab === 'broadcast' && (
-              <span
-                className="absolute bottom-0 left-2 right-2 h-[2px] rounded-full"
-                style={{ background: 'var(--nz-btn-bg)' }}
-              />
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setTab('giveaway')}
-            className="h-11 flex-1 min-w-[82px] shrink-0 flex items-center justify-center gap-1 text-[11.5px] font-semibold relative transition-colors px-2 whitespace-nowrap"
-            style={{
-              color: tab === 'giveaway' ? 'var(--nz-text)' : 'var(--nz-text-muted)',
-            }}
-          >
-            <Coins className="w-3.5 h-3.5 shrink-0" strokeWidth={1.8} />
-            <span>Bagi Coin</span>
-            {tab === 'giveaway' && (
-              <span
-                className="absolute bottom-0 left-2 right-2 h-[2px] rounded-full"
-                style={{ background: 'var(--nz-btn-bg)' }}
-              />
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setTab('border_giveaway')}
-            className="h-11 flex-1 min-w-[90px] shrink-0 flex items-center justify-center gap-1 text-[11.5px] font-semibold relative transition-colors px-2 whitespace-nowrap"
-            style={{
-              color: tab === 'border_giveaway' ? 'var(--nz-text)' : 'var(--nz-text-muted)',
-            }}
-          >
-            <Award className="w-3.5 h-3.5 shrink-0" strokeWidth={1.8} />
-            <span>Bagi Border</span>
-            {tab === 'border_giveaway' && (
-              <span
-                className="absolute bottom-0 left-2 right-2 h-[2px] rounded-full"
-                style={{ background: 'var(--nz-btn-bg)' }}
-              />
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setTab('gift_giveaway')}
-            className="h-11 flex-1 min-w-[82px] shrink-0 flex items-center justify-center gap-1 text-[11.5px] font-semibold relative transition-colors px-2 whitespace-nowrap"
-            style={{
-              color: tab === 'gift_giveaway' ? 'var(--nz-text)' : 'var(--nz-text-muted)',
-            }}
-          >
-            <Gift className="w-3.5 h-3.5 shrink-0" strokeWidth={1.8} />
-            <span>Bagi Gift</span>
-            {tab === 'gift_giveaway' && (
-              <span
-                className="absolute bottom-0 left-2 right-2 h-[2px] rounded-full"
-                style={{ background: 'var(--nz-btn-bg)' }}
-              />
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setTab('catalog')}
-            className="h-11 flex-1 min-w-[78px] shrink-0 flex items-center justify-center gap-1 text-[11.5px] font-semibold relative transition-colors px-2 whitespace-nowrap"
-            style={{
-              color: tab === 'catalog' ? 'var(--nz-text)' : 'var(--nz-text-muted)',
-            }}
-          >
-            <Layers className="w-3.5 h-3.5 shrink-0" strokeWidth={1.8} />
-            <span>Katalog</span>
-            {tab === 'catalog' && (
-              <span
-                className="absolute bottom-0 left-2 right-2 h-[2px] rounded-full"
-                style={{ background: 'var(--nz-btn-bg)' }}
-              />
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setTab('sticker')}
-            className="h-11 flex-1 min-w-[88px] shrink-0 flex items-center justify-center gap-1 text-[11.5px] font-semibold relative transition-colors px-2 whitespace-nowrap"
-            style={{
-              color: tab === 'sticker' ? 'var(--nz-text)' : 'var(--nz-text-muted)',
-            }}
-          >
-            <Sticker className="w-3.5 h-3.5 shrink-0" strokeWidth={1.8} />
-            <span>Add Stiker</span>
-            {tab === 'sticker' && (
-              <span
-                className="absolute bottom-0 left-2 right-2 h-[2px] rounded-full"
-                style={{ background: 'var(--nz-btn-bg)' }}
-              />
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setTab('users')}
-            className="h-11 flex-1 min-w-[82px] shrink-0 flex items-center justify-center gap-1 text-[11.5px] font-semibold relative transition-colors px-2 whitespace-nowrap"
-            style={{
-              color: tab === 'users' ? 'var(--nz-text)' : 'var(--nz-text-muted)',
-            }}
-          >
-            <Users className="w-3.5 h-3.5 shrink-0" strokeWidth={1.8} />
-            <span>Coin User</span>
-            {tab === 'users' && (
-              <span
-                className="absolute bottom-0 left-2 right-2 h-[2px] rounded-full"
-                style={{ background: 'var(--nz-btn-bg)' }}
-              />
-            )}
-          </button>
+        {/* Sub-Tabs Pill Strip */}
+        <div
+          className="px-3 py-2 border-b flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0"
+          style={{ borderColor: 'var(--nz-border)' }}
+        >
+          {(
+            [
+              { id: 'broadcast', label: 'Broadcast', icon: Megaphone },
+              { id: 'giveaway', label: 'Bagi Coin', icon: Coins },
+              { id: 'border_giveaway', label: 'Bagi Border', icon: Award },
+              { id: 'gift_giveaway', label: 'Bagi Gift', icon: Gift },
+              { id: 'catalog', label: 'Katalog', icon: Layers },
+              { id: 'sticker', label: 'Add Stiker', icon: Sticker },
+              { id: 'users', label: 'Coin User', icon: Users },
+            ] as const
+          ).map((item) => {
+            const Icon = item.icon;
+            const active = tab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setTab(item.id)}
+                className={`h-8 px-3 rounded-full shrink-0 flex items-center gap-1.5 text-[11.5px] font-semibold transition-all whitespace-nowrap nz-press ${
+                  active ? 'nz-btn-3d' : 'nz-btn-3d-soft'
+                }`}
+                style={!active ? { color: 'var(--nz-text-muted)' } : undefined}
+              >
+                <Icon className="w-3.5 h-3.5 shrink-0" strokeWidth={1.9} />
+                <span>{item.label}</span>
+              </button>
+            );
+          })}
         </div>
 
         {/* Scrollable Content */}
@@ -898,8 +798,7 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
             <>
               <form
                 onSubmit={handleSaveBroadcast}
-                className="p-3.5 rounded-xl border flex flex-col gap-3"
-                style={{ background: 'var(--nz-card)', borderColor: 'var(--nz-border)' }}
+                className="p-3.5 rounded-[22px] nz-card-soft flex flex-col gap-3"
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[12.5px] font-bold">
@@ -929,12 +828,8 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
                     value={bcTitle}
                     onChange={(e) => setBcTitle(e.target.value)}
                     placeholder="Pengumuman Owner"
-                    className="h-9 rounded-lg border px-3 text-[13px] focus:outline-none"
-                    style={{
-                      background: 'var(--nz-elevated)',
-                      borderColor: 'var(--nz-border)',
-                      color: 'var(--nz-text)',
-                    }}
+                    className="h-9.5 rounded-full nz-card-soft px-3.5 text-[13px] focus:outline-none"
+                    style={{ color: 'var(--nz-text)' }}
                   />
                 </label>
 
@@ -949,12 +844,8 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
                       setBcError(null);
                     }}
                     placeholder="Tulis pengumuman singkat untuk tampil di Home..."
-                    className="w-full rounded-xl border px-3 py-2 text-[13px] resize-none focus:outline-none"
-                    style={{
-                      background: 'var(--nz-elevated)',
-                      borderColor: 'var(--nz-border)',
-                      color: 'var(--nz-text)',
-                    }}
+                    className="w-full rounded-[18px] nz-card-soft px-3.5 py-2.5 text-[13px] resize-none focus:outline-none"
+                    style={{ color: 'var(--nz-text)' }}
                   />
                 </label>
 
@@ -963,28 +854,24 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
                   <span className="text-[11.5px] font-semibold" style={{ color: 'var(--nz-text-muted)' }}>
                     Waktu Broadcast (WIB)
                   </span>
-                  <div className="grid grid-cols-2 gap-1.5">
+                  <div className="grid grid-cols-2 gap-1.5 nz-segmented-track p-1 rounded-full">
                     <button
                       type="button"
                       onClick={() => setBcScheduleMode('now')}
-                      className="h-8 rounded-lg border text-[12px] font-semibold"
-                      style={{
-                        background: bcScheduleMode === 'now' ? 'var(--nz-btn-bg)' : 'var(--nz-elevated)',
-                        color: bcScheduleMode === 'now' ? 'var(--nz-btn-text)' : 'var(--nz-text-muted)',
-                        borderColor: 'var(--nz-border)',
-                      }}
+                      className={`h-8 rounded-full text-[12px] font-semibold nz-press ${
+                        bcScheduleMode === 'now' ? 'nz-btn-3d' : ''
+                      }`}
+                      style={bcScheduleMode !== 'now' ? { color: 'var(--nz-text-muted)' } : undefined}
                     >
                       Langsung Sekarang
                     </button>
                     <button
                       type="button"
                       onClick={() => setBcScheduleMode('wib')}
-                      className="h-8 rounded-lg border text-[12px] font-semibold"
-                      style={{
-                        background: bcScheduleMode === 'wib' ? 'var(--nz-btn-bg)' : 'var(--nz-elevated)',
-                        color: bcScheduleMode === 'wib' ? 'var(--nz-btn-text)' : 'var(--nz-text-muted)',
-                        borderColor: 'var(--nz-border)',
-                      }}
+                      className={`h-8 rounded-full text-[12px] font-semibold nz-press ${
+                        bcScheduleMode === 'wib' ? 'nz-btn-3d' : ''
+                      }`}
+                      style={bcScheduleMode !== 'wib' ? { color: 'var(--nz-text-muted)' } : undefined}
                     >
                       Jadwalkan Jam WIB
                     </button>
@@ -995,23 +882,15 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
                         type="date"
                         value={bcDate}
                         onChange={(e) => setBcDate(e.target.value)}
-                        className="h-9 rounded-lg border px-2.5 text-[12px] focus:outline-none"
-                        style={{
-                          background: 'var(--nz-elevated)',
-                          borderColor: 'var(--nz-border)',
-                          color: 'var(--nz-text)',
-                        }}
+                        className="h-9.5 rounded-full nz-card-soft px-3 text-[12px] focus:outline-none"
+                        style={{ color: 'var(--nz-text)' }}
                       />
                       <input
                         type="time"
                         value={bcTime}
                         onChange={(e) => setBcTime(e.target.value)}
-                        className="h-9 rounded-lg border px-2.5 text-[12px] focus:outline-none"
-                        style={{
-                          background: 'var(--nz-elevated)',
-                          borderColor: 'var(--nz-border)',
-                          color: 'var(--nz-text)',
-                        }}
+                        className="h-9.5 rounded-full nz-card-soft px-3 text-[12px] focus:outline-none"
+                        style={{ color: 'var(--nz-text)' }}
                       />
                     </div>
                   )}
@@ -1021,10 +900,9 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
                 <button
                   type="button"
                   onClick={() => setBcActive((v) => !v)}
-                  className="h-9 px-3 rounded-lg border flex items-center justify-between text-[12px] font-semibold"
+                  className="h-9.5 px-3.5 rounded-full nz-card-soft flex items-center justify-between text-[12px] font-semibold"
                   style={{
-                    background: 'var(--nz-elevated)',
-                    borderColor: bcActive ? 'var(--nz-accent)' : 'var(--nz-border)',
+                    borderColor: bcActive ? 'var(--nz-accent)' : undefined,
                     color: 'var(--nz-text)',
                   }}
                 >
@@ -1039,8 +917,7 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
                 <button
                   type="submit"
                   disabled={bcSaving}
-                  className="h-9 rounded-xl text-[12.5px] font-bold flex items-center justify-center gap-1.5 hover:opacity-90 disabled:opacity-50"
-                  style={{ background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }}
+                  className="h-10 rounded-full nz-btn-3d text-[12.5px] font-bold flex items-center justify-center gap-1.5 disabled:opacity-50"
                 >
                   <Plus className="w-4 h-4" strokeWidth={2.2} />
                   <span>
@@ -1057,17 +934,13 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
 
               {/* Broadcast List */}
               <div className="flex flex-col gap-2">
-                <span className="text-[12px] font-bold" style={{ color: 'var(--nz-text-muted)' }}>
+                <span className="text-[12px] font-bold px-0.5" style={{ color: 'var(--nz-text-muted)' }}>
                   Daftar Broadcast ({broadcasts.length})
                 </span>
                 {broadcasts.length === 0 ? (
                   <div
-                    className="py-6 text-center rounded-xl border text-[12.5px]"
-                    style={{
-                      background: 'var(--nz-card)',
-                      borderColor: 'var(--nz-border)',
-                      color: 'var(--nz-text-muted)',
-                    }}
+                    className="py-6 text-center rounded-[22px] nz-card-soft text-[12.5px]"
+                    style={{ color: 'var(--nz-text-muted)' }}
                   >
                     Belum ada broadcast
                   </div>
@@ -1079,14 +952,13 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
                     return (
                       <div
                         key={b.id}
-                        className="p-3 rounded-xl border flex flex-col gap-2"
-                        style={{ background: 'var(--nz-card)', borderColor: 'var(--nz-border)' }}
+                        className="p-3.5 rounded-[22px] nz-card-soft flex flex-col gap-2"
                       >
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-1.5 flex-wrap mb-1">
                               <span
-                                className={`text-[10px] font-bold px-1.5 py-0.5 rounded uppercase ${
+                                className={`text-[10px] font-bold px-2 py-0.5 rounded-full uppercase ${
                                   !b.is_active
                                     ? 'bg-[#27272A] text-[#9CA3AF]'
                                     : isScheduled
@@ -1110,17 +982,13 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
                           </div>
                         </div>
 
-                        <div className="flex items-center justify-end gap-1.5 pt-1 border-t" style={{ borderColor: 'var(--nz-border)' }}>
+                        <div className="flex items-center justify-end gap-1.5 pt-2 border-t" style={{ borderColor: 'var(--nz-border)' }}>
                           <button
                             type="button"
                             disabled={isBusy}
                             onClick={() => startEditBroadcast(b)}
-                            className="h-7 px-2.5 rounded-lg border text-[11px] font-semibold flex items-center gap-1 hover:opacity-85 disabled:opacity-50"
-                            style={{
-                              background: 'var(--nz-elevated)',
-                              borderColor: 'var(--nz-border)',
-                              color: 'var(--nz-text)',
-                            }}
+                            className="h-7.5 px-3 rounded-full nz-btn-3d-soft text-[11px] font-semibold flex items-center gap-1 disabled:opacity-50"
+                            style={{ color: 'var(--nz-text)' }}
                           >
                             <Edit3 className="w-3 h-3" />
                             <span>Edit</span>
@@ -1130,12 +998,8 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
                             type="button"
                             disabled={isBusy}
                             onClick={() => handleToggleBroadcastActive(b)}
-                            className="h-7 px-2.5 rounded-lg border text-[11px] font-semibold flex items-center gap-1 hover:opacity-85 disabled:opacity-50"
-                            style={{
-                              background: 'var(--nz-elevated)',
-                              borderColor: 'var(--nz-border)',
-                              color: b.is_active ? '#FACC15' : '#30D158',
-                            }}
+                            className="h-7.5 px-3 rounded-full nz-btn-3d-soft text-[11px] font-semibold flex items-center gap-1 disabled:opacity-50"
+                            style={{ color: b.is_active ? '#FACC15' : '#30D158' }}
                           >
                             <Power className="w-3 h-3" />
                             <span>{b.is_active ? 'Nonaktifkan' : 'Aktifkan'}</span>
@@ -1145,7 +1009,7 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
                             type="button"
                             disabled={isBusy}
                             onClick={() => handleDeleteBroadcast(b.id)}
-                            className="h-7 px-2.5 rounded-lg border border-[#FF453A]/35 text-[#FF453A] text-[11px] font-semibold flex items-center gap-1 hover:bg-[#FF453A]/10 disabled:opacity-50"
+                            className="h-7.5 px-3 rounded-full border border-[#FF453A]/35 text-[#FF453A] text-[11px] font-semibold flex items-center gap-1 hover:bg-[#FF453A]/10 disabled:opacity-50"
                           >
                             <Trash2 className="w-3 h-3" />
                             <span>Hapus</span>
@@ -1161,8 +1025,7 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
             <>
               <form
                 onSubmit={handleCreateGiveaway}
-                className="p-3.5 rounded-xl border flex flex-col gap-3"
-                style={{ background: 'var(--nz-card)', borderColor: 'var(--nz-border)' }}
+                className="p-3.5 rounded-[22px] nz-card-soft flex flex-col gap-3"
               >
                 <span className="text-[12.5px] font-bold">Buat Event Bagi-Bagi Coin (WIB)</span>
 
@@ -1180,12 +1043,8 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
                         setGwError(null);
                       }}
                       placeholder="100"
-                      className="h-9 rounded-lg border px-3 text-[13px] font-semibold tabular-nums focus:outline-none"
-                      style={{
-                        background: 'var(--nz-elevated)',
-                        borderColor: 'var(--nz-border)',
-                        color: 'var(--nz-text)',
-                      }}
+                      className="h-9.5 rounded-full nz-card-soft px-3.5 text-[13px] font-semibold tabular-nums focus:outline-none"
+                      style={{ color: 'var(--nz-text)' }}
                     />
                   </label>
 
@@ -1202,12 +1061,8 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
                         setGwError(null);
                       }}
                       placeholder="10"
-                      className="h-9 rounded-lg border px-3 text-[13px] font-semibold tabular-nums focus:outline-none"
-                      style={{
-                        background: 'var(--nz-elevated)',
-                        borderColor: 'var(--nz-border)',
-                        color: 'var(--nz-text)',
-                      }}
+                      className="h-9.5 rounded-full nz-card-soft px-3.5 text-[13px] font-semibold tabular-nums focus:outline-none"
+                      style={{ color: 'var(--nz-text)' }}
                     />
                   </label>
                 </div>
@@ -1225,12 +1080,8 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
                         setGwDate(e.target.value);
                         setGwError(null);
                       }}
-                      className="h-9 rounded-lg border px-2.5 text-[12.5px] focus:outline-none"
-                      style={{
-                        background: 'var(--nz-elevated)',
-                        borderColor: 'var(--nz-border)',
-                        color: 'var(--nz-text)',
-                      }}
+                      className="h-9.5 rounded-full nz-card-soft px-3 text-[12.5px] focus:outline-none"
+                      style={{ color: 'var(--nz-text)' }}
                     />
                     <input
                       type="time"
@@ -1239,12 +1090,8 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
                         setGwTime(e.target.value);
                         setGwError(null);
                       }}
-                      className="h-9 rounded-lg border px-2.5 text-[12.5px] focus:outline-none"
-                      style={{
-                        background: 'var(--nz-elevated)',
-                        borderColor: 'var(--nz-border)',
-                        color: 'var(--nz-text)',
-                      }}
+                      className="h-9.5 rounded-full nz-card-soft px-3 text-[12.5px] focus:outline-none"
+                      style={{ color: 'var(--nz-text)' }}
                     />
                   </div>
 
@@ -1261,12 +1108,8 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
                         key={p.key}
                         type="button"
                         onClick={() => setQuickWibTarget(p.key)}
-                        className="h-7 rounded-lg border text-[11px] font-semibold hover:opacity-90"
-                        style={{
-                          background: 'var(--nz-elevated)',
-                          borderColor: 'var(--nz-border)',
-                          color: 'var(--nz-text-muted)',
-                        }}
+                        className="h-7.5 rounded-full nz-btn-3d-soft text-[11px] font-semibold"
+                        style={{ color: 'var(--nz-text-muted)' }}
                       >
                         {p.label}
                       </button>
@@ -1275,8 +1118,8 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
 
                   {scheduledGiveawayIso && (
                     <div
-                      className="px-2.5 py-1.5 rounded-lg text-[11.5px] flex items-center justify-between"
-                      style={{ background: 'var(--nz-elevated)', color: 'var(--nz-text-muted)' }}
+                      className="px-3 py-1.5 rounded-full nz-card-soft text-[11.5px] flex items-center justify-between"
+                      style={{ color: 'var(--nz-text-muted)' }}
                     >
                       <span>Jadwal: {formatWibDateTimeLabel(scheduledGiveawayIso)}</span>
                       <span className="font-bold tabular-nums text-[#FACC15]">
@@ -1293,8 +1136,7 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
                 <button
                   type="submit"
                   disabled={gwSaving}
-                  className="h-9 rounded-xl text-[12.5px] font-bold flex items-center justify-center gap-1.5 hover:opacity-90 disabled:opacity-50"
-                  style={{ background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }}
+                  className="h-10 rounded-full nz-btn-3d text-[12.5px] font-bold flex items-center justify-center gap-1.5 disabled:opacity-50"
                 >
                   <Gift className="w-4 h-4" strokeWidth={2} />
                   <span>{gwSaving ? 'Menyimpan...' : 'Buat Event Bagi-Bagi'}</span>
@@ -1303,17 +1145,13 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
 
               {/* List of Coin Giveaways */}
               <div className="flex flex-col gap-2">
-                <span className="text-[12px] font-bold" style={{ color: 'var(--nz-text-muted)' }}>
+                <span className="text-[12px] font-bold px-0.5" style={{ color: 'var(--nz-text-muted)' }}>
                   Daftar Event Bagi-Bagi Coin ({coinGiveaways.length})
                 </span>
                 {coinGiveaways.length === 0 ? (
                   <div
-                    className="py-6 text-center rounded-xl border text-[12.5px]"
-                    style={{
-                      background: 'var(--nz-card)',
-                      borderColor: 'var(--nz-border)',
-                      color: 'var(--nz-text-muted)',
-                    }}
+                    className="py-6 text-center rounded-[22px] nz-card-soft text-[12.5px]"
+                    style={{ color: 'var(--nz-text-muted)' }}
                   >
                     Belum ada event bagi-bagi coin
                   </div>
@@ -1330,8 +1168,7 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
                     return (
                       <div
                         key={g.id}
-                        className="p-3 rounded-xl border flex flex-col gap-2"
-                        style={{ background: 'var(--nz-card)', borderColor: 'var(--nz-border)' }}
+                        className="p-3.5 rounded-[22px] nz-card-soft flex flex-col gap-2"
                       >
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">
@@ -1343,7 +1180,7 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
                                 × {formatNumber(g.max_winners)} orang
                               </span>
                               <span
-                                className={`text-[10px] font-bold px-1.5 py-0.5 rounded uppercase ${
+                                className={`text-[10px] font-bold px-2 py-0.5 rounded-full uppercase ${
                                   isCancelled
                                     ? 'bg-[#FF453A]/15 text-[#FF453A]'
                                     : isFull
@@ -1373,7 +1210,7 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
                                 type="button"
                                 disabled={isBusy}
                                 onClick={() => handleCancelGiveaway(g.id)}
-                                className="h-7 px-2 rounded-lg border border-[#FF9F0A]/40 text-[#FF9F0A] text-[11px] font-semibold flex items-center gap-1 hover:bg-[#FF9F0A]/10 disabled:opacity-50"
+                                className="h-7.5 px-2.5 rounded-full border border-[#FF9F0A]/40 text-[#FF9F0A] text-[11px] font-semibold flex items-center gap-1 hover:bg-[#FF9F0A]/10 disabled:opacity-50"
                               >
                                 <Ban className="w-3 h-3" />
                                 <span>Batalkan</span>
@@ -1383,10 +1220,10 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
                               type="button"
                               disabled={isBusy}
                               onClick={() => handleDeleteGiveaway(g.id)}
-                              className="h-7 px-2 rounded-lg border border-[#FF453A]/35 text-[#FF453A] text-[11px] font-semibold flex items-center gap-1 hover:bg-[#FF453A]/10 disabled:opacity-50"
+                              className="h-7.5 w-7.5 rounded-full border border-[#FF453A]/35 text-[#FF453A] text-[11px] font-semibold flex items-center justify-center hover:bg-[#FF453A]/10 disabled:opacity-50"
                               aria-label="Hapus event"
                             >
-                              <Trash2 className="w-3 h-3" />
+                              <Trash2 className="w-3.5 h-3.5" />
                             </button>
                           </div>
                         </div>
@@ -1482,17 +1319,13 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
             <>
               <form
                 onSubmit={handleCreateBorderGiveaway}
-                className="p-3.5 rounded-xl border flex flex-col gap-3"
-                style={{ background: 'var(--nz-card)', borderColor: 'var(--nz-border)' }}
+                className="p-3.5 rounded-[22px] nz-card-soft flex flex-col gap-3"
               >
                 <span className="text-[12.5px] font-bold">Buat Event Bagi-Bagi Border (WIB)</span>
 
                 {/* Border Search & Picker */}
                 <div className="flex flex-col gap-1.5">
-                  <div
-                    className="flex items-center gap-2 px-2.5 h-8 rounded-lg border"
-                    style={{ background: 'var(--nz-elevated)', borderColor: 'var(--nz-border)' }}
-                  >
+                  <div className="flex items-center gap-2 px-3 h-9 rounded-full nz-card-soft">
                     <Search className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--nz-text-muted)' }} />
                     <input
                       type="text"
@@ -1509,9 +1342,7 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
                       Memuat daftar border...
                     </div>
                   ) : (
-                    <div
-                      className="grid grid-cols-2 gap-1.5 max-h-[168px] overflow-y-auto pr-0.5"
-                    >
+                    <div className="grid grid-cols-2 gap-1.5 max-h-[168px] overflow-y-auto pr-0.5">
                       {filteredBorders.map((b) => {
                         const visual = resolveBorderVisual(b);
                         const isSelected = selectedBorderId === b.id;
@@ -1523,10 +1354,9 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
                               setSelectedBorderId(b.id);
                               setBgwError(null);
                             }}
-                            className="p-2 rounded-xl border flex items-center gap-2 text-left transition-colors"
+                            className="p-2 rounded-[16px] nz-card-soft flex items-center gap-2 text-left transition-colors"
                             style={{
-                              background: 'var(--nz-elevated)',
-                              borderColor: isSelected ? 'var(--nz-accent)' : 'var(--nz-border)',
+                              borderColor: isSelected ? 'var(--nz-accent)' : undefined,
                             }}
                           >
                             <div
@@ -1569,12 +1399,8 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
                       setBgwError(null);
                     }}
                     placeholder="10"
-                    className="h-9 rounded-lg border px-3 text-[13px] font-semibold tabular-nums focus:outline-none"
-                    style={{
-                      background: 'var(--nz-elevated)',
-                      borderColor: 'var(--nz-border)',
-                      color: 'var(--nz-text)',
-                    }}
+                    className="h-9.5 rounded-full nz-card-soft px-3.5 text-[13px] font-semibold tabular-nums focus:outline-none"
+                    style={{ color: 'var(--nz-text)' }}
                   />
                 </label>
 
@@ -1591,12 +1417,8 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
                         setBgwDate(e.target.value);
                         setBgwError(null);
                       }}
-                      className="h-9 rounded-lg border px-2.5 text-[12.5px] focus:outline-none"
-                      style={{
-                        background: 'var(--nz-elevated)',
-                        borderColor: 'var(--nz-border)',
-                        color: 'var(--nz-text)',
-                      }}
+                      className="h-9.5 rounded-full nz-card-soft px-3 text-[12.5px] focus:outline-none"
+                      style={{ color: 'var(--nz-text)' }}
                     />
                     <input
                       type="time"
@@ -1605,12 +1427,8 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
                         setBgwTime(e.target.value);
                         setBgwError(null);
                       }}
-                      className="h-9 rounded-lg border px-2.5 text-[12.5px] focus:outline-none"
-                      style={{
-                        background: 'var(--nz-elevated)',
-                        borderColor: 'var(--nz-border)',
-                        color: 'var(--nz-text)',
-                      }}
+                      className="h-9.5 rounded-full nz-card-soft px-3 text-[12.5px] focus:outline-none"
+                      style={{ color: 'var(--nz-text)' }}
                     />
                   </div>
 
@@ -1627,12 +1445,8 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
                         key={p.key}
                         type="button"
                         onClick={() => setQuickWibTarget(p.key, 'border')}
-                        className="h-7 rounded-lg border text-[11px] font-semibold hover:opacity-90"
-                        style={{
-                          background: 'var(--nz-elevated)',
-                          borderColor: 'var(--nz-border)',
-                          color: 'var(--nz-text-muted)',
-                        }}
+                        className="h-7.5 rounded-full nz-btn-3d-soft text-[11px] font-semibold"
+                        style={{ color: 'var(--nz-text-muted)' }}
                       >
                         {p.label}
                       </button>
@@ -1641,8 +1455,8 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
 
                   {scheduledBorderGiveawayIso && (
                     <div
-                      className="px-2.5 py-1.5 rounded-lg text-[11.5px] flex items-center justify-between"
-                      style={{ background: 'var(--nz-elevated)', color: 'var(--nz-text-muted)' }}
+                      className="px-3 py-1.5 rounded-full nz-card-soft text-[11.5px] flex items-center justify-between"
+                      style={{ color: 'var(--nz-text-muted)' }}
                     >
                       <span>Jadwal: {formatWibDateTimeLabel(scheduledBorderGiveawayIso)}</span>
                       <span className="font-bold tabular-nums text-[#30D158]">
@@ -1659,8 +1473,7 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
                 <button
                   type="submit"
                   disabled={bgwSaving || !selectedBorderId}
-                  className="h-9 rounded-xl text-[12.5px] font-bold flex items-center justify-center gap-1.5 hover:opacity-90 disabled:opacity-50"
-                  style={{ background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }}
+                  className="h-10 rounded-full nz-btn-3d text-[12.5px] font-bold flex items-center justify-center gap-1.5 disabled:opacity-50"
                 >
                   <Award className="w-4 h-4" strokeWidth={2} />
                   <span>{bgwSaving ? 'Menyimpan...' : 'Buat Event Bagi-Bagi Border'}</span>
@@ -1669,17 +1482,13 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
 
               {/* List of Border Giveaways */}
               <div className="flex flex-col gap-2">
-                <span className="text-[12px] font-bold" style={{ color: 'var(--nz-text-muted)' }}>
+                <span className="text-[12px] font-bold px-0.5" style={{ color: 'var(--nz-text-muted)' }}>
                   Daftar Event Bagi-Bagi Border ({borderGiveaways.length})
                 </span>
                 {borderGiveaways.length === 0 ? (
                   <div
-                    className="py-6 text-center rounded-xl border text-[12.5px]"
-                    style={{
-                      background: 'var(--nz-card)',
-                      borderColor: 'var(--nz-border)',
-                      color: 'var(--nz-text-muted)',
-                    }}
+                    className="py-6 text-center rounded-[22px] nz-card-soft text-[12.5px]"
+                    style={{ color: 'var(--nz-text-muted)' }}
                   >
                     Belum ada event bagi-bagi border
                   </div>
@@ -1697,8 +1506,7 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
                     return (
                       <div
                         key={g.id}
-                        className="p-3 rounded-xl border flex flex-col gap-2"
-                        style={{ background: 'var(--nz-card)', borderColor: 'var(--nz-border)' }}
+                        className="p-3.5 rounded-[22px] nz-card-soft flex flex-col gap-2"
                       >
                         <div className="flex items-start justify-between gap-2">
                           <div className="flex items-center gap-2 min-w-0">
@@ -1727,7 +1535,7 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
                                   × {formatNumber(g.max_winners)} orang
                                 </span>
                                 <span
-                                  className={`text-[10px] font-bold px-1.5 py-0.5 rounded uppercase ${
+                                  className={`text-[10px] font-bold px-2 py-0.5 rounded-full uppercase ${
                                     isCancelled
                                       ? 'bg-[#FF453A]/15 text-[#FF453A]'
                                       : isFull
@@ -1758,7 +1566,7 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
                                 type="button"
                                 disabled={isBusy}
                                 onClick={() => handleCancelGiveaway(g.id)}
-                                className="h-7 px-2 rounded-lg border border-[#FF9F0A]/40 text-[#FF9F0A] text-[11px] font-semibold flex items-center gap-1 hover:bg-[#FF9F0A]/10 disabled:opacity-50"
+                                className="h-7.5 px-2.5 rounded-full border border-[#FF9F0A]/40 text-[#FF9F0A] text-[11px] font-semibold flex items-center gap-1 hover:bg-[#FF9F0A]/10 disabled:opacity-50"
                               >
                                 <Ban className="w-3 h-3" />
                                 <span>Batalkan</span>
@@ -1768,10 +1576,10 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
                               type="button"
                               disabled={isBusy}
                               onClick={() => handleDeleteGiveaway(g.id)}
-                              className="h-7 px-2 rounded-lg border border-[#FF453A]/35 text-[#FF453A] text-[11px] font-semibold flex items-center gap-1 hover:bg-[#FF453A]/10 disabled:opacity-50"
+                              className="h-7.5 w-7.5 rounded-full border border-[#FF453A]/35 text-[#FF453A] text-[11px] font-semibold flex items-center justify-center hover:bg-[#FF453A]/10 disabled:opacity-50"
                               aria-label="Hapus event border"
                             >
-                              <Trash2 className="w-3 h-3" />
+                              <Trash2 className="w-3.5 h-3.5" />
                             </button>
                           </div>
                         </div>
@@ -1864,17 +1672,13 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
             <>
               <form
                 onSubmit={handleCreateGiftGiveaway}
-                className="p-3.5 rounded-xl border flex flex-col gap-3"
-                style={{ background: 'var(--nz-card)', borderColor: 'var(--nz-border)' }}
+                className="p-3.5 rounded-[22px] nz-card-soft flex flex-col gap-3"
               >
                 <span className="text-[12.5px] font-bold">Buat Event Bagi-Bagi Gift (WIB)</span>
 
                 {/* Gift Search & Picker */}
                 <div className="flex flex-col gap-1.5">
-                  <div
-                    className="flex items-center gap-2 px-2.5 h-8 rounded-lg border"
-                    style={{ background: 'var(--nz-elevated)', borderColor: 'var(--nz-border)' }}
-                  >
+                  <div className="flex items-center gap-2 px-3 h-9 rounded-full nz-card-soft">
                     <Search className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--nz-text-muted)' }} />
                     <input
                       type="text"
@@ -1897,12 +1701,12 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
                             setSelectedGiftId(giftItem.id);
                             setGgwError(null);
                           }}
-                          className="p-2 rounded-xl border flex items-center gap-2 text-left transition-colors"
+                          className="p-2 rounded-[16px] nz-card-soft flex items-center gap-2 text-left transition-colors"
                           style={{
                             background: isSelected
                               ? `radial-gradient(circle at 20% 50%, ${giftItem.glow_color}, var(--nz-elevated) 80%)`
-                              : 'var(--nz-elevated)',
-                            borderColor: isSelected ? giftItem.accent_color : 'var(--nz-border)',
+                              : undefined,
+                            borderColor: isSelected ? giftItem.accent_color : undefined,
                           }}
                         >
                           <div className="w-8 h-8 shrink-0 flex items-center justify-center">
@@ -1933,12 +1737,8 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
                       setGgwError(null);
                     }}
                     placeholder="10"
-                    className="h-9 rounded-lg border px-3 text-[13px] font-semibold tabular-nums focus:outline-none"
-                    style={{
-                      background: 'var(--nz-elevated)',
-                      borderColor: 'var(--nz-border)',
-                      color: 'var(--nz-text)',
-                    }}
+                    className="h-9.5 rounded-full nz-card-soft px-3.5 text-[13px] font-semibold tabular-nums focus:outline-none"
+                    style={{ color: 'var(--nz-text)' }}
                   />
                 </label>
 
@@ -1955,12 +1755,8 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
                         setGgwDate(e.target.value);
                         setGgwError(null);
                       }}
-                      className="h-9 rounded-lg border px-2.5 text-[12.5px] focus:outline-none"
-                      style={{
-                        background: 'var(--nz-elevated)',
-                        borderColor: 'var(--nz-border)',
-                        color: 'var(--nz-text)',
-                      }}
+                      className="h-9.5 rounded-full nz-card-soft px-3 text-[12.5px] focus:outline-none"
+                      style={{ color: 'var(--nz-text)' }}
                     />
                     <input
                       type="time"
@@ -1969,12 +1765,8 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
                         setGgwTime(e.target.value);
                         setGgwError(null);
                       }}
-                      className="h-9 rounded-lg border px-2.5 text-[12.5px] focus:outline-none"
-                      style={{
-                        background: 'var(--nz-elevated)',
-                        borderColor: 'var(--nz-border)',
-                        color: 'var(--nz-text)',
-                      }}
+                      className="h-9.5 rounded-full nz-card-soft px-3 text-[12.5px] focus:outline-none"
+                      style={{ color: 'var(--nz-text)' }}
                     />
                   </div>
 
@@ -1991,12 +1783,8 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
                         key={p.key}
                         type="button"
                         onClick={() => setQuickWibTarget(p.key, 'gift')}
-                        className="h-7 rounded-lg border text-[11px] font-semibold hover:opacity-90"
-                        style={{
-                          background: 'var(--nz-elevated)',
-                          borderColor: 'var(--nz-border)',
-                          color: 'var(--nz-text-muted)',
-                        }}
+                        className="h-7.5 rounded-full nz-btn-3d-soft text-[11px] font-semibold"
+                        style={{ color: 'var(--nz-text-muted)' }}
                       >
                         {p.label}
                       </button>
@@ -2005,8 +1793,8 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
 
                   {scheduledGiftGiveawayIso && (
                     <div
-                      className="px-2.5 py-1.5 rounded-lg text-[11.5px] flex items-center justify-between"
-                      style={{ background: 'var(--nz-elevated)', color: 'var(--nz-text-muted)' }}
+                      className="px-3 py-1.5 rounded-full nz-card-soft text-[11.5px] flex items-center justify-between"
+                      style={{ color: 'var(--nz-text-muted)' }}
                     >
                       <span>Jadwal: {formatWibDateTimeLabel(scheduledGiftGiveawayIso)}</span>
                       <span className="font-bold tabular-nums text-[#30D158]">
@@ -2023,8 +1811,7 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
                 <button
                   type="submit"
                   disabled={ggwSaving || !selectedGiftId}
-                  className="h-9 rounded-xl text-[12.5px] font-bold flex items-center justify-center gap-1.5 hover:opacity-90 disabled:opacity-50"
-                  style={{ background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }}
+                  className="h-10 rounded-full nz-btn-3d text-[12.5px] font-bold flex items-center justify-center gap-1.5 disabled:opacity-50"
                 >
                   <Gift className="w-4 h-4" strokeWidth={2} />
                   <span>{ggwSaving ? 'Menyimpan...' : 'Buat Event Bagi-Bagi Gift'}</span>
@@ -2033,17 +1820,13 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
 
               {/* List of Gift Giveaways */}
               <div className="flex flex-col gap-2">
-                <span className="text-[12px] font-bold" style={{ color: 'var(--nz-text-muted)' }}>
+                <span className="text-[12px] font-bold px-0.5" style={{ color: 'var(--nz-text-muted)' }}>
                   Daftar Event Bagi-Bagi Gift ({giftGiveaways.length})
                 </span>
                 {giftGiveaways.length === 0 ? (
                   <div
-                    className="py-6 text-center rounded-xl border text-[12.5px]"
-                    style={{
-                      background: 'var(--nz-card)',
-                      borderColor: 'var(--nz-border)',
-                      color: 'var(--nz-text-muted)',
-                    }}
+                    className="py-6 text-center rounded-[22px] nz-card-soft text-[12.5px]"
+                    style={{ color: 'var(--nz-text-muted)' }}
                   >
                     Belum ada event bagi-bagi gift
                   </div>
@@ -2061,17 +1844,16 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
                     return (
                       <div
                         key={g.id}
-                        className="p-3 rounded-xl border flex flex-col gap-2"
-                        style={{ background: 'var(--nz-card)', borderColor: 'var(--nz-border)' }}
+                        className="p-3.5 rounded-[22px] nz-card-soft flex flex-col gap-2"
                       >
                         <div className="flex items-start justify-between gap-2">
                           <div className="flex items-center gap-2 min-w-0">
                             {giftObj && (
                               <div
-                                className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 p-0.5"
+                                className="w-8 h-8 rounded-full flex items-center justify-center shrink-0 p-0.5"
                                 style={{ background: 'var(--nz-elevated)' }}
                               >
-                                <GiftVisual giftId={giftObj.id} size={28} animate />
+                                <GiftVisual giftId={giftObj.id} size={26} animate />
                               </div>
                             )}
                             <div className="min-w-0">
@@ -2083,7 +1865,7 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
                                   × {formatNumber(g.max_winners)} orang
                                 </span>
                                 <span
-                                  className={`text-[10px] font-bold px-1.5 py-0.5 rounded uppercase ${
+                                  className={`text-[10px] font-bold px-2 py-0.5 rounded-full uppercase ${
                                     isCancelled
                                       ? 'bg-[#FF453A]/15 text-[#FF453A]'
                                       : isFull
@@ -2114,7 +1896,7 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
                                 type="button"
                                 disabled={isBusy}
                                 onClick={() => handleCancelGiveaway(g.id)}
-                                className="h-7 px-2 rounded-lg border border-[#FF9F0A]/40 text-[#FF9F0A] text-[11px] font-semibold flex items-center gap-1 hover:bg-[#FF9F0A]/10 disabled:opacity-50"
+                                className="h-7.5 px-2.5 rounded-full border border-[#FF9F0A]/40 text-[#FF9F0A] text-[11px] font-semibold flex items-center gap-1 hover:bg-[#FF9F0A]/10 disabled:opacity-50"
                               >
                                 <Ban className="w-3 h-3" />
                                 <span>Batalkan</span>
@@ -2124,10 +1906,10 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
                               type="button"
                               disabled={isBusy}
                               onClick={() => handleDeleteGiveaway(g.id)}
-                              className="h-7 px-2 rounded-lg border border-[#FF453A]/35 text-[#FF453A] text-[11px] font-semibold flex items-center gap-1 hover:bg-[#FF453A]/10 disabled:opacity-50"
+                              className="h-7.5 w-7.5 rounded-full border border-[#FF453A]/35 text-[#FF453A] text-[11px] font-semibold flex items-center justify-center hover:bg-[#FF453A]/10 disabled:opacity-50"
                               aria-label="Hapus event gift"
                             >
-                              <Trash2 className="w-3 h-3" />
+                              <Trash2 className="w-3.5 h-3.5" />
                             </button>
                           </div>
                         </div>
@@ -2227,12 +2009,10 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
                       setCatalogScope('active');
                       setConfirmPermDeleteKey(null);
                     }}
-                    className="h-7 px-3 rounded-lg border text-[11.5px] font-semibold transition-colors"
-                    style={
-                      catalogScope === 'active'
-                        ? { background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)', borderColor: 'transparent' }
-                        : { background: 'var(--nz-card)', borderColor: 'var(--nz-border)', color: 'var(--nz-text-muted)' }
-                    }
+                    className={`h-8 px-3 rounded-full text-[11.5px] font-semibold nz-press ${
+                      catalogScope === 'active' ? 'nz-btn-3d' : 'nz-btn-3d-soft'
+                    }`}
+                    style={catalogScope !== 'active' ? { color: 'var(--nz-text-muted)' } : undefined}
                   >
                     Tampil ({catalogBorders.filter((b) => b.status === 'active').length + catalogGifts.filter((g) => g.status === 'active').length})
                   </button>
@@ -2242,15 +2022,13 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
                       setCatalogScope('archive');
                       setConfirmPermDeleteKey(null);
                     }}
-                    className="h-7 px-2.5 rounded-lg border text-[11px] font-medium flex items-center gap-1 transition-colors"
-                    style={
-                      catalogScope === 'archive'
-                        ? { background: 'var(--nz-elevated)', color: 'var(--nz-text)', borderColor: 'var(--nz-accent)' }
-                        : { background: 'var(--nz-card)', borderColor: 'var(--nz-border)', color: 'var(--nz-text-muted)' }
-                    }
+                    className={`h-8 px-3 rounded-full text-[11px] font-semibold flex items-center gap-1 nz-press ${
+                      catalogScope === 'archive' ? 'nz-btn-3d' : 'nz-btn-3d-soft'
+                    }`}
+                    style={catalogScope !== 'archive' ? { color: 'var(--nz-text-muted)' } : undefined}
                   >
                     <Archive className="w-3 h-3" />
-                    <span>arsip ({catalogBorders.filter((b) => b.status === 'archived').length + catalogGifts.filter((g) => g.status === 'archived').length})</span>
+                    <span>Arsip ({catalogBorders.filter((b) => b.status === 'archived').length + catalogGifts.filter((g) => g.status === 'archived').length})</span>
                   </button>
                 </div>
 
@@ -2260,12 +2038,10 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
                       key={k}
                       type="button"
                       onClick={() => setCatalogKindFilter(k)}
-                      className="h-7 px-2 rounded-lg border text-[11px] font-semibold"
-                      style={
-                        catalogKindFilter === k
-                          ? { background: 'var(--nz-elevated)', borderColor: 'var(--nz-accent)', color: 'var(--nz-text)' }
-                          : { background: 'var(--nz-card)', borderColor: 'var(--nz-border)', color: 'var(--nz-text-muted)' }
-                      }
+                      className={`h-7.5 px-2.5 rounded-full text-[11px] font-semibold nz-press ${
+                        catalogKindFilter === k ? 'nz-btn-3d' : 'nz-btn-3d-soft'
+                      }`}
+                      style={catalogKindFilter !== k ? { color: 'var(--nz-text-muted)' } : undefined}
                     >
                       {k === 'all' ? 'Semua' : k === 'border' ? 'Border' : 'Gift'}
                     </button>
@@ -2273,10 +2049,7 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
                 </div>
               </div>
 
-              <div
-                className="flex items-center gap-2 px-3 h-9 rounded-xl border"
-                style={{ background: 'var(--nz-card)', borderColor: 'var(--nz-border)' }}
-              >
+              <div className="flex items-center gap-2 px-3.5 h-9.5 rounded-full nz-card-soft">
                 <Search className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--nz-text-muted)' }} />
                 <input
                   type="text"
@@ -2299,7 +2072,7 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
               </div>
 
               {catalogError && (
-                <div className="p-2.5 rounded-xl border border-[#FF453A]/35 bg-[#FF453A]/10 text-[12px] text-[#FF453A] font-medium">
+                <div className="p-2.5 rounded-[18px] border border-[#FF453A]/35 bg-[#FF453A]/10 text-[12px] text-[#FF453A] font-medium">
                   {catalogError}
                 </div>
               )}
@@ -2333,8 +2106,8 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
                     if (matchingBorders.length === 0 && matchingGifts.length === 0) {
                       return (
                         <div
-                          className="py-8 text-center rounded-xl border text-[12px]"
-                          style={{ background: 'var(--nz-card)', borderColor: 'var(--nz-border)', color: 'var(--nz-text-muted)' }}
+                          className="py-8 text-center rounded-[22px] nz-card-soft text-[12px]"
+                          style={{ color: 'var(--nz-text-muted)' }}
                         >
                           {catalogScope === 'archive'
                             ? 'Belum ada border atau gift di arsip'
@@ -2353,8 +2126,7 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
                           return (
                             <div
                               key={itemKey}
-                              className="p-2.5 rounded-xl border flex items-center justify-between gap-2.5"
-                              style={{ background: 'var(--nz-card)', borderColor: 'var(--nz-border)' }}
+                              className="p-3 rounded-[20px] nz-card-soft flex items-center justify-between gap-2.5"
                             >
                               <div className="flex items-center gap-2.5 min-w-0 flex-1">
                                 <div
@@ -2384,8 +2156,7 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
                                     type="button"
                                     disabled={isBusy}
                                     onClick={() => handleRestoreCatalog('border', b.id)}
-                                    className="h-7 px-2.5 rounded-lg border text-[11px] font-semibold flex items-center gap-1 disabled:opacity-50"
-                                    style={{ background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)', borderColor: 'transparent' }}
+                                    className="h-7.5 px-3 rounded-full nz-btn-3d text-[11px] font-semibold flex items-center gap-1 disabled:opacity-50"
                                   >
                                     <Eye className="w-3 h-3" />
                                     <span>Munculkan</span>
@@ -2395,11 +2166,11 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
                                     type="button"
                                     disabled={isBusy}
                                     onClick={() => handleArchiveCatalog('border', b.id)}
-                                    className="h-7 px-2.5 rounded-lg border text-[11px] font-medium flex items-center gap-1 disabled:opacity-50"
-                                    style={{ background: 'var(--nz-elevated)', borderColor: 'var(--nz-border)', color: 'var(--nz-text-muted)' }}
+                                    className="h-7.5 px-3 rounded-full nz-btn-3d-soft text-[11px] font-medium flex items-center gap-1 disabled:opacity-50"
+                                    style={{ color: 'var(--nz-text-muted)' }}
                                   >
                                     <Archive className="w-3 h-3" />
-                                    <span>arsip</span>
+                                    <span>Arsip</span>
                                   </button>
                                 )}
 
@@ -2408,7 +2179,7 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
                                     type="button"
                                     disabled={isBusy}
                                     onClick={() => handlePermanentDeleteCatalog('border', b.id)}
-                                    className="h-7 px-2 rounded-lg bg-[#FF453A] text-white text-[10.5px] font-bold disabled:opacity-50"
+                                    className="h-7.5 px-2.5 rounded-full bg-[#FF453A] text-white text-[10.5px] font-bold disabled:opacity-50"
                                   >
                                     Yakin Permanen?
                                   </button>
@@ -2417,7 +2188,7 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
                                     type="button"
                                     disabled={isBusy}
                                     onClick={() => setConfirmPermDeleteKey(itemKey)}
-                                    className="h-7 px-2 rounded-lg border border-[#FF453A]/35 text-[#FF453A] text-[10.5px] font-semibold flex items-center gap-1 hover:bg-[#FF453A]/10 disabled:opacity-50"
+                                    className="h-7.5 px-2.5 rounded-full border border-[#FF453A]/35 text-[#FF453A] text-[10.5px] font-semibold flex items-center gap-1 hover:bg-[#FF453A]/10 disabled:opacity-50"
                                     title="Hapus permanen selamanya"
                                   >
                                     <Trash2 className="w-3 h-3" />
@@ -2436,15 +2207,14 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
                           return (
                             <div
                               key={itemKey}
-                              className="p-2.5 rounded-xl border flex items-center justify-between gap-2.5"
-                              style={{ background: 'var(--nz-card)', borderColor: 'var(--nz-border)' }}
+                              className="p-3 rounded-[20px] nz-card-soft flex items-center justify-between gap-2.5"
                             >
                               <div className="flex items-center gap-2.5 min-w-0 flex-1">
                                 <div
-                                  className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0"
+                                  className="w-8 h-8 rounded-full flex items-center justify-center shrink-0"
                                   style={{ background: 'var(--nz-elevated)' }}
                                 >
-                                  <GiftVisual giftId={g.id} size={28} animate={false} />
+                                  <GiftVisual giftId={g.id} size={26} animate={false} />
                                 </div>
                                 <div className="min-w-0 flex-1">
                                   <div className="text-[12.5px] font-bold truncate" style={{ color: 'var(--nz-text)' }}>
@@ -2462,8 +2232,7 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
                                     type="button"
                                     disabled={isBusy}
                                     onClick={() => handleRestoreCatalog('gift', g.id)}
-                                    className="h-7 px-2.5 rounded-lg border text-[11px] font-semibold flex items-center gap-1 disabled:opacity-50"
-                                    style={{ background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)', borderColor: 'transparent' }}
+                                    className="h-7.5 px-3 rounded-full nz-btn-3d text-[11px] font-semibold flex items-center gap-1 disabled:opacity-50"
                                   >
                                     <Eye className="w-3 h-3" />
                                     <span>Munculkan</span>
@@ -2473,11 +2242,11 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
                                     type="button"
                                     disabled={isBusy}
                                     onClick={() => handleArchiveCatalog('gift', g.id)}
-                                    className="h-7 px-2.5 rounded-lg border text-[11px] font-medium flex items-center gap-1 disabled:opacity-50"
-                                    style={{ background: 'var(--nz-elevated)', borderColor: 'var(--nz-border)', color: 'var(--nz-text-muted)' }}
+                                    className="h-7.5 px-3 rounded-full nz-btn-3d-soft text-[11px] font-medium flex items-center gap-1 disabled:opacity-50"
+                                    style={{ color: 'var(--nz-text-muted)' }}
                                   >
                                     <Archive className="w-3 h-3" />
-                                    <span>arsip</span>
+                                    <span>Arsip</span>
                                   </button>
                                 )}
 
@@ -2486,7 +2255,7 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
                                     type="button"
                                     disabled={isBusy}
                                     onClick={() => handlePermanentDeleteCatalog('gift', g.id)}
-                                    className="h-7 px-2 rounded-lg bg-[#FF453A] text-white text-[10.5px] font-bold disabled:opacity-50"
+                                    className="h-7.5 px-2.5 rounded-full bg-[#FF453A] text-white text-[10.5px] font-bold disabled:opacity-50"
                                   >
                                     Yakin Permanen?
                                   </button>
@@ -2495,7 +2264,7 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
                                     type="button"
                                     disabled={isBusy}
                                     onClick={() => setConfirmPermDeleteKey(itemKey)}
-                                    className="h-7 px-2 rounded-lg border border-[#FF453A]/35 text-[#FF453A] text-[10.5px] font-semibold flex items-center gap-1 hover:bg-[#FF453A]/10 disabled:opacity-50"
+                                    className="h-7.5 px-2.5 rounded-full border border-[#FF453A]/35 text-[#FF453A] text-[10.5px] font-semibold flex items-center gap-1 hover:bg-[#FF453A]/10 disabled:opacity-50"
                                     title="Hapus permanen selamanya"
                                   >
                                     <Trash2 className="w-3 h-3" />
@@ -2515,10 +2284,7 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
           ) : tab === 'sticker' ? (
             /* Add Stiker Bawaan Mini App & Kategori (Owner Faiz Only) */
             <div className="flex flex-col gap-3">
-              <div
-                className="p-3.5 rounded-xl border flex flex-col gap-2.5"
-                style={{ background: 'var(--nz-card)', borderColor: 'var(--nz-border)' }}
-              >
+              <div className="p-3.5 rounded-[22px] nz-card-soft flex flex-col gap-2.5">
                 <div className="flex items-center justify-between gap-3">
                   <div className="min-w-0">
                     <div className="text-[13px] font-bold">Stiker & Kategori Mini App</div>
@@ -2536,7 +2302,7 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
                       );
                       setStickerCreatorOpen(true);
                     }}
-                    className="h-9 px-3.5 rounded-xl nz-btn-3d text-[12px] font-bold inline-flex items-center gap-1.5 shrink-0"
+                    className="h-9 px-3.5 rounded-full nz-btn-3d text-[12px] font-bold inline-flex items-center gap-1.5 shrink-0"
                   >
                     <Plus className="w-4 h-4" strokeWidth={2.2} />
                     <span>Add Stiker</span>
@@ -2550,12 +2316,8 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
                     value={newStickerCategoryName}
                     onChange={(e) => setNewStickerCategoryName(e.target.value.slice(0, 36))}
                     placeholder="Namai kategori baru (misal: Stiker Random, Stiker Kpop, Stiker Lucu)..."
-                    className="flex-1 min-w-0 h-9 px-3 rounded-xl border text-[12px] focus:outline-none"
-                    style={{
-                      background: 'var(--nz-elevated)',
-                      borderColor: 'var(--nz-border)',
-                      color: 'var(--nz-text)',
-                    }}
+                    className="flex-1 min-w-0 h-9.5 px-3.5 rounded-full nz-card-soft text-[12px] focus:outline-none"
+                    style={{ color: 'var(--nz-text)' }}
                   />
                   <button
                     type="button"
@@ -2566,7 +2328,7 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
                       setStickerCreatorInitCat(cat);
                       setStickerCreatorOpen(true);
                     }}
-                    className="h-9 px-3 rounded-xl nz-btn-3d-soft text-[11.5px] font-bold shrink-0 disabled:opacity-45"
+                    className="h-9.5 px-3.5 rounded-full nz-btn-3d-soft text-[11.5px] font-bold shrink-0 disabled:opacity-45"
                     style={{ color: 'var(--nz-accent-text)' }}
                   >
                     + Kategori
@@ -2579,7 +2341,7 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
                     <button
                       type="button"
                       onClick={() => setSelectedStickerCategory('__all__')}
-                      className={`h-7.5 px-2.5 rounded-lg text-[11px] font-bold shrink-0 ${
+                      className={`h-7.5 px-3 rounded-full text-[11px] font-bold shrink-0 ${
                         selectedStickerCategory === '__all__' ? 'nz-btn-3d' : 'nz-btn-3d-soft'
                       }`}
                       style={selectedStickerCategory !== '__all__' ? { color: 'var(--nz-text-muted)' } : undefined}
@@ -2596,7 +2358,7 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
                           key={cat}
                           type="button"
                           onClick={() => setSelectedStickerCategory(cat)}
-                          className={`h-7.5 px-2.5 rounded-lg text-[11px] font-bold shrink-0 whitespace-nowrap ${
+                          className={`h-7.5 px-3 rounded-full text-[11px] font-bold shrink-0 whitespace-nowrap ${
                             active ? 'nz-btn-3d' : 'nz-btn-3d-soft'
                           }`}
                           style={!active ? { color: 'var(--nz-text-muted)' } : undefined}
@@ -2610,7 +2372,7 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
               </div>
 
               {stickerError && (
-                <div className="p-2.5 rounded-xl border border-[#FF453A]/35 bg-[#FF453A]/10 text-[12px] text-[#FF453A] font-medium">
+                <div className="p-2.5 rounded-[18px] border border-[#FF453A]/35 bg-[#FF453A]/10 text-[12px] text-[#FF453A] font-medium">
                   {stickerError}
                 </div>
               )}
@@ -2621,8 +2383,8 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
                 </div>
               ) : ownerStickers.length === 0 ? (
                 <div
-                  className="py-10 text-center rounded-xl border text-[12.5px]"
-                  style={{ background: 'var(--nz-card)', borderColor: 'var(--nz-border)', color: 'var(--nz-text-muted)' }}
+                  className="py-10 text-center rounded-[22px] nz-card-soft text-[12.5px]"
+                  style={{ color: 'var(--nz-text-muted)' }}
                 >
                   Belum ada stiker bawaan. Ketuk "Add Stiker" atau buat kategori baru untuk menambahkan.
                 </div>
@@ -2640,8 +2402,7 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
                     return (
                       <div
                         key={cat}
-                        className="p-3 rounded-xl border flex flex-col gap-2.5"
-                        style={{ background: 'var(--nz-card)', borderColor: 'var(--nz-border)' }}
+                        className="p-3.5 rounded-[22px] nz-card-soft flex flex-col gap-2.5"
                       >
                         <div className="flex items-center justify-between gap-2">
                           {isRenaming ? (
@@ -2650,19 +2411,15 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
                                 type="text"
                                 value={renameCategoryValue}
                                 onChange={(e) => setRenameCategoryValue(e.target.value.slice(0, 36))}
-                                className="flex-1 min-w-0 h-8 px-2.5 rounded-lg border text-[12px] focus:outline-none"
-                                style={{
-                                  background: 'var(--nz-elevated)',
-                                  borderColor: 'var(--nz-border)',
-                                  color: 'var(--nz-text)',
-                                }}
+                                className="flex-1 min-w-0 h-8.5 px-3 rounded-full nz-card-soft text-[12px] focus:outline-none"
+                                style={{ color: 'var(--nz-text)' }}
                                 autoFocus
                               />
                               <button
                                 type="button"
                                 disabled={stickerBusyId === `rename:${cat}`}
                                 onClick={() => handleRenameStickerCategory(cat)}
-                                className="h-8 px-2.5 rounded-lg nz-btn-3d text-[11px] font-bold flex items-center gap-1 shrink-0"
+                                className="h-8.5 px-3 rounded-full nz-btn-3d text-[11px] font-bold flex items-center gap-1 shrink-0"
                               >
                                 <Check className="w-3.5 h-3.5" />
                                 <span>Simpan</span>
@@ -2670,7 +2427,7 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
                               <button
                                 type="button"
                                 onClick={() => setRenamingCategory(null)}
-                                className="h-8 w-8 rounded-lg nz-btn-3d-soft flex items-center justify-center shrink-0"
+                                className="h-8.5 w-8.5 rounded-full nz-btn-3d-soft flex items-center justify-center shrink-0"
                                 style={{ color: 'var(--nz-text-muted)' }}
                               >
                                 <X className="w-3.5 h-3.5" />
@@ -2689,7 +2446,7 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
                                     setRenamingCategory(cat);
                                     setRenameCategoryValue(cat);
                                   }}
-                                  className="p-1 rounded-md hover:opacity-80"
+                                  className="p-1 rounded-full hover:opacity-80"
                                   style={{ color: 'var(--nz-text-muted)' }}
                                   title="Ubah nama kategori"
                                   aria-label={`Ubah nama kategori ${cat}`}
@@ -2703,7 +2460,7 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
                                   setStickerCreatorInitCat(cat);
                                   setStickerCreatorOpen(true);
                                 }}
-                                className="h-7 px-2.5 rounded-lg nz-btn-3d text-[11px] font-bold inline-flex items-center gap-1 shrink-0"
+                                className="h-7.5 px-3 rounded-full nz-btn-3d text-[11px] font-bold inline-flex items-center gap-1 shrink-0"
                               >
                                 <Plus className="w-3.5 h-3.5" />
                                 <span>Tambah ke sini</span>
@@ -2719,8 +2476,7 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
                             return (
                               <div
                                 key={stk.id}
-                                className="p-2 rounded-xl border flex flex-col items-center gap-1.5 relative"
-                                style={{ background: 'var(--nz-elevated)', borderColor: 'var(--nz-border)' }}
+                                className="p-2 rounded-[18px] nz-card-soft flex flex-col items-center gap-1.5 relative"
                               >
                                 <img
                                   src={safeUrl}
@@ -2735,7 +2491,7 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
                                   type="button"
                                   disabled={stickerBusyId === stk.id}
                                   onClick={() => handleDeleteOwnerSticker(stk.id)}
-                                  className="w-full h-6.5 rounded-lg border border-[#FF453A]/35 text-[#FF453A] text-[10px] font-semibold flex items-center justify-center gap-1 hover:bg-[#FF453A]/10 disabled:opacity-50"
+                                  className="w-full h-7 rounded-full border border-[#FF453A]/35 text-[#FF453A] text-[10px] font-semibold flex items-center justify-center gap-1 hover:bg-[#FF453A]/10 disabled:opacity-50"
                                 >
                                   <Trash2 className="w-3 h-3" />
                                   <span>Hapus</span>
@@ -2754,10 +2510,7 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
             /* Coin Semua User (Owner Only) */
             <div className="flex flex-col gap-3">
               <div className="flex items-center gap-2">
-                <div
-                  className="flex-1 flex items-center gap-2 px-3 h-9 rounded-xl border min-w-0"
-                  style={{ background: 'var(--nz-card)', borderColor: 'var(--nz-border)' }}
-                >
+                <div className="flex-1 flex items-center gap-2 px-3.5 h-9.5 rounded-full nz-card-soft min-w-0">
                   <Search className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--nz-text-muted)' }} />
                   <input
                     type="text"
@@ -2787,12 +2540,8 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
                       prev === 'highest' ? 'lowest' : prev === 'lowest' ? 'newest' : 'highest'
                     )
                   }
-                  className="h-9 px-2.5 rounded-xl border text-[11.5px] font-semibold flex items-center gap-1 shrink-0 hover:opacity-90"
-                  style={{
-                    background: 'var(--nz-card)',
-                    borderColor: 'var(--nz-border)',
-                    color: 'var(--nz-text)',
-                  }}
+                  className="h-9.5 px-3 rounded-full nz-btn-3d-soft text-[11.5px] font-semibold flex items-center gap-1 shrink-0"
+                  style={{ color: 'var(--nz-text)' }}
                 >
                   <ArrowUpDown className="w-3.5 h-3.5" />
                   <span>
@@ -2808,19 +2557,15 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
                   type="button"
                   onClick={loadUsersCoins}
                   disabled={usersLoading}
-                  className="h-9 w-9 rounded-xl border flex items-center justify-center shrink-0 hover:opacity-90 disabled:opacity-50"
-                  style={{
-                    background: 'var(--nz-card)',
-                    borderColor: 'var(--nz-border)',
-                    color: 'var(--nz-text-muted)',
-                  }}
+                  className="h-9.5 w-9.5 rounded-full nz-btn-3d-soft flex items-center justify-center shrink-0 disabled:opacity-50"
+                  style={{ color: 'var(--nz-text-muted)' }}
                   aria-label="Muat ulang daftar coin"
                 >
                   <RefreshCw className={`w-3.5 h-3.5 ${usersLoading ? 'animate-spin' : ''}`} />
                 </button>
               </div>
 
-              <div className="flex items-center justify-between text-[11.5px] px-0.5" style={{ color: 'var(--nz-text-muted)' }}>
+              <div className="flex items-center justify-between text-[11.5px] px-1" style={{ color: 'var(--nz-text-muted)' }}>
                 <span>
                   Menampilkan <strong style={{ color: 'var(--nz-text)' }}>{filteredAndSortedUsers.length}</strong> pengguna
                 </span>
@@ -2840,10 +2585,7 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
               </div>
 
               {usersError && (
-                <div
-                  className="p-3 rounded-xl border border-[#FF453A]/35 text-[12px] text-[#FF453A] flex items-center justify-between gap-2"
-                  style={{ background: 'var(--nz-card)' }}
-                >
+                <div className="p-3 rounded-[18px] border border-[#FF453A]/35 bg-[#FF453A]/10 text-[12px] text-[#FF453A] flex items-center justify-between gap-2">
                   <span>{usersError}</span>
                   <button
                     type="button"
@@ -2860,19 +2602,14 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
                   {[1, 2, 3].map((idx) => (
                     <div
                       key={idx}
-                      className="h-14 rounded-xl border animate-pulse"
-                      style={{ background: 'var(--nz-card)', borderColor: 'var(--nz-border)' }}
+                      className="h-14 rounded-[20px] nz-card-soft animate-pulse"
                     />
                   ))}
                 </div>
               ) : filteredAndSortedUsers.length === 0 ? (
                 <div
-                  className="py-8 text-center rounded-xl border text-[12.5px]"
-                  style={{
-                    background: 'var(--nz-card)',
-                    borderColor: 'var(--nz-border)',
-                    color: 'var(--nz-text-muted)',
-                  }}
+                  className="py-8 text-center rounded-[22px] nz-card-soft text-[12.5px]"
+                  style={{ color: 'var(--nz-text-muted)' }}
                 >
                   {userSearch ? 'Pengguna tidak ditemukan' : 'Belum ada pengguna'}
                 </div>
@@ -2885,8 +2622,7 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
                     return (
                       <div
                         key={u.id}
-                        className="p-2.5 rounded-xl border flex items-center justify-between gap-2.5"
-                        style={{ background: 'var(--nz-card)', borderColor: 'var(--nz-border)' }}
+                        className="p-3 rounded-[20px] nz-card-soft flex items-center justify-between gap-2.5"
                       >
                         <button
                           type="button"
@@ -2901,7 +2637,7 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
                               </span>
                               {isOwnerUser && <OwnerBadge compact />}
                               {u.is_banned && (
-                                <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-[#FF453A]/15 text-[#FF453A] uppercase shrink-0">
+                                <span className="text-[9px] font-bold px-2 py-0.5 rounded-full bg-[#FF453A]/15 text-[#FF453A] uppercase shrink-0">
                                   Banned
                                 </span>
                               )}
@@ -2916,13 +2652,7 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
                         </button>
 
                         <div className="flex items-center gap-2 shrink-0">
-                          <div
-                            className="px-2.5 py-1 rounded-lg border text-[12px]"
-                            style={{
-                              background: 'var(--nz-elevated)',
-                              borderColor: 'var(--nz-border)',
-                            }}
-                          >
+                          <div className="px-3 py-1 rounded-full nz-card-soft text-[12px]">
                             <CoinDisplay coins={u.coins} isOwner={isOwnerUser} iconSize="sm" />
                           </div>
 
@@ -2930,12 +2660,8 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
                             <button
                               type="button"
                               onClick={() => onTransferToUser(u)}
-                              className="h-7 w-7 rounded-lg border flex items-center justify-center hover:opacity-90"
-                              style={{
-                                background: 'var(--nz-elevated)',
-                                borderColor: 'var(--nz-border)',
-                                color: 'var(--nz-accent-text)',
-                              }}
+                              className="h-8 w-8 rounded-full nz-btn-3d-soft flex items-center justify-center"
+                              style={{ color: 'var(--nz-accent-text)' }}
                               title={`Transfer coin ke @${u.username}`}
                               aria-label={`Transfer coin ke @${u.username}`}
                             >

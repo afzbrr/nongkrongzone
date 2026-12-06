@@ -128,20 +128,16 @@ export const MusicPickerModal: React.FC<MusicPickerModalProps> = ({
       onClick={handleClose}
     >
       <div
-        className="w-full max-w-[440px] max-h-[86vh] rounded-t-[24px] sm:rounded-[24px] border flex flex-col overflow-hidden nz-sheet-enter"
-        style={{
-          background: 'var(--nz-card)',
-          borderColor: 'var(--nz-border)',
-        }}
+        className="w-full max-w-[440px] max-h-[86vh] rounded-t-[28px] sm:rounded-[28px] nz-surface-card flex flex-col overflow-hidden nz-sheet-enter shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div
-          className="px-4 py-3.5 border-b flex items-center justify-between gap-2 shrink-0"
+          className="px-4 py-3.5 border-b flex items-center justify-between gap-2 shrink-0 nz-glass-bar"
           style={{ borderColor: 'var(--nz-border)' }}
         >
           <div className="flex items-center gap-2 min-w-0">
             <div
-              className="w-8 h-8 rounded-full flex items-center justify-center shrink-0"
+              className="w-8.5 h-8.5 rounded-full flex items-center justify-center shrink-0"
               style={{
                 background: 'color-mix(in srgb, var(--nz-accent) 18%, var(--nz-elevated))',
                 color: 'var(--nz-accent-text)',
@@ -161,8 +157,8 @@ export const MusicPickerModal: React.FC<MusicPickerModalProps> = ({
           <button
             type="button"
             onClick={handleClose}
-            className="w-8 h-8 rounded-full flex items-center justify-center shrink-0"
-            style={{ background: 'var(--nz-elevated)', color: 'var(--nz-text-muted)' }}
+            className="w-8 h-8 rounded-full nz-card-soft flex items-center justify-center shrink-0"
+            style={{ color: 'var(--nz-text-muted)' }}
             aria-label="Tutup"
           >
             <X className="w-4 h-4" />
@@ -171,13 +167,7 @@ export const MusicPickerModal: React.FC<MusicPickerModalProps> = ({
 
         <div className="p-3.5 border-b flex flex-col gap-2.5 shrink-0" style={{ borderColor: 'var(--nz-border)' }}>
           <div className="flex items-center gap-2">
-            <div
-              className="flex-1 h-10 px-3 rounded-[12px] border flex items-center gap-2"
-              style={{
-                background: 'var(--nz-elevated)',
-                borderColor: 'var(--nz-border)',
-              }}
-            >
+            <div className="flex-1 h-10 px-3.5 rounded-full nz-card-soft flex items-center gap-2">
               <Search className="w-4 h-4 shrink-0" style={{ color: 'var(--nz-text-muted)' }} />
               <input
                 type="text"
@@ -200,12 +190,8 @@ export const MusicPickerModal: React.FC<MusicPickerModalProps> = ({
             </div>
 
             <label
-              className="h-10 px-3 rounded-[12px] border text-[11.5px] font-bold flex items-center gap-1.5 cursor-pointer shrink-0 nz-press"
-              style={{
-                background: 'var(--nz-elevated)',
-                borderColor: 'var(--nz-border)',
-                color: 'var(--nz-text)',
-              }}
+              className="h-10 px-3.5 rounded-full nz-card-soft text-[11.5px] font-bold flex items-center gap-1.5 cursor-pointer shrink-0 nz-press"
+              style={{ color: 'var(--nz-text)' }}
               title="Upload MP3 / M4A dari perangkat"
             >
               {uploadingAudio ? (
@@ -298,20 +284,20 @@ export const MusicPickerModal: React.FC<MusicPickerModalProps> = ({
               return (
                 <div
                   key={track.id}
-                  className="p-2.5 rounded-[14px] border flex items-center gap-2.5 transition-colors"
+                  className="p-2.5 rounded-[18px] nz-card-soft flex items-center gap-2.5 transition-colors"
                   style={{
                     background: isActive
                       ? 'color-mix(in srgb, var(--nz-accent) 11%, var(--nz-elevated))'
-                      : 'var(--nz-elevated)',
+                      : undefined,
                     borderColor: isActive
                       ? 'color-mix(in srgb, var(--nz-accent) 42%, var(--nz-border))'
-                      : 'var(--nz-border)',
+                      : undefined,
                   }}
                 >
                   <button
                     type="button"
                     onClick={() => void audioController.toggle(trackKey, track.song_url)}
-                    className="relative w-11 h-11 rounded-[10px] overflow-hidden shrink-0 flex items-center justify-center border"
+                    className="relative w-11 h-11 rounded-[12px] overflow-hidden shrink-0 flex items-center justify-center border"
                     style={{
                       background: 'var(--nz-card)',
                       borderColor: 'var(--nz-border)',
@@ -359,11 +345,7 @@ export const MusicPickerModal: React.FC<MusicPickerModalProps> = ({
                     type="button"
                     disabled={Boolean(selectingId)}
                     onClick={() => void handleSelectTrack(track, track.id)}
-                    className="h-8 px-3.5 rounded-full text-[11.5px] font-bold shrink-0 nz-press disabled:opacity-50"
-                    style={{
-                      background: 'var(--nz-btn-bg)',
-                      color: 'var(--nz-btn-text)',
-                    }}
+                    className="h-8 px-3.5 rounded-full nz-btn-3d text-[11.5px] font-bold shrink-0 nz-press disabled:opacity-50"
                   >
                     {isChoosing ? '...' : 'Pilih'}
                   </button>

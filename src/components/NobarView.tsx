@@ -1788,36 +1788,36 @@ export const NobarView: React.FC<NobarViewProps> = ({
               setCreateError(null);
               setCreateOpen(true);
             }}
-            className="w-full text-left rounded-2xl border p-4 flex items-center justify-between gap-3 transition-transform active:scale-[0.99] hover:opacity-95"
+            className="w-full text-left rounded-[24px] border p-4 flex items-center justify-between gap-3 transition-transform active:scale-[0.99] hover:opacity-95 backdrop-blur-md"
             style={{
               background:
-                'linear-gradient(135deg, rgba(28, 22, 38, 0.96) 0%, rgba(13, 12, 18, 0.98) 100%)',
-              borderColor: 'rgba(229, 193, 88, 0.28)',
-              boxShadow: '0 12px 30px rgba(0, 0, 0, 0.4)',
+                'linear-gradient(135deg, rgba(28, 22, 38, 0.92) 0%, rgba(13, 12, 18, 0.96) 100%)',
+              borderColor: 'rgba(229, 193, 88, 0.25)',
+              boxShadow: '0 10px 28px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255,255,255,0.06)',
             }}
           >
             <div className="flex items-center gap-3 min-w-0">
               <div
-                className="w-10 h-10 rounded-xl flex items-center justify-center border shrink-0"
+                className="w-10.5 h-10.5 rounded-full flex items-center justify-center border shrink-0"
                 style={{
                   background: 'rgba(229, 193, 88, 0.14)',
-                  borderColor: 'rgba(229, 193, 88, 0.34)',
+                  borderColor: 'rgba(229, 193, 88, 0.32)',
                 }}
               >
-                <Lock className="w-5 h-5 text-[#E5C158]" strokeWidth={1.9} />
+                <Lock className="w-4.5 h-4.5 text-[#E5C158]" strokeWidth={1.9} />
               </div>
               <div className="min-w-0">
                 <h2 className="font-display text-[14.5px] font-extrabold tracking-wide text-[#F5D77F] leading-tight">
                   ROOM PRIVATE
                 </h2>
-                <p className="text-[11.5px] text-white/95 mt-0.5 truncate">
+                <p className="text-[11.5px] text-white/90 mt-0.5 truncate">
                   buat room nobar private kamu disini
                 </p>
               </div>
             </div>
 
             <span
-              className="min-h-[38px] px-3.5 rounded-xl font-bold text-[12px] inline-flex items-center gap-1 shrink-0 whitespace-nowrap"
+              className="h-9 px-4 rounded-full font-bold text-[12px] inline-flex items-center gap-1 shrink-0 whitespace-nowrap shadow-md"
               style={{
                 background: 'linear-gradient(135deg, #F5D77F 0%, #D4A338 100%)',
                 color: '#0D0B07',
@@ -1830,29 +1830,29 @@ export const NobarView: React.FC<NobarViewProps> = ({
 
           {/* 2. MASUK ROOM PRIVATE (Input Code) */}
           <section
-            className="rounded-2xl border p-4 relative overflow-hidden"
+            className="rounded-[24px] border p-4 relative overflow-hidden backdrop-blur-md"
             style={{
               background:
-                'linear-gradient(145deg, rgba(20, 19, 28, 0.96) 0%, rgba(11, 11, 16, 0.98) 100%)',
-              borderColor: 'rgba(229, 193, 88, 0.28)',
-              boxShadow: '0 12px 30px rgba(0, 0, 0, 0.4)',
+                'linear-gradient(145deg, rgba(20, 19, 28, 0.92) 0%, rgba(11, 11, 16, 0.96) 100%)',
+              borderColor: 'rgba(229, 193, 88, 0.25)',
+              boxShadow: '0 10px 28px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255,255,255,0.05)',
             }}
           >
             <div className="flex items-center gap-3 mb-3">
               <div
-                className="w-10 h-10 rounded-xl flex items-center justify-center border shrink-0"
+                className="w-10.5 h-10.5 rounded-full flex items-center justify-center border shrink-0"
                 style={{
                   background: 'rgba(229, 193, 88, 0.12)',
                   borderColor: 'rgba(229, 193, 88, 0.3)',
                 }}
               >
-                <Tv className="w-5 h-5 text-[#E5C158]" strokeWidth={1.9} />
+                <Tv className="w-4.5 h-4.5 text-[#E5C158]" strokeWidth={1.9} />
               </div>
               <div className="min-w-0">
                 <h2 className="font-display text-[14.5px] font-extrabold tracking-wide text-[#F7F5EE] leading-tight">
                   MASUK ROOM PRIVATE
                 </h2>
-                <p className="text-[11.5px] text-white/95 mt-0.5">
+                <p className="text-[11.5px] text-white/90 mt-0.5">
                   masukan code room private disini
                 </p>
               </div>
@@ -1868,17 +1868,17 @@ export const NobarView: React.FC<NobarViewProps> = ({
                   setLobbyError(null);
                 }}
                 placeholder="Contoh: NZ7K4M"
-                className="flex-1 h-11 px-3.5 rounded-xl border text-[14px] font-bold tracking-[0.18em] uppercase placeholder:normal-case placeholder:tracking-normal placeholder:font-normal focus:outline-none tabular-nums"
+                className="flex-1 h-10.5 px-4 rounded-full border text-[13.5px] font-bold tracking-[0.18em] uppercase placeholder:normal-case placeholder:tracking-normal placeholder:font-normal focus:outline-none tabular-nums"
                 style={{
                   background: '#09090D',
-                  borderColor: 'rgba(229, 193, 88, 0.25)',
+                  borderColor: 'rgba(229, 193, 88, 0.24)',
                   color: '#F7F5EE',
                 }}
               />
               <button
                 type="submit"
                 disabled={joiningByCode || codeInput.trim().length < 4}
-                className="h-11 px-4 rounded-xl font-bold text-[13px] whitespace-nowrap border transition-opacity disabled:opacity-45"
+                className="h-10.5 px-5 rounded-full font-bold text-[12.5px] whitespace-nowrap border transition-opacity disabled:opacity-45"
                 style={{
                   background: 'rgba(229, 193, 88, 0.18)',
                   borderColor: 'rgba(229, 193, 88, 0.45)',
@@ -1902,36 +1902,36 @@ export const NobarView: React.FC<NobarViewProps> = ({
               setCreateError(null);
               setCreateOpen(true);
             }}
-            className="w-full text-left rounded-2xl border p-4 flex items-center justify-between gap-3 transition-transform active:scale-[0.99] hover:opacity-95"
+            className="w-full text-left rounded-[24px] border p-4 flex items-center justify-between gap-3 transition-transform active:scale-[0.99] hover:opacity-95 backdrop-blur-md"
             style={{
               background:
-                'linear-gradient(135deg, rgba(26, 22, 16, 0.96) 0%, rgba(12, 12, 17, 0.98) 100%)',
-              borderColor: 'rgba(229, 193, 88, 0.34)',
-              boxShadow: '0 12px 30px rgba(0, 0, 0, 0.4)',
+                'linear-gradient(135deg, rgba(26, 22, 16, 0.92) 0%, rgba(12, 12, 17, 0.96) 100%)',
+              borderColor: 'rgba(229, 193, 88, 0.3)',
+              boxShadow: '0 10px 28px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255,255,255,0.06)',
             }}
           >
             <div className="flex items-center gap-3 min-w-0">
               <div
-                className="w-10 h-10 rounded-xl flex items-center justify-center border shrink-0"
+                className="w-10.5 h-10.5 rounded-full flex items-center justify-center border shrink-0"
                 style={{
                   background: 'rgba(229, 193, 88, 0.14)',
-                  borderColor: 'rgba(229, 193, 88, 0.34)',
+                  borderColor: 'rgba(229, 193, 88, 0.32)',
                 }}
               >
-                <Globe className="w-5 h-5 text-[#E5C158]" strokeWidth={1.9} />
+                <Globe className="w-4.5 h-4.5 text-[#E5C158]" strokeWidth={1.9} />
               </div>
               <div className="min-w-0">
                 <h2 className="font-display text-[14.5px] font-extrabold tracking-wide text-[#F5D77F] leading-tight">
                   ROOM PUBLIK
                 </h2>
-                <p className="text-[11.5px] text-white/95 mt-0.5 truncate">
+                <p className="text-[11.5px] text-white/90 mt-0.5 truncate">
                   buat room nobar publik kamu disini
                 </p>
               </div>
             </div>
 
             <span
-              className="min-h-[38px] px-3.5 rounded-xl font-bold text-[12px] inline-flex items-center gap-1 shrink-0 whitespace-nowrap"
+              className="h-9 px-4 rounded-full font-bold text-[12px] inline-flex items-center gap-1 shrink-0 whitespace-nowrap shadow-md"
               style={{
                 background: 'linear-gradient(135deg, #F5D77F 0%, #D4A338 100%)',
                 color: '#0D0B07',
@@ -1943,7 +1943,7 @@ export const NobarView: React.FC<NobarViewProps> = ({
           </button>
 
           {lobbyError && (
-            <div className="px-3.5 py-2.5 rounded-xl border border-[#FF453A]/40 bg-[#FF453A]/10 text-[12.5px] font-medium text-[#FF6961]">
+            <div className="px-4 py-2.5 rounded-[18px] border border-[#FF453A]/40 bg-[#FF453A]/10 text-[12.5px] font-medium text-[#FF6961]">
               {lobbyError}
             </div>
           )}
@@ -1960,9 +1960,9 @@ export const NobarView: React.FC<NobarViewProps> = ({
               <button
                 type="button"
                 onClick={() => loadLobbyRooms(false)}
-                className="min-h-[34px] px-2.5 rounded-lg border text-[11.5px] font-semibold inline-flex items-center gap-1.5 text-[#D4D4D8] hover:opacity-85 whitespace-nowrap shrink-0"
+                className="h-8.5 px-3.5 rounded-full border text-[11.5px] font-semibold inline-flex items-center gap-1.5 text-[#D4D4D8] hover:opacity-85 whitespace-nowrap shrink-0"
                 style={{
-                  background: 'rgba(255,255,255,0.03)',
+                  background: 'rgba(255,255,255,0.05)',
                   borderColor: 'rgba(255,255,255,0.12)',
                 }}
               >
@@ -1977,14 +1977,14 @@ export const NobarView: React.FC<NobarViewProps> = ({
               </div>
             ) : publicRooms.length === 0 ? (
               <div
-                className="rounded-2xl border px-5 py-9 text-center flex flex-col items-center gap-3"
+                className="rounded-[24px] border px-5 py-9 text-center flex flex-col items-center gap-3"
                 style={{
                   background: 'rgba(14, 14, 20, 0.9)',
                   borderColor: 'rgba(229, 193, 88, 0.18)',
                 }}
               >
                 <div
-                  className="w-14 h-14 rounded-2xl border flex items-center justify-center"
+                  className="w-14 h-14 rounded-full border flex items-center justify-center"
                   style={{
                     background: 'rgba(229, 193, 88, 0.09)',
                     borderColor: 'rgba(229, 193, 88, 0.25)',
@@ -2009,11 +2009,11 @@ export const NobarView: React.FC<NobarViewProps> = ({
                     key={room.id}
                     type="button"
                     onClick={() => handleJoinPublicRoom(room)}
-                    className="group relative rounded-2xl overflow-hidden border text-left flex flex-col transition-transform active:scale-[0.98]"
+                    className="group relative rounded-[24px] overflow-hidden border text-left flex flex-col transition-transform active:scale-[0.98]"
                     style={{
                       background: '#0E0E15',
-                      borderColor: 'rgba(229, 193, 88, 0.26)',
-                      boxShadow: '0 10px 26px rgba(0, 0, 0, 0.55)',
+                      borderColor: 'rgba(229, 193, 88, 0.24)',
+                      boxShadow: '0 10px 26px rgba(0, 0, 0, 0.45)',
                     }}
                   >
                     {/* Rave Full-Bleed Poster Frame */}
@@ -2037,7 +2037,7 @@ export const NobarView: React.FC<NobarViewProps> = ({
 
                       {/* Top-left: Playback Pill */}
                       <div
-                        className="absolute top-2 left-2 px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase tracking-wide flex items-center gap-1"
+                        className="absolute top-2 left-2 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wide flex items-center gap-1"
                         style={{
                           background:
                             room.playback_state === 'playing'
@@ -2055,7 +2055,7 @@ export const NobarView: React.FC<NobarViewProps> = ({
                       </div>
 
                       {/* Top-right: Viewer Count Pill */}
-                      <div className="absolute top-2 right-2 px-2 py-0.5 rounded-md bg-black/75 border border-white/15 text-[10.5px] font-bold text-[#F7F5EE] flex items-center gap-1 tabular-nums">
+                      <div className="absolute top-2 right-2 px-2.5 py-0.5 rounded-full bg-black/75 border border-white/15 text-[10.5px] font-bold text-[#F7F5EE] flex items-center gap-1 tabular-nums">
                         <Users className="w-3 h-3 text-[#E5C158]" />
                         <span>{formatNumber(room.viewer_count)}</span>
                       </div>
@@ -2069,7 +2069,7 @@ export const NobarView: React.FC<NobarViewProps> = ({
                     </div>
 
                     {/* Rave-style Host Footer Strip */}
-                    <div className="px-2.5 py-2 flex items-center justify-between gap-2 bg-[#111119] w-full">
+                    <div className="px-3 py-2.5 flex items-center justify-between gap-2 bg-[#111119] w-full">
                       <div className="flex items-center gap-2 min-w-0">
                         {room.host && <Avatar player={room.host} size={28} />}
                         <div className="min-w-0">
@@ -2095,22 +2095,22 @@ export const NobarView: React.FC<NobarViewProps> = ({
         {/* Create Room Modal */}
         {createOpen && (
           <div
-            className="fixed inset-0 z-50 bg-black/80 flex items-end sm:items-center justify-center p-0 sm:p-4"
+            className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4"
             onClick={() => setCreateOpen(false)}
           >
             <form
               onSubmit={handleCreateRoom}
               onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-[460px] rounded-t-2xl sm:rounded-2xl border overflow-hidden flex flex-col max-h-[90dvh] shadow-2xl"
+              className="w-full max-w-[460px] rounded-t-[28px] sm:rounded-[28px] border overflow-hidden flex flex-col max-h-[90dvh] shadow-2xl nz-sheet-enter"
               style={{
-                background: '#101017',
-                borderColor: 'rgba(229, 193, 88, 0.32)',
+                background: 'linear-gradient(160deg, rgba(20,19,28,0.98) 0%, rgba(12,12,17,0.99) 100%)',
+                borderColor: 'rgba(229, 193, 88, 0.28)',
                 color: '#F7F5EE',
               }}
             >
               <div
-                className="px-4 py-3 border-b flex items-center justify-between"
-                style={{ borderColor: 'rgba(229, 193, 88, 0.18)' }}
+                className="px-4 py-3.5 border-b flex items-center justify-between"
+                style={{ borderColor: 'rgba(229, 193, 88, 0.16)' }}
               >
                 <div className="flex items-center gap-2">
                   <Clapperboard className="w-4 h-4 text-[#E5C158]" />
@@ -2119,10 +2119,10 @@ export const NobarView: React.FC<NobarViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setCreateOpen(false)}
-                  className="min-w-[36px] min-h-[36px] rounded-full flex items-center justify-center text-[#A1A1AA] hover:text-white"
+                  className="w-8 h-8 rounded-full border border-white/12 bg-white/6 flex items-center justify-center text-[#A1A1AA] hover:text-white"
                   aria-label="Tutup"
                 >
-                  <X className="w-5 h-5" />
+                  <X className="w-4 h-4" />
                 </button>
               </div>
 
@@ -2137,7 +2137,7 @@ export const NobarView: React.FC<NobarViewProps> = ({
                     value={createTitle}
                     onChange={(e) => setCreateTitle(e.target.value)}
                     placeholder={`Bioskop ${currentUser.name}`}
-                    className="w-full h-11 px-3.5 rounded-xl border text-[13.5px] focus:outline-none"
+                    className="w-full h-11 px-4 rounded-full border text-[13.5px] focus:outline-none"
                     style={{
                       background: '#09090D',
                       borderColor: 'rgba(229, 193, 88, 0.24)',
@@ -2151,7 +2151,7 @@ export const NobarView: React.FC<NobarViewProps> = ({
                     Link Video YouTube (Khusus YouTube)
                   </label>
                   <div
-                    className="flex items-center gap-2 px-3 h-11 rounded-xl border"
+                    className="flex items-center gap-2 px-4 h-11 rounded-full border"
                     style={{
                       background: '#09090D',
                       borderColor:
@@ -2179,14 +2179,14 @@ export const NobarView: React.FC<NobarViewProps> = ({
                     </p>
                   )}
                   {parsedCreateYt && (
-                    <div className="mt-2.5 rounded-xl overflow-hidden border border-[#E5C158]/30 bg-black aspect-video relative">
+                    <div className="mt-2.5 rounded-[20px] overflow-hidden border border-[#E5C158]/30 bg-black aspect-video relative">
                       <img
                         src={`https://i.ytimg.com/vi/${parsedCreateYt.videoId}/hqdefault.jpg`}
                         alt="Preview YouTube"
                         referrerPolicy="no-referrer"
                         className="w-full h-full object-cover"
                       />
-                      <span className="absolute bottom-2 left-2 px-2 py-0.5 rounded bg-black/80 text-[11px] font-semibold text-[#30D158]">
+                      <span className="absolute bottom-2 left-2 px-2.5 py-0.5 rounded-full bg-black/80 text-[11px] font-semibold text-[#30D158]">
                         Link YouTube Valid
                       </span>
                     </div>
@@ -2197,11 +2197,11 @@ export const NobarView: React.FC<NobarViewProps> = ({
                   <label className="block text-[12px] font-semibold text-[#D4D4D8] mb-1.5">
                     Jenis Room
                   </label>
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-2 gap-2.5">
                     <button
                       type="button"
                       onClick={() => setCreateVisibility('public')}
-                      className="p-3 rounded-xl border text-left flex flex-col gap-1 transition-all"
+                      className="p-3.5 rounded-[20px] border text-left flex flex-col gap-1 transition-all"
                       style={{
                         background:
                           createVisibility === 'public'
@@ -2225,7 +2225,7 @@ export const NobarView: React.FC<NobarViewProps> = ({
                     <button
                       type="button"
                       onClick={() => setCreateVisibility('private')}
-                      className="p-3 rounded-xl border text-left flex flex-col gap-1 transition-all"
+                      className="p-3.5 rounded-[20px] border text-left flex flex-col gap-1 transition-all"
                       style={{
                         background:
                           createVisibility === 'private'
@@ -2255,7 +2255,7 @@ export const NobarView: React.FC<NobarViewProps> = ({
                 <button
                   type="submit"
                   disabled={creatingRoom || !parsedCreateYt}
-                  className="w-full h-11 rounded-xl font-bold text-[13.5px] flex items-center justify-center gap-2 disabled:opacity-45 shadow-lg"
+                  className="w-full h-11 rounded-full font-bold text-[13.5px] flex items-center justify-center gap-2 disabled:opacity-45 shadow-lg"
                   style={{
                     background: 'linear-gradient(135deg, #F5D77F 0%, #D4A338 100%)',
                     color: '#0D0B07',
@@ -2349,9 +2349,9 @@ export const NobarView: React.FC<NobarViewProps> = ({
           <button
             type="button"
             onClick={() => setViewersOpen(true)}
-            className="h-8 px-2.5 rounded-lg border text-[11.5px] font-bold inline-flex items-center gap-1 tabular-nums whitespace-nowrap"
+            className="h-8 px-3 rounded-full border text-[11.5px] font-bold inline-flex items-center gap-1 tabular-nums whitespace-nowrap"
             style={{
-              background: 'rgba(229, 193, 88, 0.1)',
+              background: 'rgba(229, 193, 88, 0.12)',
               borderColor: 'rgba(229, 193, 88, 0.28)',
               color: '#F5D77F',
             }}
@@ -2364,7 +2364,7 @@ export const NobarView: React.FC<NobarViewProps> = ({
             <button
               type="button"
               onClick={handleCloseRoom}
-              className="h-8 px-2.5 rounded-lg border border-[#FF453A]/45 bg-[#FF453A]/15 text-[11px] font-bold text-[#FF6961] whitespace-nowrap"
+              className="h-8 px-3 rounded-full border border-[#FF453A]/45 bg-[#FF453A]/15 text-[11px] font-bold text-[#FF6961] whitespace-nowrap"
             >
               Tutup
             </button>
@@ -2373,7 +2373,7 @@ export const NobarView: React.FC<NobarViewProps> = ({
       </div>
 
       {roomClosedNotice && (
-        <div className="mx-2.5 mt-1.5 px-3 py-2 rounded-xl border border-[#FF453A]/50 bg-[#FF453A]/15 text-center text-[12px] font-bold text-[#FF6961] shrink-0">
+        <div className="mx-2.5 mt-1.5 px-3 py-2 rounded-[18px] border border-[#FF453A]/50 bg-[#FF453A]/15 text-center text-[12px] font-bold text-[#FF6961] shrink-0">
           {roomClosedNotice}
         </div>
       )}
@@ -2384,11 +2384,11 @@ export const NobarView: React.FC<NobarViewProps> = ({
         <div className="w-full shrink-0 px-2 pt-1.5 pb-1.5 flex flex-col gap-1.5">
           {/* Full-Width 16:9 Cinema Screen (not shrunk) */}
           <div
-            className="relative aspect-video w-full rounded-xl overflow-hidden border bg-black"
+            className="relative aspect-video w-full rounded-[20px] overflow-hidden border bg-black"
             style={{
-              borderColor: 'rgba(229, 193, 88, 0.36)',
+              borderColor: 'rgba(229, 193, 88, 0.34)',
               boxShadow:
-                '0 0 28px rgba(229, 193, 88, 0.12), 0 10px 28px rgba(0, 0, 0, 0.8)',
+                '0 0 28px rgba(229, 193, 88, 0.1), 0 10px 28px rgba(0, 0, 0, 0.75)',
             }}
           >
             <div ref={ytMountRef} className="w-full h-full" />
@@ -2513,7 +2513,7 @@ export const NobarView: React.FC<NobarViewProps> = ({
 
           {/* Slim Attached Control Bar */}
           <div
-            className="rounded-xl border px-2.5 py-1.5 flex flex-col gap-1"
+            className="rounded-[20px] border px-3 py-2 flex flex-col gap-1.5"
             style={{
               background: '#0D0D13',
               borderColor: 'rgba(229, 193, 88, 0.2)',
@@ -2568,7 +2568,7 @@ export const NobarView: React.FC<NobarViewProps> = ({
                         position_sec: localTimeSec,
                       })
                     }
-                    className="h-7 px-2.5 rounded-lg font-bold text-[11px] inline-flex items-center gap-1 whitespace-nowrap"
+                    className="h-7 px-3 rounded-full font-bold text-[11px] inline-flex items-center gap-1 whitespace-nowrap"
                     style={{
                       background: 'linear-gradient(135deg, #F5D77F 0%, #D4A338 100%)',
                       color: '#0D0B07',
@@ -2595,7 +2595,7 @@ export const NobarView: React.FC<NobarViewProps> = ({
                         position_sec: Math.max(0, localTimeSec - 10),
                       })
                     }
-                    className="h-7 px-2 rounded-lg border border-white/10 bg-white/5 text-[10.5px] font-bold inline-flex items-center gap-0.5 hover:opacity-85 whitespace-nowrap"
+                    className="h-7 px-2.5 rounded-full border border-white/10 bg-white/5 text-[10.5px] font-bold inline-flex items-center gap-0.5 hover:opacity-85 whitespace-nowrap"
                   >
                     <RotateCcw className="w-3 h-3" />
                     <span>10d</span>
@@ -2609,7 +2609,7 @@ export const NobarView: React.FC<NobarViewProps> = ({
                         position_sec: Math.min(progressMax, localTimeSec + 10),
                       })
                     }
-                    className="h-7 px-2 rounded-lg border border-white/10 bg-white/5 text-[10.5px] font-bold inline-flex items-center gap-0.5 hover:opacity-85 whitespace-nowrap"
+                    className="h-7 px-2.5 rounded-full border border-white/10 bg-white/5 text-[10.5px] font-bold inline-flex items-center gap-0.5 hover:opacity-85 whitespace-nowrap"
                   >
                     <span>+10d</span>
                     <RotateCw className="w-3 h-3" />
@@ -2626,7 +2626,7 @@ export const NobarView: React.FC<NobarViewProps> = ({
                         playback_rate: Number(e.target.value),
                       })
                     }
-                    className="h-7 px-1.5 rounded-lg border border-white/10 bg-[#15151E] text-[10.5px] font-bold text-[#F5D77F] focus:outline-none"
+                    className="h-7 px-2 rounded-full border border-white/10 bg-[#15151E] text-[10.5px] font-bold text-[#F5D77F] focus:outline-none"
                   >
                     {PLAYBACK_RATES.map((r) => (
                       <option key={r} value={r}>
@@ -2642,7 +2642,7 @@ export const NobarView: React.FC<NobarViewProps> = ({
                       setChangeVideoError(null);
                       setChangeVideoOpen(true);
                     }}
-                    className="h-7 px-2 rounded-lg border border-[#E5C158]/30 bg-[#E5C158]/10 text-[10.5px] font-bold text-[#F5D77F] inline-flex items-center gap-1 whitespace-nowrap"
+                    className="h-7 px-2.5 rounded-full border border-[#E5C158]/30 bg-[#E5C158]/10 text-[10.5px] font-bold text-[#F5D77F] inline-flex items-center gap-1 whitespace-nowrap"
                     title="Ganti Film YouTube"
                   >
                     <Film className="w-3 h-3" />
@@ -2657,7 +2657,7 @@ export const NobarView: React.FC<NobarViewProps> = ({
                         visibility: activeRoom.visibility === 'public' ? 'private' : 'public',
                       })
                     }
-                    className="h-7 px-2 rounded-lg border border-white/10 bg-white/5 text-[10.5px] font-bold text-[#E5C158] inline-flex items-center gap-1 whitespace-nowrap"
+                    className="h-7 px-2.5 rounded-full border border-white/10 bg-white/5 text-[10.5px] font-bold text-[#E5C158] inline-flex items-center gap-1 whitespace-nowrap"
                     title="Ubah Privasi Room"
                   >
                     {activeRoom.visibility === 'public' ? (
@@ -2671,7 +2671,7 @@ export const NobarView: React.FC<NobarViewProps> = ({
                   <button
                     type="button"
                     onClick={handleToggleMute}
-                    className="w-7 h-7 rounded-lg border border-white/10 bg-white/5 flex items-center justify-center shrink-0"
+                    className="w-7 h-7 rounded-full border border-white/10 bg-white/5 flex items-center justify-center shrink-0"
                     aria-label={isMuted ? 'Nyalakan suara' : 'Bisukan suara'}
                   >
                     {isMuted ? (
@@ -2684,7 +2684,7 @@ export const NobarView: React.FC<NobarViewProps> = ({
                   <button
                     type="button"
                     onClick={handleToggleFullscreen}
-                    className="w-7 h-7 rounded-lg border border-white/10 bg-white/5 flex items-center justify-center shrink-0"
+                    className="w-7 h-7 rounded-full border border-white/10 bg-white/5 flex items-center justify-center shrink-0"
                     aria-label="Layar penuh"
                   >
                     <Maximize2 className="w-3.5 h-3.5" />
@@ -2708,7 +2708,7 @@ export const NobarView: React.FC<NobarViewProps> = ({
                   <button
                     type="button"
                     onClick={handleToggleMute}
-                    className="h-7 px-2 rounded-lg border border-white/10 bg-white/5 text-[10.5px] font-bold inline-flex items-center gap-1 whitespace-nowrap"
+                    className="h-7 px-2.5 rounded-full border border-white/10 bg-white/5 text-[10.5px] font-bold inline-flex items-center gap-1 whitespace-nowrap"
                   >
                     {isMuted ? (
                       <>
@@ -2726,7 +2726,7 @@ export const NobarView: React.FC<NobarViewProps> = ({
                   <button
                     type="button"
                     onClick={handleViewerResync}
-                    className="h-7 px-2 rounded-lg border border-[#E5C158]/30 bg-[#E5C158]/10 text-[10.5px] font-bold text-[#F5D77F] inline-flex items-center gap-1 whitespace-nowrap"
+                    className="h-7 px-2.5 rounded-full border border-[#E5C158]/30 bg-[#E5C158]/10 text-[10.5px] font-bold text-[#F5D77F] inline-flex items-center gap-1 whitespace-nowrap"
                   >
                     <RefreshCw className="w-3 h-3" />
                     <span>Sinkron</span>
@@ -2735,7 +2735,7 @@ export const NobarView: React.FC<NobarViewProps> = ({
                   <button
                     type="button"
                     onClick={handleToggleFullscreen}
-                    className="w-7 h-7 rounded-lg border border-white/10 bg-white/5 flex items-center justify-center shrink-0"
+                    className="w-7 h-7 rounded-full border border-white/10 bg-white/5 flex items-center justify-center shrink-0"
                     aria-label="Layar penuh"
                   >
                     <Maximize2 className="w-3.5 h-3.5" />
@@ -2756,7 +2756,7 @@ export const NobarView: React.FC<NobarViewProps> = ({
         >
           {/* Combined Host Stage + Chat Header Bar */}
           <div
-            className="px-2.5 py-1.5 border-b flex items-center justify-between gap-2 shrink-0"
+            className="px-3 py-1.5 border-b flex items-center justify-between gap-2 shrink-0"
             style={{ borderColor: 'rgba(229, 193, 88, 0.14)', background: '#0E0E15' }}
           >
             <button
@@ -2771,7 +2771,7 @@ export const NobarView: React.FC<NobarViewProps> = ({
                     <AppleEmojiText text={hostPlayer?.name || 'Host'} />
                   </span>
                   {hostPlayer?.is_owner && <OwnerBadge compact />}
-                  <span className="px-1 py-0.5 rounded bg-[#E5C158]/20 text-[8.5px] font-extrabold text-[#F5D77F] shrink-0">
+                  <span className="px-1.5 py-0.5 rounded-full bg-[#E5C158]/20 text-[8.5px] font-extrabold text-[#F5D77F] shrink-0">
                     HOST
                   </span>
                 </div>
@@ -2785,7 +2785,7 @@ export const NobarView: React.FC<NobarViewProps> = ({
               <button
                 type="button"
                 onClick={openNobarGiftModal}
-                className="h-7 px-2.5 rounded-lg font-bold text-[11px] inline-flex items-center gap-1 active:scale-95 whitespace-nowrap"
+                className="h-7.5 px-3 rounded-full font-bold text-[11px] inline-flex items-center gap-1 active:scale-95 whitespace-nowrap shadow-sm"
                 style={{
                   background: 'linear-gradient(135deg, #EC4899 0%, #F43F5E 100%)',
                   color: '#FFFFFF',
@@ -2798,7 +2798,7 @@ export const NobarView: React.FC<NobarViewProps> = ({
               <button
                 type="button"
                 onClick={openNobarCoinModal}
-                className="h-7 px-2.5 rounded-lg font-bold text-[11px] inline-flex items-center gap-1 active:scale-95 whitespace-nowrap"
+                className="h-7.5 px-3 rounded-full font-bold text-[11px] inline-flex items-center gap-1 active:scale-95 whitespace-nowrap shadow-sm"
                 style={{
                   background: 'linear-gradient(135deg, #F5D77F 0%, #D4A338 100%)',
                   color: '#0D0B07',
@@ -3227,11 +3227,11 @@ export const NobarView: React.FC<NobarViewProps> = ({
                   setComposerStickerOpen(false);
                   setComposerEmojiOpen((v) => !v);
                 }}
-                className="w-9 h-9 rounded-xl border flex items-center justify-center shrink-0"
+                className="w-9 h-9 rounded-full border flex items-center justify-center shrink-0"
                 style={{
                   background: composerEmojiOpen
                     ? 'rgba(229, 193, 88, 0.2)'
-                    : 'rgba(255, 255, 255, 0.04)',
+                    : 'rgba(255, 255, 255, 0.05)',
                   borderColor: 'rgba(229, 193, 88, 0.24)',
                   color: composerEmojiOpen ? '#F5D77F' : '#A1A1AA',
                 }}
@@ -3247,11 +3247,11 @@ export const NobarView: React.FC<NobarViewProps> = ({
                   setComposerEmojiOpen(false);
                   setComposerStickerOpen((v) => !v);
                 }}
-                className="w-9 h-9 rounded-xl border flex items-center justify-center shrink-0"
+                className="w-9 h-9 rounded-full border flex items-center justify-center shrink-0"
                 style={{
                   background: composerStickerOpen
                     ? 'rgba(229, 193, 88, 0.2)'
-                    : 'rgba(255, 255, 255, 0.04)',
+                    : 'rgba(255, 255, 255, 0.05)',
                   borderColor: 'rgba(229, 193, 88, 0.24)',
                   color: composerStickerOpen ? '#F5D77F' : '#A1A1AA',
                 }}
@@ -3291,7 +3291,7 @@ export const NobarView: React.FC<NobarViewProps> = ({
                   }
                 }}
                 placeholder="Ketik chat sambil nobar..."
-                className="flex-1 h-9 px-3 rounded-xl border text-[12.5px] focus:outline-none min-w-0"
+                className="flex-1 h-9.5 px-4 rounded-full border text-[12.5px] focus:outline-none min-w-0"
                 style={{
                   background: '#08080C',
                   borderColor: 'rgba(229, 193, 88, 0.22)',
@@ -3302,7 +3302,7 @@ export const NobarView: React.FC<NobarViewProps> = ({
               <button
                 type="submit"
                 disabled={sendingChat || !chatText.trim()}
-                className="w-10 h-9 rounded-xl font-bold inline-flex items-center justify-center shrink-0 disabled:opacity-45"
+                className="w-9.5 h-9.5 rounded-full font-bold inline-flex items-center justify-center shrink-0 disabled:opacity-45 shadow-md"
                 style={{
                   background: 'linear-gradient(135deg, #F5D77F 0%, #D4A338 100%)',
                   color: '#0D0B07',
@@ -3319,21 +3319,21 @@ export const NobarView: React.FC<NobarViewProps> = ({
       {/* Live Viewers Modal */}
       {viewersOpen && (
         <div
-          className="fixed inset-0 z-50 bg-black/80 flex items-end sm:items-center justify-center p-0 sm:p-4"
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4"
           onClick={() => setViewersOpen(false)}
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-[400px] max-h-[75dvh] rounded-t-2xl sm:rounded-2xl border flex flex-col overflow-hidden"
+            className="w-full max-w-[400px] max-h-[75dvh] rounded-t-[28px] sm:rounded-[28px] border flex flex-col overflow-hidden nz-sheet-enter shadow-2xl"
             style={{
-              background: '#101017',
-              borderColor: 'rgba(229, 193, 88, 0.3)',
+              background: 'linear-gradient(160deg, rgba(20,19,28,0.98) 0%, rgba(12,12,17,0.99) 100%)',
+              borderColor: 'rgba(229, 193, 88, 0.28)',
               color: '#F7F5EE',
             }}
           >
             <div
-              className="px-4 py-3 border-b flex items-center justify-between"
-              style={{ borderColor: 'rgba(229, 193, 88, 0.18)' }}
+              className="px-4 py-3.5 border-b flex items-center justify-between"
+              style={{ borderColor: 'rgba(229, 193, 88, 0.16)' }}
             >
               <div className="flex items-center gap-2">
                 <Users className="w-4 h-4 text-[#E5C158]" />
@@ -3344,9 +3344,9 @@ export const NobarView: React.FC<NobarViewProps> = ({
               <button
                 type="button"
                 onClick={() => setViewersOpen(false)}
-                className="p-1 text-[#A1A1AA] hover:text-white"
+                className="w-8 h-8 rounded-full border border-white/12 bg-white/6 flex items-center justify-center text-[#A1A1AA] hover:text-white"
               >
-                <X className="w-5 h-5" />
+                <X className="w-4 h-4" />
               </button>
             </div>
             <div className="p-3 overflow-y-auto flex flex-col gap-2">
@@ -3363,7 +3363,7 @@ export const NobarView: React.FC<NobarViewProps> = ({
                     setViewersOpen(false);
                     onOpenProfile(v.username);
                   }}
-                  className="w-full p-2.5 rounded-xl border border-white/10 bg-white/5 flex items-center justify-between gap-2 text-left hover:opacity-90"
+                  className="w-full p-2.5 rounded-[18px] border border-white/10 bg-white/5 flex items-center justify-between gap-2 text-left hover:opacity-90"
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
                     <Avatar player={v} size={36} />
@@ -3380,7 +3380,7 @@ export const NobarView: React.FC<NobarViewProps> = ({
                     </div>
                   </div>
                   {v.id === activeRoom.host_player_id && (
-                    <span className="px-2 py-0.5 rounded bg-[#E5C158]/20 text-[10.5px] font-extrabold text-[#F5D77F]">
+                    <span className="px-2.5 py-0.5 rounded-full bg-[#E5C158]/20 text-[10px] font-extrabold text-[#F5D77F]">
                       HOST
                     </span>
                   )}
@@ -3394,16 +3394,16 @@ export const NobarView: React.FC<NobarViewProps> = ({
       {/* Host Change YouTube Video Modal */}
       {changeVideoOpen && (
         <div
-          className="fixed inset-0 z-50 bg-black/80 flex items-end sm:items-center justify-center p-0 sm:p-4"
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4"
           onClick={() => setChangeVideoOpen(false)}
         >
           <form
             onSubmit={handleChangeVideo}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-[440px] rounded-t-2xl sm:rounded-2xl border overflow-hidden p-4 flex flex-col gap-3"
+            className="w-full max-w-[440px] rounded-t-[28px] sm:rounded-[28px] border overflow-hidden p-5 flex flex-col gap-3.5 nz-sheet-enter shadow-2xl"
             style={{
-              background: '#101017',
-              borderColor: 'rgba(229, 193, 88, 0.32)',
+              background: 'linear-gradient(160deg, rgba(20,19,28,0.98) 0%, rgba(12,12,17,0.99) 100%)',
+              borderColor: 'rgba(229, 193, 88, 0.28)',
               color: '#F7F5EE',
             }}
           >
@@ -3412,9 +3412,9 @@ export const NobarView: React.FC<NobarViewProps> = ({
               <button
                 type="button"
                 onClick={() => setChangeVideoOpen(false)}
-                className="p-1 text-[#A1A1AA] hover:text-white"
+                className="w-8 h-8 rounded-full border border-white/12 bg-white/6 flex items-center justify-center text-[#A1A1AA] hover:text-white"
               >
-                <X className="w-5 h-5" />
+                <X className="w-4 h-4" />
               </button>
             </div>
             <input
@@ -3426,7 +3426,7 @@ export const NobarView: React.FC<NobarViewProps> = ({
                 setChangeVideoError(null);
               }}
               placeholder="tempelkan link youtube disini"
-              className="w-full h-11 px-3 rounded-xl border text-[13px] focus:outline-none"
+              className="w-full h-11 px-4 rounded-full border text-[13px] focus:outline-none"
               style={{
                 background: '#09090D',
                 borderColor: 'rgba(229, 193, 88, 0.25)',
@@ -3439,7 +3439,7 @@ export const NobarView: React.FC<NobarViewProps> = ({
             <button
               type="submit"
               disabled={changingVideo || !parsedChangeYt}
-              className="w-full h-11 rounded-xl font-bold text-[13px] disabled:opacity-45"
+              className="w-full h-11 rounded-full font-bold text-[13px] disabled:opacity-45 shadow-md"
               style={{
                 background: 'linear-gradient(135deg, #F5D77F 0%, #D4A338 100%)',
                 color: '#0D0B07',

@@ -195,8 +195,8 @@ const BorderCard3D: React.FC<BorderCard3DProps> = React.memo(({
               ? visual.cardHoverShadow
               : `0 6px 16px rgba(0,0,0,0.26), 0 0 10px ${visual.primaryColor}20`,
         }}
-        className={`relative text-[#111113] rounded-[22px] p-4 flex flex-col items-center text-center gap-2.5 overflow-hidden select-none border-b-[4px] ${
-          equipped ? 'ring-2 ring-[#8B5CF6] border-black/15' : 'border border-black/15'
+        className={`relative text-[#111113] rounded-[24px] p-4 flex flex-col items-center text-center gap-2.5 overflow-hidden select-none border ${
+          equipped ? 'ring-2 ring-[#8B5CF6] border-black/10' : 'border-black/10'
         }`}
       >
         {/* Subtle Soft Bokeh Circles (pre-feathered radial gradients — zero Gaussian blur cost) */}
@@ -295,7 +295,7 @@ const BorderCard3D: React.FC<BorderCard3DProps> = React.memo(({
 
         <div className="relative z-10 w-full mt-auto pt-1">
           {equipped ? (
-            <div className="w-full h-8.5 rounded-xl border border-b-[3px] border-[#8B5CF6]/35 bg-[#EEF2FF] text-[#6D28D9] text-[12px] font-bold flex items-center justify-center gap-1 shadow-xs">
+            <div className="w-full h-9 rounded-full border border-[#8B5CF6]/35 bg-[#EEF2FF]/90 text-[#6D28D9] text-[12px] font-bold flex items-center justify-center gap-1 shadow-xs">
               <Check className="w-3.5 h-3.5" strokeWidth={2.2} />
               <span>Dipakai</span>
             </div>
@@ -308,7 +308,7 @@ const BorderCard3D: React.FC<BorderCard3DProps> = React.memo(({
                 triggerTapFeedback();
                 onEquip(border);
               }}
-              className="w-full h-8.5 rounded-xl border border-black/20 border-b-[3px] text-[11.5px] font-bold hover:opacity-95 active:translate-y-0.5 disabled:opacity-50 transition-all flex items-center justify-center gap-1 shadow-sm"
+              className="w-full h-9 rounded-full border border-black/10 text-[11.5px] font-bold hover:opacity-95 active:scale-[0.97] disabled:opacity-50 transition-all flex items-center justify-center gap-1 shadow-sm"
               style={{
                 background: 'var(--nz-border-btn-bg)',
                 color: 'var(--nz-border-btn-text)',
@@ -327,7 +327,7 @@ const BorderCard3D: React.FC<BorderCard3DProps> = React.memo(({
             <button
               type="button"
               disabled
-              className="w-full h-8.5 px-2 rounded-xl border border-b-[3px] border-black/15 bg-[#E5E7EB] text-[#6B7280] text-[11px] font-bold flex items-center justify-center gap-1 cursor-not-allowed"
+              className="w-full h-9 px-2 rounded-full border border-black/10 bg-[#E5E7EB]/90 text-[#6B7280] text-[11px] font-bold flex items-center justify-center gap-1 cursor-not-allowed"
             >
               <Lock className="w-3 h-3 shrink-0" strokeWidth={2} />
               <span>KHUSUS OWNER</span>
@@ -341,7 +341,7 @@ const BorderCard3D: React.FC<BorderCard3DProps> = React.memo(({
                 triggerTapFeedback();
                 onEquip(border);
               }}
-              className="w-full h-8.5 rounded-xl border border-black/20 border-b-[3px] text-[12px] font-bold hover:opacity-95 active:translate-y-0.5 disabled:opacity-50 transition-all shadow-sm"
+              className="w-full h-9 rounded-full border border-black/10 text-[12px] font-bold hover:opacity-95 active:scale-[0.97] disabled:opacity-50 transition-all shadow-sm"
               style={{
                 background: 'var(--nz-border-btn-bg)',
                 color: 'var(--nz-border-btn-text)',
@@ -357,7 +357,7 @@ const BorderCard3D: React.FC<BorderCard3DProps> = React.memo(({
               <button
                 type="button"
                 disabled
-                className="w-full h-8.5 px-2 rounded-xl border border-b-[3px] border-black/15 bg-[#E5E7EB] text-[#6B7280] text-[11.5px] font-semibold flex items-center justify-center gap-1 cursor-not-allowed"
+                className="w-full h-9 px-2 rounded-full border border-black/10 bg-[#E5E7EB]/90 text-[#6B7280] text-[11.5px] font-semibold flex items-center justify-center gap-1 cursor-not-allowed"
               >
                 <span>Coin Kurang</span>
               </button>
@@ -371,11 +371,11 @@ const BorderCard3D: React.FC<BorderCard3DProps> = React.memo(({
                 triggerTapFeedback();
                 onBuy(border);
               }}
-              className="w-full h-8.5 px-2 rounded-xl border border-black/15 border-b-[3px] bg-[#F3F4F6] hover:bg-[#E5E7EB] text-[#111113] text-[12px] font-bold flex items-center justify-center gap-1.5 tabular-nums active:translate-y-0.5 disabled:opacity-50 transition-all shadow-sm"
+              className="w-full h-9 px-2 rounded-full border border-black/10 bg-white/90 hover:bg-white text-[#111113] text-[12px] font-bold flex items-center justify-center gap-1.5 tabular-nums active:scale-[0.97] disabled:opacity-50 transition-all shadow-sm"
             >
               <Coins className="w-3.5 h-3.5 text-[#D97706] shrink-0" strokeWidth={1.75} />
               <span>
-                {isBusy ? 'Membeli...' : `Beli - ${formatNumber(border.price_coins)} Coin`}
+                {isBusy ? 'Membeli...' : `Beli - ${formatNumber(border.price_coins)}`}
               </span>
             </button>
           )}
@@ -624,14 +624,18 @@ export const BordersView: React.FC<BordersViewProps> = ({
 
       {/* Tabs: Koleksi Border (+ small 'arsip' on right for Owner Faiz) | Toko Border */}
       <div className="px-3 pt-1.5 pb-1.5">
-        <div className="p-1.5 rounded-[18px] nz-segmented-track flex items-center gap-1.5">
+        <div className="p-1 rounded-full nz-segmented-track flex items-center gap-1">
           <button
             type="button"
             onClick={() => setActiveTab('koleksi')}
-            className={`flex-1 h-9 rounded-[13px] text-[12px] font-bold transition-all ${
+            className={`flex-1 h-9 rounded-full text-[12px] font-bold transition-all ${
               activeTab === 'koleksi' ? 'nz-btn-3d' : ''
             }`}
-            style={activeTab !== 'koleksi' ? { color: 'var(--nz-text-muted)' } : undefined}
+            style={
+              activeTab === 'koleksi'
+                ? { background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }
+                : { color: 'var(--nz-text-muted)' }
+            }
           >
             Koleksi Border
           </button>
@@ -643,7 +647,7 @@ export const BordersView: React.FC<BordersViewProps> = ({
                 setActiveTab('arsip');
                 setConfirmWipeId(null);
               }}
-              className={`h-9 px-2.5 rounded-[12px] text-[11px] font-bold transition-all inline-flex items-center gap-1 shrink-0 ${
+              className={`h-9 px-3 rounded-full text-[11px] font-bold transition-all inline-flex items-center gap-1 shrink-0 ${
                 activeTab === 'arsip' ? 'nz-btn-3d-soft' : ''
               }`}
               style={
@@ -671,10 +675,14 @@ export const BordersView: React.FC<BordersViewProps> = ({
                 setSelectedCategory('Semua');
               }
             }}
-            className={`flex-1 h-9 rounded-[13px] text-[12px] font-bold transition-all ${
+            className={`flex-1 h-9 rounded-full text-[12px] font-bold transition-all ${
               activeTab === 'toko' ? 'nz-btn-3d' : ''
             }`}
-            style={activeTab !== 'toko' ? { color: 'var(--nz-text-muted)' } : undefined}
+            style={
+              activeTab === 'toko'
+                ? { background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }
+                : { color: 'var(--nz-text-muted)' }
+            }
           >
             Toko Border
           </button>
@@ -684,8 +692,8 @@ export const BordersView: React.FC<BordersViewProps> = ({
       {/* Category Filter Strip (hidden inside Owner archive tab) */}
       {activeTab !== 'arsip' && (
         <div
-          className="px-4 py-2.5 border-b flex items-center gap-1.5 overflow-x-auto no-scrollbar"
-          style={{ borderColor: 'var(--nz-border)' }}
+          className="px-4 py-2 border-b flex items-center gap-1.5 overflow-x-auto no-scrollbar"
+          style={{ borderColor: 'color-mix(in srgb, var(--nz-border) 55%, transparent)' }}
         >
           {CATEGORIES.map((cat) => {
             if (cat === 'OWNER' && !currentUser.is_owner) return null;
@@ -695,10 +703,14 @@ export const BordersView: React.FC<BordersViewProps> = ({
                 key={cat}
                 type="button"
                 onClick={() => setSelectedCategory(cat)}
-                className={`h-7.5 px-3 rounded-[11px] text-[11.5px] font-bold whitespace-nowrap shrink-0 transition-all ${
-                  active ? 'nz-btn-3d' : 'nz-btn-3d-soft'
+                className={`h-7.5 px-3 rounded-full text-[11.5px] font-semibold whitespace-nowrap shrink-0 transition-all nz-press ${
+                  active ? 'nz-btn-3d font-bold' : 'hover:bg-white/5'
                 }`}
-                style={!active ? { color: 'var(--nz-text-muted)' } : undefined}
+                style={
+                  active
+                    ? { background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }
+                    : { color: 'var(--nz-text-muted)' }
+                }
               >
                 {cat}
               </button>
@@ -727,8 +739,7 @@ export const BordersView: React.FC<BordersViewProps> = ({
                 return (
                   <div
                     key={b.id}
-                    className="p-3 rounded-2xl border flex items-center justify-between gap-2.5"
-                    style={{ background: 'var(--nz-card)', borderColor: 'var(--nz-border)' }}
+                    className="p-3.5 rounded-[22px] nz-surface-card flex items-center justify-between gap-2.5"
                   >
                     <div className="flex items-center gap-2.5 min-w-0 flex-1">
                       <BorderEffectStage visual={visual} paused>
@@ -749,7 +760,7 @@ export const BordersView: React.FC<BordersViewProps> = ({
                         type="button"
                         disabled={isBusyArch}
                         onClick={() => void handleRestoreBorder(b)}
-                        className="h-8 px-2.5 rounded-xl text-[11px] font-bold flex items-center gap-1 disabled:opacity-50"
+                        className="h-8.5 px-3 rounded-full nz-btn-3d text-[11px] font-bold flex items-center gap-1 disabled:opacity-50"
                         style={{ background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }}
                       >
                         <Eye className="w-3.5 h-3.5" />
@@ -760,7 +771,7 @@ export const BordersView: React.FC<BordersViewProps> = ({
                           type="button"
                           disabled={isBusyArch}
                           onClick={() => void handleWipeBorderForever(b)}
-                          className="h-8 px-2.5 rounded-xl bg-[#FF453A] text-white text-[11px] font-bold disabled:opacity-50"
+                          className="h-8.5 px-3 rounded-full bg-[#FF453A] text-white text-[11px] font-bold disabled:opacity-50"
                         >
                           Yakin?
                         </button>
@@ -769,7 +780,7 @@ export const BordersView: React.FC<BordersViewProps> = ({
                           type="button"
                           disabled={isBusyArch}
                           onClick={() => setConfirmWipeId(b.id)}
-                          className="w-8 h-8 rounded-xl border border-[#FF453A]/35 bg-[#FF453A]/10 text-[#FF453A] flex items-center justify-center disabled:opacity-50"
+                          className="w-8.5 h-8.5 rounded-full border border-[#FF453A]/35 bg-[#FF453A]/10 text-[#FF453A] flex items-center justify-center disabled:opacity-50"
                           aria-label={`Hapus selamanya ${b.name}`}
                           title="Hapus Selamanya"
                         >
@@ -840,12 +851,11 @@ export const BordersView: React.FC<BordersViewProps> = ({
         const isArchiving = archiveBusyId === inspectedBorder.id;
         return (
           <div
-            className="fixed inset-0 z-[90] bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+            className="fixed inset-0 z-[90] bg-black/75 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4"
             onClick={() => setInspectedBorder(null)}
           >
             <div
-              className="w-full max-w-[400px] rounded-t-[24px] sm:rounded-[24px] border p-5 flex flex-col items-center text-center gap-4 nz-sheet-enter"
-              style={{ background: 'var(--nz-modal-bg)', borderColor: 'var(--nz-border)' }}
+              className="w-full max-w-[400px] rounded-t-[28px] sm:rounded-[28px] nz-surface-card p-5 flex flex-col items-center text-center gap-4 nz-sheet-enter"
               onClick={(e) => e.stopPropagation()}
             >
               <div className="w-full flex items-center justify-between">
@@ -855,8 +865,8 @@ export const BordersView: React.FC<BordersViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setInspectedBorder(null)}
-                  className="w-8 h-8 rounded-full flex items-center justify-center"
-                  style={{ background: 'var(--nz-elevated)', color: 'var(--nz-text-muted)' }}
+                  className="w-9 h-9 rounded-full nz-btn-3d-soft flex items-center justify-center"
+                  style={{ color: 'var(--nz-text-muted)' }}
                   aria-label="Tutup"
                 >
                   <X className="w-4 h-4" />
@@ -885,7 +895,7 @@ export const BordersView: React.FC<BordersViewProps> = ({
                       await handleEquip(inspectedBorder);
                       setInspectedBorder(null);
                     }}
-                    className="w-full h-11 rounded-xl text-[13px] font-bold flex items-center justify-center gap-1.5 nz-press disabled:opacity-50"
+                    className="w-full h-11 rounded-full nz-btn-3d text-[13px] font-bold flex items-center justify-center gap-1.5 disabled:opacity-50"
                     style={{ background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }}
                   >
                     <Crown className="w-4 h-4 text-[#FFD60A]" />
@@ -897,7 +907,7 @@ export const BordersView: React.FC<BordersViewProps> = ({
                   type="button"
                   disabled={isArchiving}
                   onClick={() => void handleArchiveBorder(inspectedBorder)}
-                  className="w-full h-11 rounded-xl border border-[#FF453A]/45 bg-[#FF453A]/12 text-[#FF453A] text-[13px] font-bold flex items-center justify-center gap-1.5 nz-press disabled:opacity-50"
+                  className="w-full h-11 rounded-full border border-[#FF453A]/45 bg-[#FF453A]/12 text-[#FF453A] text-[13px] font-bold flex items-center justify-center gap-1.5 nz-press disabled:opacity-50"
                 >
                   <Trash2 className="w-4 h-4" />
                   <span>{isArchiving ? 'Menghapus...' : 'Hapus Permanen'}</span>
@@ -911,8 +921,8 @@ export const BordersView: React.FC<BordersViewProps> = ({
       {/* Toast Notification */}
       {toast && (
         <div
-          className="fixed bottom-20 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-xl border text-[12.5px] font-medium shadow-lg"
-          style={{ background: 'var(--nz-modal-bg)', borderColor: 'var(--nz-border)' }}
+          className="fixed bottom-20 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-full nz-glass-bar border text-[12.5px] font-semibold shadow-lg"
+          style={{ borderColor: 'var(--nz-border)' }}
         >
           <span style={{ color: toast.type === 'err' ? '#FF453A' : 'var(--nz-text)' }}>
             {toast.text}

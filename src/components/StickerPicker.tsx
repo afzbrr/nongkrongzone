@@ -79,135 +79,253 @@ function drawRoundedRectPath(
   ctx.closePath();
 }
 
+function readFileAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(new Error('Gagal membaca file gambar'));
+    reader.readAsDataURL(file);
+  });
+}
+
+function loadHtmlImage(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const el = new Image();
+    if (/^https?:\/\//i.test(src)) {
+      el.crossOrigin = 'anonymous';
+    }
+    el.onload = async () => {
+      try {
+        if (typeof el.decode === 'function') {
+          await el.decode().catch(() => {});
+        }
+      } catch {
+        // ignore decode error if already loaded
+      }
+      resolve(el);
+    };
+    el.onerror = () => reject(new Error('Gagal memproses gambar stiker'));
+    el.src = src;
+  });
+}
+
+async function decodeStickerSource(
+  file: File | null,
+  imageSrc: string
+): Promise<{
+  source: CanvasImageSource;
+  width: number;
+  height: number;
+  cleanup: () => void;
+}> {
+  if (file && typeof createImageBitmap === 'function') {
+    try {
+      const bitmap = await createImageBitmap(file);
+      return {
+        source: bitmap,
+        width: bitmap.width || 512,
+        height: bitmap.height || 512,
+        cleanup: () => {
+          try {
+            bitmap.close();
+          } catch {
+            // ignore
+          }
+        },
+      };
+    } catch {
+      // Fallback to HTMLImageElement below
+    }
+  }
+
+  let img: HTMLImageElement | null = null;
+  if (file) {
+    try {
+      const dataUrl = await readFileAsDataUrl(file);
+      img = await loadHtmlImage(dataUrl);
+    } catch {
+      img = null;
+    }
+  }
+  if (!img && imageSrc) {
+    img = await loadHtmlImage(imageSrc);
+  }
+  if (!img) {
+    throw new Error('Gagal memproses gambar stiker');
+  }
+  return {
+    source: img,
+    width: img.naturalWidth || img.width || 512,
+    height: img.naturalHeight || img.height || 512,
+    cleanup: () => {},
+  };
+}
+
+function canvasToBlobSafe(
+  canvas: HTMLCanvasElement,
+  mimeType: string,
+  quality?: number
+): Promise<Blob | null> {
+  return new Promise((resolve) => {
+    try {
+      canvas.toBlob(
+        (b) => {
+          if (b) {
+            resolve(b);
+            return;
+          }
+          try {
+            const dataUrl = canvas.toDataURL(mimeType, quality);
+            const parts = dataUrl.split(',');
+            if (parts.length === 2) {
+              const bin = atob(parts[1]);
+              const bytes = new Uint8Array(bin.length);
+              for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+              resolve(new Blob([bytes], { type: mimeType }));
+              return;
+            }
+          } catch {
+            // ignore
+          }
+          resolve(null);
+        },
+        mimeType,
+        quality
+      );
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
 async function renderStickerCanvasBlob(params: {
+  file: File | null;
   imageSrc: string;
   shape: StickerShape;
   whiteOutline: boolean;
   captionText: string;
 }): Promise<File> {
-  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-    const el = new Image();
-    el.crossOrigin = 'anonymous';
-    el.onload = () => resolve(el);
-    el.onerror = () => reject(new Error('Gagal memproses gambar stiker'));
-    el.src = params.imageSrc;
-  });
+  const decoded = await decodeStickerSource(params.file, params.imageSrc);
 
-  const size = 512;
-  const pad = params.whiteOutline ? 24 : 10;
-  const boxSize = size - pad * 2;
+  try {
+    const size = 384;
+    const pad = params.whiteOutline ? 18 : 8;
+    const boxSize = size - pad * 2;
 
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) throw new Error('Canvas tidak didukung browser');
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('Canvas tidak didukung browser');
 
-  ctx.clearRect(0, 0, size, size);
+    ctx.clearRect(0, 0, size, size);
 
-  const iw = img.naturalWidth || img.width || 512;
-  const ih = img.naturalHeight || img.height || 512;
+    const iw = decoded.width || size;
+    const ih = decoded.height || size;
 
-  // Compute draw rect
-  let dw = boxSize;
-  let dh = boxSize;
-  let dx = pad;
-  let dy = pad;
+    let dw = boxSize;
+    let dh = boxSize;
+    let dx = pad;
+    let dy = pad;
 
-  if (params.shape === 'free') {
-    const scale = Math.min(boxSize / iw, boxSize / ih);
-    dw = iw * scale;
-    dh = ih * scale;
-    dx = (size - dw) / 2;
-    dy = (size - dh) / 2;
-  } else {
-    const scale = Math.max(boxSize / iw, boxSize / ih);
-    dw = iw * scale;
-    dh = ih * scale;
-    dx = (size - dw) / 2;
-    dy = (size - dh) / 2;
-  }
+    if (params.shape === 'free') {
+      const scale = Math.min(boxSize / iw, boxSize / ih);
+      dw = iw * scale;
+      dh = ih * scale;
+      dx = (size - dw) / 2;
+      dy = (size - dh) / 2;
+    } else {
+      const scale = Math.max(boxSize / iw, boxSize / ih);
+      dw = iw * scale;
+      dh = ih * scale;
+      dx = (size - dw) / 2;
+      dy = (size - dh) / 2;
+    }
 
-  // Draw offscreen clipped artwork first so white outline works even for transparent PNGs
-  const artCanvas = document.createElement('canvas');
-  artCanvas.width = size;
-  artCanvas.height = size;
-  const artCtx = artCanvas.getContext('2d');
-  if (!artCtx) throw new Error('Canvas tidak didukung browser');
+    const artCanvas = document.createElement('canvas');
+    artCanvas.width = size;
+    artCanvas.height = size;
+    const artCtx = artCanvas.getContext('2d');
+    if (!artCtx) throw new Error('Canvas tidak didukung browser');
 
-  artCtx.save();
-  if (params.shape === 'circle') {
-    artCtx.beginPath();
-    artCtx.arc(size / 2, size / 2, boxSize / 2, 0, Math.PI * 2);
-    artCtx.closePath();
-    artCtx.clip();
-  } else if (params.shape === 'rounded') {
-    drawRoundedRectPath(artCtx, pad, pad, boxSize, boxSize, 74);
-    artCtx.clip();
-  }
-  artCtx.drawImage(img, dx, dy, dw, dh);
-  artCtx.restore();
+    artCtx.save();
+    if (params.shape === 'circle') {
+      artCtx.beginPath();
+      artCtx.arc(size / 2, size / 2, boxSize / 2, 0, Math.PI * 2);
+      artCtx.closePath();
+      artCtx.clip();
+    } else if (params.shape === 'rounded') {
+      drawRoundedRectPath(artCtx, pad, pad, boxSize, boxSize, 56);
+      artCtx.clip();
+    }
+    artCtx.drawImage(decoded.source, dx, dy, dw, dh);
+    artCtx.restore();
 
-  if (params.whiteOutline) {
-    // Classic WhatsApp die-cut white sticker border using multi-angle silhouette stamps
-    const outlineCanvas = document.createElement('canvas');
-    outlineCanvas.width = size;
-    outlineCanvas.height = size;
-    const oCtx = outlineCanvas.getContext('2d');
-    if (oCtx) {
-      const r = 13;
-      for (let angle = 0; angle < Math.PI * 2; angle += Math.PI / 10) {
-        oCtx.drawImage(artCanvas, Math.cos(angle) * r, Math.sin(angle) * r);
+    if (params.whiteOutline) {
+      // Fast 12-angle die-cut white WhatsApp sticker outline (smooth & lag-free on mobile)
+      const outlineCanvas = document.createElement('canvas');
+      outlineCanvas.width = size;
+      outlineCanvas.height = size;
+      const oCtx = outlineCanvas.getContext('2d');
+      if (oCtx) {
+        const r = 10;
+        for (let i = 0; i < 12; i++) {
+          const angle = (i * Math.PI * 2) / 12;
+          oCtx.drawImage(artCanvas, Math.cos(angle) * r, Math.sin(angle) * r);
+        }
+        oCtx.globalCompositeOperation = 'source-in';
+        oCtx.fillStyle = '#FFFFFF';
+        oCtx.fillRect(0, 0, size, size);
+
+        ctx.save();
+        ctx.shadowColor = 'rgba(0, 0, 0, 0.3)';
+        ctx.shadowBlur = 9;
+        ctx.shadowOffsetY = 4;
+        ctx.drawImage(outlineCanvas, 0, 0);
+        ctx.restore();
       }
-      oCtx.globalCompositeOperation = 'source-in';
-      oCtx.fillStyle = '#FFFFFF';
-      oCtx.fillRect(0, 0, size, size);
-
+    } else {
       ctx.save();
-      ctx.shadowColor = 'rgba(0, 0, 0, 0.34)';
-      ctx.shadowBlur = 12;
-      ctx.shadowOffsetY = 5;
-      ctx.drawImage(outlineCanvas, 0, 0);
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.24)';
+      ctx.shadowBlur = 8;
+      ctx.shadowOffsetY = 3;
+      ctx.drawImage(artCanvas, 0, 0);
       ctx.restore();
     }
-  } else {
-    ctx.save();
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.28)';
-    ctx.shadowBlur = 10;
-    ctx.shadowOffsetY = 4;
+
     ctx.drawImage(artCanvas, 0, 0);
-    ctx.restore();
+
+    const trimmedCaption = params.captionText.trim();
+    if (trimmedCaption) {
+      ctx.save();
+      ctx.font = '900 42px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'bottom';
+      ctx.lineJoin = 'round';
+      ctx.lineWidth = 9;
+      ctx.strokeStyle = '#111827';
+      ctx.strokeText(trimmedCaption, size / 2, size - 18, size - 44);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillText(trimmedCaption, size / 2, size - 18, size - 44);
+      ctx.restore();
+    }
+
+    let blob = await canvasToBlobSafe(canvas, 'image/webp', 0.9);
+    let outExt = 'webp';
+    let outMime = 'image/webp';
+    if (!blob || blob.size === 0) {
+      blob = await canvasToBlobSafe(canvas, 'image/png');
+      outExt = 'png';
+      outMime = 'image/png';
+    }
+    if (!blob) {
+      throw new Error('Gagal mengonversi gambar stiker');
+    }
+
+    return new File([blob], `sticker-${Date.now()}.${outExt}`, { type: outMime });
+  } finally {
+    decoded.cleanup();
   }
-
-  ctx.drawImage(artCanvas, 0, 0);
-
-  const trimmedCaption = params.captionText.trim();
-  if (trimmedCaption) {
-    ctx.save();
-    ctx.font = '900 54px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'bottom';
-    ctx.lineJoin = 'round';
-    ctx.lineWidth = 12;
-    ctx.strokeStyle = '#111827';
-    ctx.strokeText(trimmedCaption, size / 2, size - 24, size - 56);
-    ctx.fillStyle = '#FFFFFF';
-    ctx.fillText(trimmedCaption, size / 2, size - 24, size - 56);
-    ctx.restore();
-  }
-
-  const blob = await new Promise<Blob>((resolve, reject) => {
-    canvas.toBlob(
-      (b) => {
-        if (b) resolve(b);
-        else reject(new Error('Gagal mengonversi gambar stiker'));
-      },
-      'image/png',
-      0.95
-    );
-  });
-
-  return new File([blob], `sticker-${Date.now()}.png`, { type: 'image/png' });
 }
 
 interface StickerCreatorModalProps {
@@ -249,22 +367,43 @@ export const StickerCreatorModal: React.FC<StickerCreatorModalProps> = ({
 
   useEffect(() => {
     return () => {
-      if (previewUrl) URL.revokeObjectURL(previewUrl);
+      if (previewUrl && previewUrl.startsWith('blob:')) {
+        URL.revokeObjectURL(previewUrl);
+      }
     };
   }, [previewUrl]);
 
-  const handlePickFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handlePickFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
-    if (!file.type.startsWith('image/')) {
+    const isValidImage =
+      file.type.startsWith('image/') ||
+      /\.(png|jpe?g|webp|gif|heic|heif|bmp|avif)$/i.test(file.name);
+    if (!isValidImage) {
       setError('Pilih file gambar (PNG, JPG, WebP, atau GIF)');
       return;
     }
-    if (previewUrl) URL.revokeObjectURL(previewUrl);
-    setSelectedFile(file);
-    setPreviewUrl(URL.createObjectURL(file));
     setError(null);
+    setSelectedFile(file);
+
+    try {
+      if (file.size <= 3_500_000) {
+        const dataUrl = await readFileAsDataUrl(file);
+        if (previewUrl && previewUrl.startsWith('blob:')) {
+          URL.revokeObjectURL(previewUrl);
+        }
+        setPreviewUrl(dataUrl);
+        return;
+      }
+    } catch {
+      // fallback to object URL
+    }
+
+    if (previewUrl && previewUrl.startsWith('blob:')) {
+      URL.revokeObjectURL(previewUrl);
+    }
+    setPreviewUrl(URL.createObjectURL(file));
   };
 
   const handleSave = async () => {
@@ -274,12 +413,22 @@ export const StickerCreatorModal: React.FC<StickerCreatorModalProps> = ({
     try {
       let uploadTarget: File = selectedFile;
       if (!(isAnimatedCandidate && keepAnimation)) {
-        uploadTarget = await renderStickerCanvasBlob({
-          imageSrc: previewUrl,
-          shape,
-          whiteOutline,
-          captionText,
-        });
+        try {
+          uploadTarget = await renderStickerCanvasBlob({
+            file: selectedFile,
+            imageSrc: previewUrl,
+            shape,
+            whiteOutline,
+            captionText,
+          });
+        } catch (renderErr) {
+          // Graceful fallback: if WebView cannot canvas-decode exotic image format, upload the original image directly
+          if (selectedFile.size <= 15_000_000) {
+            uploadTarget = selectedFile;
+          } else {
+            throw renderErr;
+          }
+        }
       }
       const up = await uploadMediaFile(uploadTarget);
       const cleanName =
@@ -305,16 +454,16 @@ export const StickerCreatorModal: React.FC<StickerCreatorModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-[90] bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+      className="fixed inset-0 z-[90] bg-black/75 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-[440px] max-h-[92dvh] rounded-t-[26px] sm:rounded-[26px] border overflow-hidden flex flex-col nz-sheet-enter shadow-2xl"
-        style={{ background: 'var(--nz-modal-bg)', borderColor: 'var(--nz-border)', color: 'var(--nz-text)' }}
+        className="w-full max-w-[440px] max-h-[92dvh] rounded-t-[28px] sm:rounded-[28px] nz-surface-card overflow-hidden flex flex-col nz-sheet-enter shadow-2xl"
+        style={{ color: 'var(--nz-text)' }}
         onClick={(e) => e.stopPropagation()}
       >
         <div
-          className="px-4 h-13 border-b flex items-center justify-between shrink-0"
+          className="px-4 h-13 border-b flex items-center justify-between shrink-0 nz-glass-bar"
           style={{ borderColor: 'var(--nz-border)' }}
         >
           <div className="flex items-center gap-2">
@@ -324,7 +473,7 @@ export const StickerCreatorModal: React.FC<StickerCreatorModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="w-9 h-9 rounded-[12px] nz-btn-3d-soft flex items-center justify-center"
+            className="w-8.5 h-8.5 rounded-full nz-card-soft flex items-center justify-center"
             style={{ color: 'var(--nz-text-muted)' }}
             aria-label="Tutup pembuat stiker"
           >
@@ -345,7 +494,7 @@ export const StickerCreatorModal: React.FC<StickerCreatorModalProps> = ({
           <button
             type="button"
             onClick={() => fileRef.current?.click()}
-            className="w-full h-52 rounded-[20px] border border-b-[3px] flex flex-col items-center justify-center gap-2 relative overflow-hidden group transition-transform active:scale-[0.99]"
+            className="w-full h-52 rounded-[22px] border flex flex-col items-center justify-center gap-2 relative overflow-hidden group transition-transform active:scale-[0.99]"
             style={{
               borderColor: 'var(--nz-border)',
               backgroundColor: 'var(--nz-card)',
@@ -442,7 +591,7 @@ export const StickerCreatorModal: React.FC<StickerCreatorModalProps> = ({
                       key={opt.id}
                       type="button"
                       onClick={() => setShape(opt.id)}
-                      className={`h-8.5 rounded-[12px] text-[11.5px] font-bold ${
+                      className={`h-8.5 rounded-full text-[11.5px] font-bold ${
                         shape === opt.id ? 'nz-btn-3d' : 'nz-btn-3d-soft'
                       }`}
                       style={shape !== opt.id ? { color: 'var(--nz-text-muted)' } : undefined}
@@ -457,7 +606,7 @@ export const StickerCreatorModal: React.FC<StickerCreatorModalProps> = ({
                 <button
                   type="button"
                   onClick={() => setWhiteOutline((v) => !v)}
-                  className={`flex-1 h-9 px-3 rounded-[12px] text-[12px] font-bold flex items-center justify-center gap-1.5 ${
+                  className={`flex-1 h-9 px-3 rounded-full text-[12px] font-bold flex items-center justify-center gap-1.5 ${
                     whiteOutline ? 'nz-btn-3d' : 'nz-btn-3d-soft'
                   }`}
                   style={!whiteOutline ? { color: 'var(--nz-text-muted)' } : undefined}
@@ -468,10 +617,7 @@ export const StickerCreatorModal: React.FC<StickerCreatorModalProps> = ({
               </div>
 
               <div className="flex items-center gap-2">
-                <div
-                  className="flex-1 h-10 px-3 rounded-[14px] border flex items-center gap-2"
-                  style={{ background: 'var(--nz-card)', borderColor: 'var(--nz-border)' }}
-                >
+                <div className="flex-1 h-10 px-4 rounded-full nz-card-soft flex items-center gap-2">
                   <Type className="w-4 h-4 shrink-0" style={{ color: 'var(--nz-text-muted)' }} />
                   <input
                     type="text"
@@ -496,8 +642,8 @@ export const StickerCreatorModal: React.FC<StickerCreatorModalProps> = ({
                 value={categoryName}
                 onChange={(e) => setCategoryName(e.target.value.slice(0, 36))}
                 placeholder="Namai kategori (misal: Stiker Random, Stiker Kpop, Stiker Lucu)..."
-                className="h-10 px-3 rounded-[14px] border text-[12.5px] focus:outline-none"
-                style={{ background: 'var(--nz-card)', borderColor: 'var(--nz-border)', color: 'var(--nz-text)' }}
+                className="h-10 px-4 rounded-full nz-card-soft text-[12.5px] focus:outline-none"
+                style={{ color: 'var(--nz-text)' }}
               />
               {existingCategories.length > 0 && (
                 <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
@@ -508,7 +654,7 @@ export const StickerCreatorModal: React.FC<StickerCreatorModalProps> = ({
                         key={cat}
                         type="button"
                         onClick={() => setCategoryName(cat)}
-                        className={`h-7 px-2.5 rounded-[10px] text-[11px] font-bold transition-transform active:scale-95 ${
+                        className={`h-7.5 px-3 rounded-full text-[11px] font-bold transition-transform active:scale-95 ${
                           selected ? 'nz-btn-3d' : 'nz-btn-3d-soft'
                         }`}
                         style={!selected ? { color: 'var(--nz-text-muted)' } : undefined}
@@ -521,10 +667,7 @@ export const StickerCreatorModal: React.FC<StickerCreatorModalProps> = ({
               )}
             </div>
           ) : (
-            <div
-              className="px-3 py-2 rounded-[14px] border flex items-center justify-between gap-2 text-[11.5px]"
-              style={{ background: 'var(--nz-card)', borderColor: 'var(--nz-border)' }}
-            >
+            <div className="px-4 py-2.5 rounded-full nz-card-soft flex items-center justify-between gap-2 text-[11.5px]">
               <span style={{ color: 'var(--nz-text-muted)' }}>Kategori Stiker</span>
               <span className="font-bold" style={{ color: 'var(--nz-accent-text)' }}>
                 Stiker Buatan Kamu
@@ -537,8 +680,8 @@ export const StickerCreatorModal: React.FC<StickerCreatorModalProps> = ({
             value={stickerName}
             onChange={(e) => setStickerName(e.target.value.slice(0, 48))}
             placeholder="Nama stiker (opsional, misal: Ngakak / Semangat)..."
-            className="h-10 px-3 rounded-[14px] border text-[12.5px] focus:outline-none"
-            style={{ background: 'var(--nz-card)', borderColor: 'var(--nz-border)', color: 'var(--nz-text)' }}
+            className="h-10 px-4 rounded-full nz-card-soft text-[12.5px] focus:outline-none"
+            style={{ color: 'var(--nz-text)' }}
           />
 
           {error && <p className="text-[12px] text-[#FF453A] font-medium">{error}</p>}
@@ -547,7 +690,7 @@ export const StickerCreatorModal: React.FC<StickerCreatorModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="flex-1 h-10.5 rounded-[14px] nz-btn-3d-soft text-[13px] font-bold"
+              className="flex-1 h-10.5 rounded-full nz-btn-3d-soft text-[13px] font-bold"
               style={{ color: 'var(--nz-text-muted)' }}
             >
               Batal
@@ -556,7 +699,7 @@ export const StickerCreatorModal: React.FC<StickerCreatorModalProps> = ({
               type="button"
               disabled={!selectedFile || saving}
               onClick={handleSave}
-              className="flex-[1.5] h-10.5 rounded-[14px] nz-btn-3d text-[13px] font-bold flex items-center justify-center gap-1.5 disabled:opacity-45"
+              className="flex-[1.5] h-10.5 rounded-full nz-btn-3d text-[13px] font-bold flex items-center justify-center gap-1.5 disabled:opacity-45"
             >
               {saving ? (
                 <>
@@ -707,16 +850,12 @@ export const StickerPicker: React.FC<StickerPickerProps> = ({
   return (
     <>
       <div
-        className="w-full rounded-[20px] border overflow-hidden flex flex-col shadow-xl nz-card-soft"
-        style={{
-          background: 'var(--nz-modal-bg)',
-          borderColor: 'var(--nz-border)',
-          color: 'var(--nz-text)',
-        }}
+        className="w-full rounded-[22px] nz-surface-card overflow-hidden flex flex-col shadow-xl"
+        style={{ color: 'var(--nz-text)' }}
       >
         {/* Top WhatsApp-like Sticker Pack / Category Tabs */}
         <div
-          className="px-2 py-1.5 border-b flex items-center justify-between gap-1"
+          className="px-2.5 py-2 border-b flex items-center justify-between gap-1"
           style={{ borderColor: 'var(--nz-border)' }}
         >
           <div className="flex items-center gap-1 flex-1 min-w-0 overflow-x-auto no-scrollbar">
@@ -724,7 +863,7 @@ export const StickerPicker: React.FC<StickerPickerProps> = ({
               <button
                 type="button"
                 onClick={() => setTab('cat:__default__')}
-                className={`h-8 px-2.5 rounded-[11px] text-[11.5px] font-bold flex items-center gap-1 shrink-0 ${
+                className={`h-8 px-3 rounded-full text-[11.5px] font-bold flex items-center gap-1 shrink-0 ${
                   tab === 'cat:__default__' ? 'nz-btn-3d' : 'nz-btn-3d-soft'
                 }`}
                 style={tab !== 'cat:__default__' ? { color: 'var(--nz-text-muted)' } : undefined}
@@ -741,7 +880,7 @@ export const StickerPicker: React.FC<StickerPickerProps> = ({
                     key={key}
                     type="button"
                     onClick={() => setTab(key)}
-                    className={`h-8 px-2.5 rounded-[11px] text-[11.5px] font-bold flex items-center gap-1 shrink-0 whitespace-nowrap ${
+                    className={`h-8 px-3 rounded-full text-[11.5px] font-bold flex items-center gap-1 shrink-0 whitespace-nowrap ${
                       active ? 'nz-btn-3d' : 'nz-btn-3d-soft'
                     }`}
                     style={!active ? { color: 'var(--nz-text-muted)' } : undefined}
@@ -756,7 +895,7 @@ export const StickerPicker: React.FC<StickerPickerProps> = ({
             <button
               type="button"
               onClick={() => setTab('saved')}
-              className={`h-8 px-2.5 rounded-[11px] text-[11.5px] font-bold flex items-center gap-1 shrink-0 whitespace-nowrap ${
+              className={`h-8 px-3 rounded-full text-[11.5px] font-bold flex items-center gap-1 shrink-0 whitespace-nowrap ${
                 tab === 'saved' ? 'nz-btn-3d' : 'nz-btn-3d-soft'
               }`}
               style={tab !== 'saved' ? { color: 'var(--nz-text-muted)' } : undefined}
@@ -771,7 +910,7 @@ export const StickerPicker: React.FC<StickerPickerProps> = ({
             <button
               type="button"
               onClick={() => setTab('mine')}
-              className={`h-8 px-2.5 rounded-[11px] text-[11.5px] font-bold flex items-center gap-1 shrink-0 whitespace-nowrap ${
+              className={`h-8 px-3 rounded-full text-[11.5px] font-bold flex items-center gap-1 shrink-0 whitespace-nowrap ${
                 tab === 'mine' ? 'nz-btn-3d' : 'nz-btn-3d-soft'
               }`}
               style={tab !== 'mine' ? { color: 'var(--nz-text-muted)' } : undefined}
@@ -791,7 +930,7 @@ export const StickerPicker: React.FC<StickerPickerProps> = ({
                 }
                 setCreatorOpen(true);
               }}
-              className="h-8 px-2.5 rounded-[11px] nz-btn-3d text-[11.5px] font-bold flex items-center gap-1"
+              className="h-8 px-3 rounded-full nz-btn-3d text-[11.5px] font-bold flex items-center gap-1"
             >
               <Plus className="w-3.5 h-3.5" strokeWidth={2.4} />
               <span>Bikin</span>
@@ -799,7 +938,7 @@ export const StickerPicker: React.FC<StickerPickerProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="w-8 h-8 rounded-[11px] nz-btn-3d-soft flex items-center justify-center"
+              className="w-8 h-8 rounded-full nz-card-soft flex items-center justify-center"
               style={{ color: 'var(--nz-text-muted)' }}
               aria-label="Tutup pemilih stiker"
             >
@@ -833,7 +972,7 @@ export const StickerPicker: React.FC<StickerPickerProps> = ({
                   }
                   setCreatorOpen(true);
                 }}
-                className="h-8 px-3 rounded-[11px] nz-btn-3d text-[11.5px] font-bold inline-flex items-center gap-1"
+                className="h-8 px-3.5 rounded-full nz-btn-3d text-[11.5px] font-bold inline-flex items-center gap-1"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>Bikin Stiker Sendiri</span>
@@ -863,6 +1002,8 @@ export const StickerPicker: React.FC<StickerPickerProps> = ({
                     <img
                       src={safeImg}
                       alt={stk.name}
+                      loading="lazy"
+                      decoding="async"
                       referrerPolicy="no-referrer"
                       className="w-full h-full object-contain drop-shadow-[0_3px_6px_rgba(0,0,0,0.3)]"
                     />
@@ -906,7 +1047,19 @@ export const StickerPicker: React.FC<StickerPickerProps> = ({
           onCreated={(created) => {
             setCreatorOpen(false);
             setTab('mine');
-            void load(true);
+            setData((prev) => {
+              const next: StickerCollectionsState = {
+                ...prev,
+                myStickers: [created, ...prev.myStickers.filter((s) => s.id !== created.id)],
+                savedStickers: [
+                  created,
+                  ...prev.savedStickers.filter((s) => s.image_url !== created.image_url),
+                ],
+              };
+              cachedStickersState = next;
+              lastStickersFetchAt = Date.now();
+              return next;
+            });
             onSelectSticker(created);
           }}
         />
@@ -996,12 +1149,12 @@ export const StickerPreviewSheet: React.FC<StickerPreviewSheetProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-[95] bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+      className="fixed inset-0 z-[95] bg-black/75 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-[400px] rounded-t-[26px] sm:rounded-[26px] border overflow-hidden nz-sheet-enter shadow-2xl"
-        style={{ background: 'var(--nz-modal-bg)', borderColor: 'var(--nz-border)', color: 'var(--nz-text)' }}
+        className="w-full max-w-[400px] rounded-t-[28px] sm:rounded-[28px] nz-surface-card overflow-hidden nz-sheet-enter shadow-2xl"
+        style={{ color: 'var(--nz-text)' }}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="p-5 flex flex-col items-center text-center gap-3.5">
@@ -1018,7 +1171,7 @@ export const StickerPreviewSheet: React.FC<StickerPreviewSheetProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="w-8 h-8 rounded-[11px] nz-btn-3d-soft flex items-center justify-center"
+              className="w-8 h-8 rounded-full nz-card-soft flex items-center justify-center"
               style={{ color: 'var(--nz-text-muted)' }}
               aria-label="Tutup preview stiker"
             >
@@ -1043,7 +1196,7 @@ export const StickerPreviewSheet: React.FC<StickerPreviewSheetProps> = ({
             type="button"
             disabled={saving}
             onClick={handleToggleSave}
-            className={`w-full h-11 rounded-[15px] text-[13px] font-bold flex items-center justify-center gap-2 disabled:opacity-50 ${
+            className={`w-full h-11 rounded-full text-[13px] font-bold flex items-center justify-center gap-2 disabled:opacity-50 ${
               isSaved ? 'nz-btn-3d-soft' : 'nz-btn-3d'
             }`}
             style={isSaved ? { color: 'var(--nz-accent-text)' } : undefined}
@@ -1067,7 +1220,7 @@ export const StickerPreviewSheet: React.FC<StickerPreviewSheetProps> = ({
                     onClose();
                     onReact();
                   }}
-                  className="flex-1 h-9.5 rounded-[12px] nz-btn-3d-soft text-[12px] font-semibold flex items-center justify-center gap-1"
+                  className="flex-1 h-9.5 rounded-full nz-btn-3d-soft text-[12px] font-semibold flex items-center justify-center gap-1"
                   style={{ color: 'var(--nz-text)' }}
                 >
                   <Smile className="w-3.5 h-3.5" />
@@ -1081,7 +1234,7 @@ export const StickerPreviewSheet: React.FC<StickerPreviewSheetProps> = ({
                     onClose();
                     onReply();
                   }}
-                  className="flex-1 h-9.5 rounded-[12px] nz-btn-3d-soft text-[12px] font-semibold flex items-center justify-center gap-1"
+                  className="flex-1 h-9.5 rounded-full nz-btn-3d-soft text-[12px] font-semibold flex items-center justify-center gap-1"
                   style={{ color: 'var(--nz-text)' }}
                 >
                   <Reply className="w-3.5 h-3.5" />
@@ -1096,7 +1249,7 @@ export const StickerPreviewSheet: React.FC<StickerPreviewSheetProps> = ({
                     if (onDeleteForAll) onDeleteForAll();
                     else if (onDeleteForMe) onDeleteForMe();
                   }}
-                  className="flex-1 h-9.5 rounded-[12px] nz-btn-3d-soft text-[12px] font-semibold text-[#FF453A] flex items-center justify-center gap-1"
+                  className="flex-1 h-9.5 rounded-full nz-btn-3d-soft text-[12px] font-semibold text-[#FF453A] flex items-center justify-center gap-1"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                   <span>{onDeleteForAll ? 'Tarik' : 'Hapus'}</span>

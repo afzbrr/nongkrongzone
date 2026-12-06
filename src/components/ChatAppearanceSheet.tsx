@@ -198,12 +198,12 @@ export const ChatAppearanceSheet: React.FC<ChatAppearanceSheetProps> = ({
         key={t.id}
         type="button"
         onClick={() => applyChange({ ...value, chatThemeId: t.id })}
-        className="rounded-[18px] border p-2.5 text-left flex flex-col gap-2 transition-all nz-press relative overflow-hidden"
+        className="rounded-[20px] nz-card-soft p-2.5 text-left flex flex-col gap-2 transition-all nz-press relative overflow-hidden"
         style={{
           background: selected
             ? 'color-mix(in srgb, var(--nz-elevated) 85%, var(--nz-card))'
-            : 'var(--nz-card)',
-          borderColor: selected ? t.accent : 'var(--nz-border)',
+            : undefined,
+          borderColor: selected ? t.accent : undefined,
           boxShadow: selected ? `0 0 0 1.5px ${t.accent}` : undefined,
         }}
       >
@@ -277,10 +277,9 @@ export const ChatAppearanceSheet: React.FC<ChatAppearanceSheetProps> = ({
             customWallpaperUrl: null,
           })
         }
-        className="rounded-[18px] border overflow-hidden text-left flex flex-col transition-all nz-press"
+        className="rounded-[20px] nz-card-soft overflow-hidden text-left flex flex-col transition-all nz-press"
         style={{
-          background: 'var(--nz-card)',
-          borderColor: selected ? 'var(--nz-accent)' : 'var(--nz-border)',
+          borderColor: selected ? 'var(--nz-accent)' : undefined,
           boxShadow: selected ? '0 0 0 1.5px var(--nz-accent)' : undefined,
         }}
       >
@@ -331,11 +330,8 @@ export const ChatAppearanceSheet: React.FC<ChatAppearanceSheetProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-end sm:items-center justify-center">
-      <div
-        className="w-full max-w-[480px] max-h-[92dvh] border rounded-t-[28px] sm:rounded-[26px] flex flex-col overflow-hidden nz-sheet-enter shadow-2xl"
-        style={{ background: 'var(--nz-modal-bg)', borderColor: 'var(--nz-border)' }}
-      >
+    <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-end sm:items-center justify-center">
+      <div className="w-full max-w-[480px] max-h-[92dvh] rounded-t-[28px] sm:rounded-[28px] nz-surface-card flex flex-col overflow-hidden nz-sheet-enter shadow-2xl">
         {/* Drag Handle */}
         <div className="sm:hidden pt-2.5 pb-1 flex justify-center shrink-0">
           <span
@@ -351,7 +347,7 @@ export const ChatAppearanceSheet: React.FC<ChatAppearanceSheetProps> = ({
         >
           <div className="flex items-center gap-2 min-w-0">
             <span
-              className="w-8 h-8 rounded-[10px] flex items-center justify-center shrink-0"
+              className="w-8.5 h-8.5 rounded-full flex items-center justify-center shrink-0"
               style={{
                 background: 'color-mix(in srgb, var(--nz-accent) 16%, var(--nz-elevated))',
                 color: 'var(--nz-accent-text)',
@@ -379,12 +375,8 @@ export const ChatAppearanceSheet: React.FC<ChatAppearanceSheetProps> = ({
                     wallpaperDim: true,
                   })
                 }
-                className="h-8 px-2.5 rounded-[10px] border text-[11px] font-semibold flex items-center gap-1 nz-press"
-                style={{
-                  background: 'var(--nz-elevated)',
-                  borderColor: 'var(--nz-border)',
-                  color: 'var(--nz-text-muted)',
-                }}
+                className="h-8 px-3 rounded-full nz-card-soft text-[11px] font-semibold flex items-center gap-1 nz-press"
+                style={{ color: 'var(--nz-text-muted)' }}
               >
                 <RotateCcw className="w-3 h-3" />
                 <span>Reset</span>
@@ -393,12 +385,8 @@ export const ChatAppearanceSheet: React.FC<ChatAppearanceSheetProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="w-8 h-8 rounded-[10px] border flex items-center justify-center nz-press"
-              style={{
-                background: 'var(--nz-elevated)',
-                borderColor: 'var(--nz-border)',
-                color: 'var(--nz-text-muted)',
-              }}
+              className="w-8 h-8 rounded-full nz-card-soft flex items-center justify-center nz-press"
+              style={{ color: 'var(--nz-text-muted)' }}
               aria-label="Tutup tampilan chat"
             >
               <X className="w-4 h-4" />
@@ -409,13 +397,7 @@ export const ChatAppearanceSheet: React.FC<ChatAppearanceSheetProps> = ({
         {/* Live Sync Info & Optional Target Switcher */}
         <div className="px-4 pt-2.5 flex flex-col gap-2 shrink-0">
           {tab === 'themes' ? (
-            <div
-              className="px-3 py-2 rounded-[14px] border flex items-center justify-between gap-2 text-[11.5px]"
-              style={{
-                background: 'color-mix(in srgb, var(--nz-elevated) 75%, var(--nz-card))',
-                borderColor: 'var(--nz-border)',
-              }}
-            >
+            <div className="px-3.5 py-2 rounded-[16px] nz-card-soft flex items-center justify-between gap-2 text-[11.5px]">
               <div className="flex items-center gap-2 min-w-0">
                 <Lock className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--nz-accent-text)' }} />
                 <span className="truncate font-medium" style={{ color: 'var(--nz-text)' }}>
@@ -425,7 +407,7 @@ export const ChatAppearanceSheet: React.FC<ChatAppearanceSheetProps> = ({
             </div>
           ) : target ? (
             <div
-              className="px-3 py-2 rounded-[14px] border flex items-center justify-between gap-2 text-[11.5px]"
+              className="px-3.5 py-2 rounded-[16px] border flex items-center justify-between gap-2 text-[11.5px]"
               style={{
                 background: 'color-mix(in srgb, var(--nz-accent) 9%, var(--nz-card))',
                 borderColor: 'color-mix(in srgb, var(--nz-accent) 28%, var(--nz-border))',
@@ -454,12 +436,8 @@ export const ChatAppearanceSheet: React.FC<ChatAppearanceSheetProps> = ({
             </div>
           ) : (
             <div
-              className="px-3 py-2 rounded-[14px] border text-[11.5px]"
-              style={{
-                background: 'var(--nz-card)',
-                borderColor: 'var(--nz-border)',
-                color: 'var(--nz-text-muted)',
-              }}
+              className="px-3.5 py-2 rounded-[16px] nz-card-soft text-[11.5px]"
+              style={{ color: 'var(--nz-text-muted)' }}
             >
               Mulai atau buka salah satu obrolan untuk menyinkronkan wallpaper ke lawan chat atau grup.
             </div>
@@ -474,19 +452,13 @@ export const ChatAppearanceSheet: React.FC<ChatAppearanceSheetProps> = ({
                     key={`${opt.type}:${opt.id}`}
                     type="button"
                     onClick={() => onSwitchTarget(opt)}
-                    className="h-7 px-2.5 rounded-[10px] border text-[11px] font-semibold shrink-0 flex items-center gap-1 nz-press"
+                    className={`h-7.5 px-3 rounded-full text-[11px] font-semibold shrink-0 flex items-center gap-1 nz-press ${
+                      isSelected ? 'nz-btn-3d' : 'nz-card-soft'
+                    }`}
                     style={
-                      isSelected
-                        ? {
-                            background: 'var(--nz-btn-bg)',
-                            color: 'var(--nz-btn-text)',
-                            borderColor: 'transparent',
-                          }
-                        : {
-                            background: 'var(--nz-card)',
-                            borderColor: 'var(--nz-border)',
-                            color: 'var(--nz-text-muted)',
-                          }
+                      !isSelected
+                        ? { color: 'var(--nz-text-muted)' }
+                        : undefined
                     }
                   >
                     {opt.type === 'group' && <Users className="w-3 h-3" />}
@@ -547,19 +519,14 @@ export const ChatAppearanceSheet: React.FC<ChatAppearanceSheetProps> = ({
           )}
 
           {/* Segmented Tabs */}
-          <div
-            className="mt-2.5 grid grid-cols-2 gap-1 p-1 rounded-[14px] border"
-            style={{ background: 'var(--nz-elevated)', borderColor: 'var(--nz-border)' }}
-          >
+          <div className="mt-2.5 grid grid-cols-2 gap-1 p-1 rounded-full nz-segmented-track">
             <button
               type="button"
               onClick={() => setTab('themes')}
-              className="h-9 rounded-[10px] text-[12px] font-bold flex items-center justify-center gap-1.5 transition-all nz-press"
-              style={
-                tab === 'themes'
-                  ? { background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }
-                  : { color: 'var(--nz-text-muted)' }
-              }
+              className={`h-9 rounded-full text-[12px] font-bold flex items-center justify-center gap-1.5 transition-all nz-press ${
+                tab === 'themes' ? 'nz-btn-3d' : ''
+              }`}
+              style={tab !== 'themes' ? { color: 'var(--nz-text-muted)' } : undefined}
             >
               <Sparkles className="w-3.5 h-3.5" />
               <span>Tema Chat (10)</span>
@@ -567,12 +534,10 @@ export const ChatAppearanceSheet: React.FC<ChatAppearanceSheetProps> = ({
             <button
               type="button"
               onClick={() => setTab('wallpapers')}
-              className="h-9 rounded-[10px] text-[12px] font-bold flex items-center justify-center gap-1.5 transition-all nz-press"
-              style={
-                tab === 'wallpapers'
-                  ? { background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }
-                  : { color: 'var(--nz-text-muted)' }
-              }
+              className={`h-9 rounded-full text-[12px] font-bold flex items-center justify-center gap-1.5 transition-all nz-press ${
+                tab === 'wallpapers' ? 'nz-btn-3d' : ''
+              }`}
+              style={tab !== 'wallpapers' ? { color: 'var(--nz-text-muted)' } : undefined}
             >
               <Wallpaper className="w-3.5 h-3.5" />
               <span>Wallpaper + Galeri</span>
@@ -587,12 +552,12 @@ export const ChatAppearanceSheet: React.FC<ChatAppearanceSheetProps> = ({
               <button
                 type="button"
                 onClick={() => applyChange({ ...value, chatThemeId: null })}
-                className="w-full px-3.5 py-2.5 rounded-[16px] border flex items-center justify-between text-left nz-press"
+                className="w-full px-3.5 py-2.5 rounded-[20px] nz-card-soft flex items-center justify-between text-left nz-press"
                 style={{
                   background: !value.chatThemeId
                     ? 'color-mix(in srgb, var(--nz-elevated) 85%, var(--nz-card))'
-                    : 'var(--nz-card)',
-                  borderColor: !value.chatThemeId ? 'var(--nz-accent)' : 'var(--nz-border)',
+                    : undefined,
+                  borderColor: !value.chatThemeId ? 'var(--nz-accent)' : undefined,
                 }}
               >
                 <div>
@@ -653,14 +618,12 @@ export const ChatAppearanceSheet: React.FC<ChatAppearanceSheetProps> = ({
               />
 
               <div
-                className="p-3.5 rounded-[18px] border flex flex-col gap-2.5"
+                className="p-3.5 rounded-[20px] nz-card-soft flex flex-col gap-2.5"
                 style={{
                   background: value.customWallpaperUrl
                     ? 'color-mix(in srgb, var(--nz-accent) 10%, var(--nz-card))'
-                    : 'var(--nz-card)',
-                  borderColor: value.customWallpaperUrl
-                    ? 'var(--nz-accent)'
-                    : 'var(--nz-border)',
+                    : undefined,
+                  borderColor: value.customWallpaperUrl ? 'var(--nz-accent)' : undefined,
                 }}
               >
                 <div className="flex items-center justify-between gap-2">
@@ -679,8 +642,7 @@ export const ChatAppearanceSheet: React.FC<ChatAppearanceSheetProps> = ({
                     type="button"
                     disabled={processingPhoto}
                     onClick={() => galleryInputRef.current?.click()}
-                    className="h-9 px-3.5 rounded-[12px] text-[12px] font-bold flex items-center gap-1.5 shrink-0 disabled:opacity-50 nz-press"
-                    style={{ background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }}
+                    className="h-9 px-4 rounded-full nz-btn-3d text-[12px] font-bold flex items-center gap-1.5 shrink-0 disabled:opacity-50"
                   >
                     <ImagePlus className="w-3.5 h-3.5" />
                     <span>{processingPhoto ? 'Memuat...' : 'Pilih Foto'}</span>
@@ -694,12 +656,8 @@ export const ChatAppearanceSheet: React.FC<ChatAppearanceSheetProps> = ({
                       onClick={() =>
                         applyChange({ ...value, wallpaperDim: !value.wallpaperDim })
                       }
-                      className="h-8 px-3 rounded-[10px] border text-[11.5px] font-semibold flex items-center gap-1.5 nz-press"
-                      style={{
-                        background: 'var(--nz-elevated)',
-                        borderColor: 'var(--nz-border)',
-                        color: 'var(--nz-text)',
-                      }}
+                      className="h-8 px-3.5 rounded-full nz-card-soft text-[11.5px] font-semibold flex items-center gap-1.5 nz-press"
+                      style={{ color: 'var(--nz-text)' }}
                     >
                       {value.wallpaperDim ? (
                         <Moon className="w-3.5 h-3.5 text-[#38BDF8]" />
@@ -716,7 +674,7 @@ export const ChatAppearanceSheet: React.FC<ChatAppearanceSheetProps> = ({
                       onClick={() =>
                         applyChange({ ...value, customWallpaperUrl: null })
                       }
-                      className="h-8 px-3 rounded-[10px] border border-[#FF453A]/35 text-[11.5px] font-semibold text-[#FF453A] flex items-center gap-1 nz-press"
+                      className="h-8 px-3.5 rounded-full border border-[#FF453A]/35 text-[11.5px] font-semibold text-[#FF453A] flex items-center gap-1 nz-press"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                       <span>Hapus Foto</span>
@@ -730,16 +688,16 @@ export const ChatAppearanceSheet: React.FC<ChatAppearanceSheetProps> = ({
                 onClick={() =>
                   applyChange({ ...value, wallpaperId: null, customWallpaperUrl: null })
                 }
-                className="w-full px-3.5 py-2.5 rounded-[16px] border flex items-center justify-between text-left nz-press"
+                className="w-full px-3.5 py-2.5 rounded-[20px] nz-card-soft flex items-center justify-between text-left nz-press"
                 style={{
                   background:
                     !value.wallpaperId && !value.customWallpaperUrl
                       ? 'color-mix(in srgb, var(--nz-elevated) 85%, var(--nz-card))'
-                      : 'var(--nz-card)',
+                      : undefined,
                   borderColor:
                     !value.wallpaperId && !value.customWallpaperUrl
                       ? 'var(--nz-accent)'
-                      : 'var(--nz-border)',
+                      : undefined,
                 }}
               >
                 <div>

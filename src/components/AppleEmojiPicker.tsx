@@ -147,14 +147,11 @@ export const AppleEmojiPicker: React.FC<AppleEmojiPickerProps> = ({
   return (
     <div
       onClick={(e) => e.stopPropagation()}
-      className={`border rounded-[16px] overflow-hidden shadow-2xl flex flex-col ${className}`}
-      style={{
-        background: 'var(--nz-modal-bg)',
-        borderColor: 'var(--nz-border)',
-      }}
+      className={`nz-surface-card rounded-[22px] overflow-hidden shadow-2xl flex flex-col ${className}`}
+      style={{ background: 'var(--nz-modal-bg)' }}
     >
       <div
-        className="px-3 py-2 border-b flex items-center justify-between gap-2"
+        className="px-3.5 py-2 border-b flex items-center justify-between gap-2"
         style={{ borderColor: 'var(--nz-border)' }}
       >
         <div className="flex items-center gap-1.5">
@@ -167,18 +164,18 @@ export const AppleEmojiPicker: React.FC<AppleEmojiPickerProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="w-6 h-6 rounded-full flex items-center justify-center hover:opacity-80"
+            className="w-7 h-7 rounded-full nz-card-soft flex items-center justify-center nz-press"
             style={{ color: 'var(--nz-text-muted)' }}
             aria-label="Tutup pemilih emoji"
           >
-            <X className="w-4 h-4" />
+            <X className="w-3.5 h-3.5" />
           </button>
         )}
       </div>
 
       {/* Category tabs */}
       <div
-        className="px-2 py-1.5 border-b flex items-center gap-1 overflow-x-auto no-scrollbar"
+        className="px-2.5 py-1.5 border-b flex items-center gap-1 overflow-x-auto no-scrollbar"
         style={{ borderColor: 'var(--nz-border)', background: 'var(--nz-card)' }}
       >
         {APPLE_EMOJI_CATEGORIES.map((cat) => {
@@ -189,12 +186,10 @@ export const AppleEmojiPicker: React.FC<AppleEmojiPickerProps> = ({
               type="button"
               onClick={() => setActiveCatId(cat.id)}
               title={cat.label}
-              className="px-2 py-1 rounded-[9px] flex items-center gap-1 text-[11px] font-semibold shrink-0 transition-colors"
-              style={
-                active
-                  ? { background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }
-                  : { color: 'var(--nz-text-muted)' }
-              }
+              className={`px-2.5 py-1 rounded-full flex items-center gap-1 text-[11px] font-semibold shrink-0 transition-colors ${
+                active ? 'nz-btn-3d' : ''
+              }`}
+              style={!active ? { color: 'var(--nz-text-muted)' } : undefined}
             >
               <AppleEmoji emoji={cat.icon} size={15} />
               <span className="hidden sm:inline">{cat.label}</span>
@@ -218,7 +213,7 @@ export const AppleEmojiPicker: React.FC<AppleEmojiPickerProps> = ({
               setRecentVersion((v) => v + 1);
               onSelect(emoji);
             }}
-            className="h-9 rounded-[10px] flex items-center justify-center hover:bg-white/10 active:scale-90 transition-transform"
+            className="h-9 rounded-[12px] flex items-center justify-center hover:bg-white/10 active:scale-90 transition-transform"
           >
             <AppleEmoji emoji={emoji} size={24} />
           </button>

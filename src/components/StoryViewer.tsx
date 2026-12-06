@@ -2,10 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   ChevronLeft,
   ChevronRight,
-  Disc3,
   Eye,
   Music,
-  Play,
   Send,
   Smile,
   Trash2,
@@ -72,10 +70,6 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
   const [muted, setMuted] = useState(false);
   const [autoplayBlocked, setAutoplayBlocked] = useState(false);
   const [songEnded, setSongEnded] = useState(false);
-  const [songProgress, setSongProgress] = useState<{ current: number; duration: number }>({
-    current: 0,
-    duration: 0,
-  });
   const [viewersOpen, setViewersOpen] = useState(false);
   const [viewers, setViewers] = useState<StoryView[]>([]);
   const [reacts, setReacts] = useState<StoryReact[]>([]);
@@ -96,7 +90,6 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
     setViewersOpen(false);
     setAutoplayBlocked(false);
     setSongEnded(false);
-    setSongProgress({ current: 0, duration: 0 });
     onStoryViewed?.(currentStory.id);
     api.viewStory(currentStory.id).catch(() => {});
     api
@@ -193,20 +186,6 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
             playsInline
             preload="auto"
             muted={muted}
-            onLoadedMetadata={(e) => {
-              const dur = e.currentTarget.duration;
-              if (Number.isFinite(dur) && dur > 0) {
-                setSongProgress((prev) => ({ ...prev, duration: dur }));
-              }
-            }}
-            onTimeUpdate={(e) => {
-              const cur = e.currentTarget.currentTime;
-              const dur = e.currentTarget.duration;
-              setSongProgress({
-                current: Number.isFinite(cur) ? cur : 0,
-                duration: Number.isFinite(dur) ? dur : 0,
-              });
-            }}
             onEnded={() => {
               setSongEnded(true);
             }}
@@ -282,6 +261,11 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
                         · {currentStory.song_artist}
                       </span>
                     )}
+                    {(autoplayBlocked || songEnded) && (
+                      <span className="text-[#F4F4F5] font-semibold shrink-0 opacity-90">
+                        · {songEnded ? 'Ulangi' : 'Putar'}
+                      </span>
+                    )}
                   </button>
                 ) : (
                   <span className="text-[11px] text-[#D4D4D8] block truncate">
@@ -328,72 +312,6 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
               </button>
             </div>
           </div>
-
-          {(currentStory.song_title || songUrl) && (
-            <button
-              type="button"
-              onClick={() => {
-                const el = audioRef.current;
-                if (!el || !songUrl) return;
-                if (songEnded || el.ended) {
-                  el.currentTime = 0;
-                  setSongEnded(false);
-                  setMuted(false);
-                  el.muted = false;
-                  el.play()
-                    .then(() => setAutoplayBlocked(false))
-                    .catch(() => {});
-                } else if (autoplayBlocked || el.paused) {
-                  setMuted(false);
-                  el.muted = false;
-                  el.play()
-                    .then(() => setAutoplayBlocked(false))
-                    .catch(() => {});
-                } else {
-                  setMuted((m) => !m);
-                }
-              }}
-              className="mt-2.5 inline-flex items-center gap-2.5 px-2.5 py-2 rounded-[12px] bg-black/55 backdrop-blur-md border border-white/15 text-left text-[#F4F4F5] max-w-full nz-press shadow-lg"
-            >
-              <div className="w-8 h-8 rounded-[7px] overflow-hidden shrink-0 bg-[#1C1C21] flex items-center justify-center border border-white/10">
-                {currentStory.song_cover_url ? (
-                  <img
-                    src={currentStory.song_cover_url}
-                    alt={currentStory.song_title || 'Cover lagu'}
-                    className="w-full h-full object-cover"
-                    referrerPolicy="no-referrer"
-                  />
-                ) : (
-                  <Disc3 className={`w-4 h-4 text-white ${!muted && !autoplayBlocked && !songEnded ? 'animate-spin' : ''}`} />
-                )}
-              </div>
-              <div className="min-w-0">
-                <div className="text-[12px] font-bold text-white truncate leading-tight">
-                  {currentStory.song_title || 'Musik Story'}
-                </div>
-                <div className="text-[10.5px] text-white/75 truncate tabular-nums leading-tight mt-0.5">
-                  {currentStory.song_artist || 'Audio Asli'}
-                  {songProgress.duration > 0
-                    ? ` · ${Math.floor(songProgress.current / 60)}:${String(Math.floor(songProgress.current % 60)).padStart(2, '0')} / ${Math.floor(songProgress.duration / 60)}:${String(Math.floor(songProgress.duration % 60)).padStart(2, '0')}`
-                    : ''}
-                </div>
-              </div>
-              {autoplayBlocked || songEnded ? (
-                <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-white text-black text-[10px] font-bold shrink-0">
-                  <Play className="w-2.5 h-2.5 fill-current" />
-                  <span>{songEnded ? 'Ulangi' : 'Putar'}</span>
-                </span>
-              ) : !muted ? (
-                <span className="flex items-end gap-[2px] h-3.5 px-1 shrink-0" aria-hidden="true">
-                  <span className="w-[2.5px] h-full rounded-full bg-white animate-pulse" />
-                  <span className="w-[2.5px] h-2/3 rounded-full bg-white animate-pulse" />
-                  <span className="w-[2.5px] h-4/5 rounded-full bg-white animate-pulse" />
-                </span>
-              ) : (
-                <VolumeX className="w-3.5 h-3.5 text-white/75 shrink-0" />
-              )}
-            </button>
-          )}
         </div>
 
         {/* Media / Text Canvas — STRICTLY object-contain, max-h-[85vh], NEVER cropped or upscaled */}
@@ -435,7 +353,7 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
           {/* Overlay text ONLY at bottom of media so it never covers the photo/video center */}
           {!isTextOnlyStory && storyText && (
             <div className="absolute bottom-3 inset-x-4 z-20 flex justify-center pointer-events-none">
-              <div className="pointer-events-auto px-3.5 py-2 rounded-[12px] bg-black/60 backdrop-blur-xs text-center max-w-full">
+              <div className="pointer-events-auto px-4 py-2 rounded-[18px] bg-black/55 backdrop-blur-md border border-white/10 text-center max-w-full">
                 <RichCaption
                   text={storyText}
                   isLightSurface={false}
@@ -481,23 +399,23 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
               {reacts.slice(0, 12).map((r) => (
                 <span
                   key={r.id}
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[8px] bg-[#141417] border border-[#232328] text-[12px] shrink-0"
+                  className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white/10 backdrop-blur-md border border-white/15 text-[12px] shrink-0"
                 >
                   <AppleEmoji emoji={r.emoji} size={15} />
-                  <span className="text-[11px] text-[#8E8E93]">@{r.player?.username}</span>
+                  <span className="text-[11px] text-[#D4D4D8]">@{r.player?.username}</span>
                 </span>
               ))}
             </div>
           )}
 
           <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1">
+            <div className="flex items-center gap-1.5">
               {STORY_REACTION_EMOJIS.map((emoji) => (
                 <button
                   key={emoji}
                   type="button"
                   onClick={() => handleReact(emoji)}
-                  className="w-9 h-9 rounded-full bg-[#141417] border border-[#232328] flex items-center justify-center hover:border-[#8B5CF6] active:scale-95 transition-transform"
+                  className="w-9 h-9 rounded-full bg-white/10 backdrop-blur-md border border-white/15 flex items-center justify-center hover:border-[#8B5CF6] active:scale-95 transition-transform"
                 >
                   <AppleEmoji emoji={emoji} size={18} />
                 </button>
@@ -507,9 +425,9 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
             <button
               type="button"
               onClick={() => setViewersOpen(true)}
-              className="h-9 px-3 rounded-full bg-[#141417] border border-[#232328] text-[#F4F4F5] text-[12px] flex items-center gap-1.5 tabular-nums shrink-0"
+              className="h-9 px-3.5 rounded-full bg-white/10 backdrop-blur-md border border-white/15 text-[#F4F4F5] text-[12px] flex items-center gap-1.5 tabular-nums shrink-0"
             >
-              <Eye className="w-3.5 h-3.5 text-[#8E8E93]" strokeWidth={1.5} />
+              <Eye className="w-3.5 h-3.5 text-[#D4D4D8]" strokeWidth={1.5} />
               <span>{viewers.length}</span>
             </button>
           </div>
@@ -526,7 +444,7 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
                 <button
                   type="button"
                   onClick={() => setReplyEmojiOpen((v) => !v)}
-                  className="w-9 h-9 rounded-full bg-[#141417] border border-[#232328] text-[#D4D4D8] flex items-center justify-center shrink-0 hover:border-[#8B5CF6]"
+                  className="w-9 h-9 rounded-full bg-white/10 backdrop-blur-md border border-white/15 text-[#E5E5EA] flex items-center justify-center shrink-0 hover:border-[#8B5CF6]"
                   aria-label="Emoji iPhone"
                 >
                   <Smile className="w-4 h-4" />
@@ -536,12 +454,12 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
                   value={replyText}
                   onChange={(e) => setReplyText(e.target.value)}
                   placeholder={`Balas story @${currentGroup.player.username}...`}
-                  className="flex-1 bg-[#141417] border border-[#232328] rounded-full px-3.5 py-2 text-[13px] text-[#F4F4F5] placeholder:text-[#8E8E93] focus:outline-none focus:border-[#8B5CF6]"
+                  className="flex-1 h-9.5 bg-white/10 backdrop-blur-md border border-white/15 rounded-full px-4 py-2 text-[13px] text-[#F4F4F5] placeholder:text-[#A1A1AA] focus:outline-none focus:border-[#8B5CF6]"
                 />
                 <button
                   type="submit"
                   disabled={!replyText.trim() || sendingReply}
-                  className="min-w-[40px] min-h-[40px] rounded-full bg-[#FFFFFF] text-[#0B0B0D] flex items-center justify-center disabled:opacity-40"
+                  className="min-w-[40px] min-h-[40px] rounded-full bg-[#FFFFFF] text-[#0B0B0D] flex items-center justify-center disabled:opacity-40 nz-press"
                   aria-label="Balas ke chat"
                 >
                   <Send className="w-4 h-4" strokeWidth={1.75} />
@@ -551,7 +469,7 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
           )}
 
           {replySentPeer && (
-            <div className="flex items-center justify-between px-3 py-2 rounded-[10px] bg-[#141417] border border-[#232328] text-[12px]">
+            <div className="flex items-center justify-between px-3.5 py-2 rounded-[18px] bg-white/10 backdrop-blur-md border border-white/15 text-[12px]">
               <span className="text-[#E5E5E7]">Balasan terkirim ke chat</span>
               <button
                 type="button"
@@ -559,7 +477,7 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
                   onClose();
                   onOpenDmChat(replySentPeer);
                 }}
-                className="text-[#8B5CF6] font-semibold hover:underline"
+                className="text-[#A78BFA] font-semibold hover:underline"
               >
                 Buka Chat
               </button>
@@ -569,16 +487,16 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
 
         {/* Viewers Drawer */}
         {viewersOpen && (
-          <div className="absolute inset-0 z-30 bg-black/75 flex items-end">
-            <div className="w-full max-h-[65%] bg-[#141417] border-t border-[#232328] rounded-t-[16px] flex flex-col overflow-hidden">
-              <div className="px-4 h-12 border-b border-[#232328] flex items-center justify-between">
-                <span className="font-display text-[14px] font-bold text-[#F4F4F5] tabular-nums">
+          <div className="absolute inset-0 z-30 bg-black/75 backdrop-blur-md flex items-end">
+            <div className="w-full max-h-[65%] bg-[#141417]/95 border-t border-white/10 rounded-t-[28px] nz-sheet-enter flex flex-col overflow-hidden shadow-2xl">
+              <div className="px-4 h-13 border-b border-white/10 flex items-center justify-between">
+                <span className="font-display text-[14.5px] font-bold text-[#F4F4F5] tabular-nums">
                   Dilihat oleh {viewers.length}
                 </span>
                 <button
                   type="button"
                   onClick={() => setViewersOpen(false)}
-                  className="min-w-[36px] min-h-[36px] flex items-center justify-center text-[#8E8E93]"
+                  className="w-8 h-8 rounded-full bg-white/10 flex items-center justify-center text-[#D4D4D8] nz-press"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -590,7 +508,7 @@ export const StoryViewer: React.FC<StoryViewerProps> = ({
                   viewers.map((v) => (
                     <div
                       key={v.id}
-                      className="py-2.5 flex items-center justify-between border-b border-[#232328] last:border-0"
+                      className="py-2.5 flex items-center justify-between border-b border-white/10 last:border-0"
                     >
                       <button
                         type="button"

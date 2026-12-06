@@ -24,18 +24,15 @@ export const ComingSoonView: React.FC<ComingSoonViewProps> = ({ mode, onBack }) 
   return (
     <div className="w-full min-h-[calc(100dvh-102px)] flex flex-col pb-20">
       {/* Sub-header with Back to Home & Title + Subtitle */}
-      <div
-        className="px-3 py-2.5 border-b flex items-center gap-2.5"
-        style={{ borderColor: 'var(--nz-border)', background: 'var(--nz-header-bg)' }}
-      >
+      <div className="px-3 py-2.5 nz-header-glass border-b flex items-center gap-2.5">
         <button
           type="button"
           onClick={onBack}
-          className="min-w-[38px] min-h-[38px] rounded-full flex items-center justify-center hover:opacity-80 transition-opacity"
+          className="w-9 h-9 rounded-full nz-card-soft flex items-center justify-center nz-press"
           style={{ color: 'var(--nz-text)' }}
           aria-label="Kembali ke Home"
         >
-          <ArrowLeft className="w-5 h-5" strokeWidth={1.75} />
+          <ArrowLeft className="w-4.5 h-4.5" strokeWidth={1.75} />
         </button>
 
         <div className="leading-tight">
@@ -53,13 +50,7 @@ export const ComingSoonView: React.FC<ComingSoonViewProps> = ({ mode, onBack }) 
 
       {/* Centered Big Coming Soon Card */}
       <div className="flex-1 flex items-center justify-center p-5">
-        <div
-          className="relative w-full max-w-[380px] rounded-3xl border px-6 py-10 flex flex-col items-center text-center overflow-hidden shadow-2xl"
-          style={{
-            background: 'var(--nz-card)',
-            borderColor: 'var(--nz-border)',
-          }}
-        >
+        <div className="relative w-full max-w-[380px] rounded-[28px] nz-surface-card px-6 py-10 flex flex-col items-center text-center overflow-hidden shadow-2xl">
           {/* Ambient Glow Backdrop */}
           <div
             aria-hidden="true"
@@ -81,10 +72,8 @@ export const ComingSoonView: React.FC<ComingSoonViewProps> = ({ mode, onBack }) 
               }}
             />
             <div
-              className="relative w-24 h-24 rounded-3xl border flex items-center justify-center"
+              className="relative w-24 h-24 rounded-[26px] nz-card-soft flex items-center justify-center"
               style={{
-                background: 'var(--nz-elevated)',
-                borderColor: 'var(--nz-border)',
                 boxShadow: `0 0 26px ${softGlowBg}`,
               }}
             >
@@ -148,11 +137,12 @@ export const ComingSoonView: React.FC<ComingSoonViewProps> = ({ mode, onBack }) 
             ))}
           </div>
 
-          {/* Disabled Grey Button */}
+          {/* Disabled Grey Pill */}
           <button
             type="button"
             disabled
-            className="relative mt-7 w-full h-11 px-4 rounded-2xl bg-[#6B7280]/25 border border-[#6B7280]/35 text-[#9CA3AF] text-[12.5px] font-semibold cursor-not-allowed select-none"
+            className="relative mt-7 w-full h-11 px-4 rounded-full nz-card-soft text-[12.5px] font-semibold cursor-not-allowed select-none opacity-70"
+            style={{ color: 'var(--nz-text-muted)' }}
           >
             {buttonLabel}
           </button>

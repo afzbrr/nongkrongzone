@@ -155,21 +155,26 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/80 flex items-end sm:items-center justify-center"
+      className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-end sm:items-center justify-center sm:p-4"
       onClick={onClose}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-[480px] max-h-[88dvh] border rounded-t-[20px] sm:rounded-[18px] flex flex-col overflow-hidden shadow-2xl"
-        style={{ background: 'var(--nz-modal-bg)', borderColor: 'var(--nz-border)' }}
+        className="w-full max-w-[480px] max-h-[88dvh] nz-surface-card rounded-t-[28px] sm:rounded-[28px] nz-sheet-enter flex flex-col overflow-hidden shadow-2xl"
+        style={{ background: 'var(--nz-modal-bg)' }}
       >
         {/* Header */}
         <div
-          className="px-4 h-12 border-b flex items-center justify-between shrink-0"
+          className="px-4 h-13 border-b flex items-center justify-between shrink-0"
           style={{ borderColor: 'var(--nz-border)' }}
         >
           <div className="flex items-center gap-2">
-            <Gift className="w-4 h-4" style={{ color: 'var(--nz-accent)' }} strokeWidth={2} />
+            <span
+              className="w-7 h-7 rounded-full flex items-center justify-center"
+              style={{ background: 'color-mix(in srgb, var(--nz-accent) 14%, var(--nz-elevated))' }}
+            >
+              <Gift className="w-3.5 h-3.5" style={{ color: 'var(--nz-accent)' }} strokeWidth={2} />
+            </span>
             <span className="font-display text-[15px] font-bold" style={{ color: 'var(--nz-text)' }}>
               Kirim Gift Live
             </span>
@@ -180,10 +185,10 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-full hover:opacity-80"
+              className="w-8 h-8 rounded-full nz-card-soft flex items-center justify-center nz-press"
               aria-label="Tutup"
             >
-              <X className="w-5 h-5" style={{ color: 'var(--nz-text-muted)' }} />
+              <X className="w-4 h-4" style={{ color: 'var(--nz-text-muted)' }} />
             </button>
           </div>
         </div>
@@ -207,8 +212,8 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
                 <button
                   type="button"
                   onClick={() => setRecipient(null)}
-                  className="text-[11.5px] font-semibold px-2.5 py-1 rounded-lg border"
-                  style={{ borderColor: 'var(--nz-border)', color: 'var(--nz-text-muted)' }}
+                  className="text-[11.5px] font-semibold px-3 py-1 rounded-full nz-btn-3d-soft nz-press"
+                  style={{ color: 'var(--nz-text-muted)' }}
                 >
                   Ganti
                 </button>
@@ -217,28 +222,24 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
           ) : (
             <div className="flex flex-col gap-2">
               <div className="relative flex items-center">
-                <Search className="w-4 h-4 absolute left-3" style={{ color: 'var(--nz-text-muted)' }} />
+                <Search className="w-4 h-4 absolute left-3.5" style={{ color: 'var(--nz-text-muted)' }} />
                 <input
                   type="text"
                   value={searchQ}
                   onChange={(e) => setSearchQ(e.target.value)}
                   placeholder="Cari username penerima gift..."
-                  className="w-full h-9 pl-9 pr-3 rounded-[10px] border text-[12.5px] focus:outline-none"
-                  style={{
-                    background: 'var(--nz-elevated)',
-                    borderColor: 'var(--nz-border)',
-                    color: 'var(--nz-text)',
-                  }}
+                  className="w-full h-9.5 pl-9.5 pr-4 rounded-full nz-card-soft text-[12.5px] focus:outline-none"
+                  style={{ color: 'var(--nz-text)' }}
                 />
               </div>
               <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
                 {candidatePlayers.length === 0 ? (
                   canSendToTyped ? (
-                    <span className="text-[11.5px]" style={{ color: 'var(--nz-accent-text)' }}>
+                    <span className="text-[11.5px] px-1" style={{ color: 'var(--nz-accent-text)' }}>
                       Siap kirim langsung ke @{typedUsername}
                     </span>
                   ) : (
-                    <span className="text-[11.5px]" style={{ color: 'var(--nz-text-muted)' }}>
+                    <span className="text-[11.5px] px-1" style={{ color: 'var(--nz-text-muted)' }}>
                       Ketik @username teman atau pilih dari daftar
                     </span>
                   )
@@ -248,11 +249,7 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
                       key={p.id}
                       type="button"
                       onClick={() => setRecipient(p)}
-                      className="flex items-center gap-1.5 px-2 py-1 rounded-full border shrink-0 hover:opacity-90"
-                      style={{
-                        background: 'var(--nz-card)',
-                        borderColor: 'var(--nz-border)',
-                      }}
+                      className="flex items-center gap-1.5 pl-1 pr-2.5 py-1 rounded-full nz-card-soft shrink-0 nz-press"
                     >
                       <Avatar player={p} size={28} />
                       <span className="text-[11.5px] font-semibold" style={{ color: 'var(--nz-text)' }}>
@@ -267,7 +264,7 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
         </div>
 
         {/* TikTok-Style Gift Grid */}
-        <div className="flex-1 overflow-y-auto p-3 grid grid-cols-3 gap-2">
+        <div className="flex-1 overflow-y-auto p-3.5 grid grid-cols-3 gap-2.5">
           {visibleGifts.map((gift) => {
             const active = selectedGiftId === gift.id;
             return (
@@ -278,21 +275,21 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
                   setSelectedGiftId(gift.id);
                   setError(null);
                 }}
-                className={`relative rounded-[14px] p-2.5 border flex flex-col items-center text-center gap-1.5 transition-all active:scale-95 ${
-                  active ? 'ring-2' : ''
+                className={`relative rounded-[20px] p-2.5 border flex flex-col items-center text-center gap-1.5 transition-transform active:scale-95 ${
+                  active ? 'ring-1' : 'nz-card-soft'
                 }`}
                 style={{
                   background: active
                     ? `linear-gradient(180deg, ${gift.glow_color} 0%, var(--nz-card) 85%)`
-                    : 'var(--nz-card)',
-                  borderColor: active ? gift.accent_color : 'var(--nz-border)',
-                  boxShadow: active ? `0 0 18px ${gift.glow_color}` : undefined,
+                    : undefined,
+                  borderColor: active ? gift.accent_color : undefined,
+                  boxShadow: active ? `0 8px 20px ${gift.glow_color}` : undefined,
                   ...(active ? ({ '--tw-ring-color': gift.accent_color } as React.CSSProperties) : {}),
                 }}
               >
                 {active && (
                   <span
-                    className="absolute top-1.5 left-1.5 w-4 h-4 rounded-full flex items-center justify-center"
+                    className="absolute top-1.5 left-1.5 w-4.5 h-4.5 rounded-full flex items-center justify-center shadow-sm"
                     style={{ background: gift.accent_color, color: '#FFFFFF' }}
                   >
                     <Check className="w-2.5 h-2.5" strokeWidth={3} />
@@ -322,7 +319,7 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
 
         {/* Footer Send Action */}
         <div
-          className="px-4 py-3 border-t flex flex-col gap-2 shrink-0 pb-safe"
+          className="px-4 py-3 border-t flex flex-col gap-2.5 shrink-0 pb-safe"
           style={{ borderColor: 'var(--nz-border)', background: 'var(--nz-header-bg)' }}
         >
           {noteEmojiOpen && (
@@ -331,14 +328,13 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
               onClose={() => setNoteEmojiOpen(false)}
             />
           )}
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={() => setNoteEmojiOpen((v) => !v)}
-              className="w-9 h-9 rounded-[10px] border flex items-center justify-center shrink-0 hover:opacity-80"
+              className="w-9 h-9 rounded-full nz-card-soft flex items-center justify-center shrink-0 nz-press"
               style={{
-                background: noteEmojiOpen ? 'var(--nz-btn-bg)' : 'var(--nz-elevated)',
-                borderColor: 'var(--nz-border)',
+                background: noteEmojiOpen ? 'var(--nz-btn-bg)' : undefined,
                 color: noteEmojiOpen ? 'var(--nz-btn-text)' : 'var(--nz-text-muted)',
               }}
               aria-label="Emoji iPhone"
@@ -351,15 +347,11 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
               value={note}
               onChange={(e) => setNote(e.target.value)}
               placeholder="Tambahkan note / pesan untuk penerima (opsional)..."
-              className="flex-1 h-9 px-3 rounded-[10px] border text-[12px] focus:outline-none"
-              style={{
-                background: 'var(--nz-elevated)',
-                borderColor: 'var(--nz-border)',
-                color: 'var(--nz-text)',
-              }}
+              className="flex-1 h-9.5 px-3.5 rounded-full nz-card-soft text-[12px] focus:outline-none"
+              style={{ color: 'var(--nz-text)' }}
             />
           </div>
-          {error && <p className="text-[11.5px] text-[#FF453A] font-medium">{error}</p>}
+          {error && <p className="text-[11.5px] text-[#FF453A] font-medium px-1">{error}</p>}
           <div className="flex items-center justify-between gap-3">
             <div className="min-w-0">
               <div className="text-[12.5px] font-bold truncate" style={{ color: 'var(--nz-text)' }}>
@@ -376,8 +368,7 @@ export const SendGiftModal: React.FC<SendGiftModalProps> = ({
               type="button"
               disabled={sending || (!recipient && !canSendToTyped) || !canAfford}
               onClick={handleSend}
-              className="h-10 px-5 rounded-full text-[13px] font-bold inline-flex items-center gap-1.5 shrink-0 hover:opacity-90 active:scale-[0.98] disabled:opacity-50"
-              style={{ background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }}
+              className="h-10 px-5 rounded-full nz-btn-3d text-[13px] font-bold inline-flex items-center gap-1.5 shrink-0 disabled:opacity-50"
             >
               <Send className="w-3.5 h-3.5" strokeWidth={2.2} />
               <span>{sending ? 'Mengirim...' : 'Kirim Gift'}</span>

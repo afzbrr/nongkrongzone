@@ -72,10 +72,13 @@ export const StoryBar: React.FC<StoryBarProps> = ({
   };
 
   return (
-    <div className="mx-3 mt-2.5 mb-1.5 px-3.5 py-3.5 rounded-[24px] nz-surface-card flex items-start gap-3 overflow-x-auto no-scrollbar">
+    <div
+      className="px-3.5 pt-2.5 pb-3 border-b flex items-start gap-3.5 overflow-x-auto no-scrollbar"
+      style={{ borderColor: 'color-mix(in srgb, var(--nz-border) 55%, transparent)' }}
+    >
       {/* Leftmost: Story Kamu + */}
       <div className="flex flex-col items-center gap-1.5 shrink-0 w-[68px]">
-        <div className="relative nz-press" style={{ filter: 'drop-shadow(0 6px 10px rgba(0,0,0,0.34))' }}>
+        <div className="relative nz-press" style={{ filter: 'drop-shadow(0 6px 12px rgba(0,0,0,0.28))' }}>
           {myGroup ? (
             renderRingWrapper(
               Boolean(currentUser.is_owner),
@@ -91,15 +94,15 @@ export const StoryBar: React.FC<StoryBarProps> = ({
             <button
               type="button"
               onClick={onCreateStory}
-              className="w-[60px] h-[60px] rounded-full nz-btn-3d-soft border-dashed flex items-center justify-center"
+              className="w-[60px] h-[60px] rounded-full border border-dashed flex items-center justify-center transition-opacity hover:opacity-85"
               style={{
-                background: 'color-mix(in srgb, var(--nz-accent) 12%, var(--nz-elevated))',
-                borderColor: 'color-mix(in srgb, var(--nz-accent) 55%, var(--nz-border))',
+                background: 'color-mix(in srgb, var(--nz-accent) 10%, var(--nz-elevated))',
+                borderColor: 'color-mix(in srgb, var(--nz-accent) 45%, var(--nz-border))',
                 color: 'var(--nz-accent-text)',
               }}
               aria-label="Buat Story Kamu"
             >
-              <Plus className="w-5 h-5" strokeWidth={2.4} />
+              <Plus className="w-5 h-5" strokeWidth={2.2} />
             </button>
           )}
 

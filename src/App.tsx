@@ -46,6 +46,10 @@ import {
   type ActiveGiftCelebration,
 } from './components/GiftCelebrationOverlay';
 import {
+  StreakMilestoneOverlay,
+  type ActiveStreakMilestone,
+} from './components/StreakMilestoneOverlay';
+import {
   Bell3DIcon,
   Chat3DIcon,
   CuteEmptyFeed,
@@ -270,6 +274,8 @@ export default function App() {
   const [chatInitialPeer, setChatInitialPeer] = useState<Player | null>(null);
   const [chatInitialDraft, setChatInitialDraft] = useState<string | null>(null);
   const [activeGiftCelebration, setActiveGiftCelebration] = useState<ActiveGiftCelebration | null>(null);
+  const [activeStreakMilestone, setActiveStreakMilestone] = useState<ActiveStreakMilestone | null>(null);
+  const seenStreakMilestonesRef = useRef<Set<string>>(new Set());
   const [notifOpen, setNotifOpen] = useState(false);
   const [focusedPost, setFocusedPost] = useState<Post | null>(null);
   const [transferOpen, setTransferOpen] = useState(false);
@@ -301,6 +307,54 @@ export default function App() {
     },
     []
   );
+
+  const triggerStreakMilestoneCelebration = useCallback(
+    (payload: {
+      streak: any;
+      milestone: number;
+      roomLabel?: string;
+      forceReplay?: boolean;
+    }) => {
+      const milestone = Number(payload?.milestone || 0);
+      const streak = payload?.streak;
+      if (!streak || milestone < 10 || milestone % 10 !== 0) return;
+      const roomKey = String(streak.room_key || `${streak.target_type || 'dm'}:${streak.target_id || ''}`);
+      const dedupKey = `${currentUser?.id || 'me'}:${roomKey}:${milestone}`;
+      if (!payload.forceReplay) {
+        if (seenStreakMilestonesRef.current.has(dedupKey)) return;
+        try {
+          if (localStorage.getItem(`nz_ms_${dedupKey}`) === '1') {
+            seenStreakMilestonesRef.current.add(dedupKey);
+            return;
+          }
+          localStorage.setItem(`nz_ms_${dedupKey}`, '1');
+        } catch {
+          // ignore storage failures
+        }
+        seenStreakMilestonesRef.current.add(dedupKey);
+      }
+      setActiveStreakMilestone({
+        id: `${dedupKey}-${Date.now()}`,
+        milestone,
+        streak,
+        roomLabel: payload.roomLabel,
+      });
+    },
+    [currentUser?.id]
+  );
+
+  useEffect(() => {
+    const onCustomMilestone = (ev: Event) => {
+      const detail = (ev as CustomEvent).detail;
+      if (detail?.streak && detail?.milestone) {
+        triggerStreakMilestoneCelebration(detail);
+      }
+    };
+    window.addEventListener('nz-streak-milestone', onCustomMilestone as EventListener);
+    return () => {
+      window.removeEventListener('nz-streak-milestone', onCustomMilestone as EventListener);
+    };
+  }, [triggerStreakMilestoneCelebration]);
 
   const openTransferModal = useCallback(
     (recipient?: Player | null) => {
@@ -482,6 +536,8 @@ export default function App() {
         'chat_pin',
         'chat_hidden',
         'chat_appearance',
+        'chat_streak',
+        'streak_restore_quota',
         'border_drop_meta',
         'gift_drop_meta',
         'gift_bag',
@@ -1325,6 +1381,14 @@ export default function App() {
                   fromPlayer: payload.from_player || null,
                 });
               }
+            } else if (parsed.event === 'chat:streak_updated' && parsed.payload?.streak) {
+              const st = parsed.payload.streak;
+              if (st?.milestone_unlocked && Number(st.milestone_unlocked) >= 10) {
+                triggerStreakMilestoneCelebration({
+                  streak: st,
+                  milestone: Number(st.milestone_unlocked),
+                });
+              }
             } else if (parsed.event === 'owner_panel:updated') {
               loadOwnerPanelState();
             } else if (parsed.event === 'message:new' && parsed.payload) {
@@ -2087,14 +2151,14 @@ export default function App() {
           activeTab === 'nobar' && !viewingUsername && nobarInRoom
             ? 'h-dvh overflow-hidden'
             : 'min-h-dvh'
-        } sm:border-x flex flex-col relative`}
-        style={{ borderColor: 'var(--nz-border)' }}
+        } sm:border-x sm:shadow-[0_0_64px_-24px_rgba(0,0,0,0.75)] flex flex-col relative`}
+        style={{ borderColor: 'color-mix(in srgb, var(--nz-border) 75%, transparent)' }}
       >
-        {/* Frosted 3D 56px Header: NONGKRONG ZONE. left, 3D Explore + Notif + Chat keycaps right */}
+        {/* Sleek Frosted 54px Luxury Header */}
         {!(activeTab === 'nobar' && !viewingUsername && nobarInRoom) && (
         <header
-          className="sticky top-0 z-30 h-[56px] px-3.5 border-b flex items-center justify-between nz-glass-bar"
-          style={{ borderColor: 'var(--nz-border)' }}
+          className="sticky top-0 z-30 h-[54px] px-4 border-b flex items-center justify-between nz-glass-bar"
+          style={{ borderColor: 'color-mix(in srgb, var(--nz-border) 65%, transparent)' }}
         >
           <button
             type="button"
@@ -2109,16 +2173,19 @@ export default function App() {
             <BrandLogo size="sm" />
           </button>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1">
             <button
               type="button"
               onClick={() => {
                 setViewingUsername(null);
                 setActiveTab('explore');
               }}
-              className={`relative w-10 h-10 rounded-[14px] flex items-center justify-center ${
-                !viewingUsername && activeTab === 'explore' ? 'nz-btn-3d' : 'nz-btn-3d-soft'
-              }`}
+              className="relative w-10 h-10 rounded-full flex items-center justify-center transition-colors nz-press"
+              style={
+                !viewingUsername && activeTab === 'explore'
+                  ? { background: 'color-mix(in srgb, var(--nz-accent) 16%, transparent)' }
+                  : undefined
+              }
               aria-label="Jelajah & Cari"
             >
               <Search3DIcon size={20} active={!viewingUsername && activeTab === 'explore'} />
@@ -2134,13 +2201,13 @@ export default function App() {
                 loadNotificationsAndChats();
                 setNotifOpen(true);
               }}
-              className="relative w-10 h-10 rounded-[14px] nz-btn-3d-soft flex items-center justify-center"
+              className="relative w-10 h-10 rounded-full flex items-center justify-center hover:bg-white/5 transition-colors nz-press"
               aria-label="Notifikasi"
             >
               <Bell3DIcon size={20} active={unreadNotifs > 0} />
               {unreadNotifs > 0 && (
                 <span
-                  className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full text-[9.5px] font-bold flex items-center justify-center tabular-nums shadow-md ring-2"
+                  className="absolute top-1 right-1 min-w-[16px] h-[16px] px-1 rounded-full text-[9px] font-bold flex items-center justify-center tabular-nums shadow-sm ring-2"
                   style={{
                     background: 'var(--nz-btn-bg)',
                     color: 'var(--nz-btn-text)',
@@ -2162,13 +2229,13 @@ export default function App() {
                 setChatInitialPeer(null);
                 setChatOpen(true);
               }}
-              className="relative w-10 h-10 rounded-[14px] nz-btn-3d-soft flex items-center justify-center"
+              className="relative w-10 h-10 rounded-full flex items-center justify-center hover:bg-white/5 transition-colors nz-press"
               aria-label="Obrolan"
             >
               <Chat3DIcon size={20} active={unreadChats > 0} />
               {unreadChats > 0 && (
                 <span
-                  className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full text-[9.5px] font-bold flex items-center justify-center tabular-nums shadow-md ring-2"
+                  className="absolute top-1 right-1 min-w-[16px] h-[16px] px-1 rounded-full text-[9px] font-bold flex items-center justify-center tabular-nums shadow-sm ring-2"
                   style={{
                     background: 'var(--nz-btn-bg)',
                     color: 'var(--nz-btn-text)',
@@ -2248,11 +2315,11 @@ export default function App() {
             </Suspense>
           ) : activeTab === 'feed' ? (
             <div className="pb-20">
-              {/* Saldo & Transfer Coin 3D Wallet Card */}
-              <div className="mx-3 mt-3 px-3.5 py-3 rounded-[24px] nz-wallet-strip flex items-center justify-between gap-2.5">
+              {/* Silk Luxury Saldo & Transfer Card */}
+              <div className="mx-3 mt-2.5 px-4 py-2.5 rounded-[20px] nz-wallet-strip flex items-center justify-between gap-2.5">
                 <div className="flex items-center gap-3 min-w-0">
                   <div className="flex flex-col gap-0.5 min-w-0">
-                    <span className="text-[11px] font-bold truncate" style={{ color: 'var(--nz-text-muted)' }}>
+                    <span className="text-[11px] font-medium truncate" style={{ color: 'var(--nz-text-muted)' }}>
                       {currentUser.is_guest
                         ? 'Saldo Kamu'
                         : `Hai, ${currentUser.name?.split(' ')[0] || `@${currentUser.username}`}`}
@@ -2273,10 +2340,10 @@ export default function App() {
                         loadOwnerPanelState();
                         setOwnerPanelOpen(true);
                       }}
-                      className="h-9.5 px-3 rounded-[14px] nz-btn-3d-soft border-[#D4AF37]/65 text-[#FFD60A] text-[12px] font-bold inline-flex items-center gap-1.5"
+                      className="h-9 px-3 rounded-full border text-[11.5px] font-bold inline-flex items-center gap-1.5 nz-press"
                       style={{
-                        background: 'linear-gradient(180deg, rgba(212,175,55,0.22), rgba(180,83,9,0.28))',
-                        borderColor: 'rgba(212,175,55,0.65)',
+                        background: 'linear-gradient(180deg, rgba(212,175,55,0.2), rgba(180,83,9,0.22))',
+                        borderColor: 'rgba(212,175,55,0.55)',
                         color: '#FFD60A',
                       }}
                     >
@@ -2287,7 +2354,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => openTransferModal(null)}
-                    className="h-9.5 px-3.5 rounded-[14px] nz-btn-3d text-[12px] font-bold inline-flex items-center gap-1.5 shrink-0"
+                    className="h-9 px-3.5 rounded-full nz-btn-3d text-[12px] font-bold inline-flex items-center gap-1.5 shrink-0"
                   >
                     <Send className="w-3.5 h-3.5" strokeWidth={2.2} />
                     <span>Transfer</span>
@@ -2631,13 +2698,13 @@ export default function App() {
           )}
         </main>
 
-        {/* Bottom 3D Claymorphic Navigation Dock: Home | Nobar | Post (+) | Game | Store | Profil */}
+        {/* Sleek Minimal Frosted Bottom Navigation Dock */}
         {!(activeTab === 'nobar' && !viewingUsername && nobarInRoom) && (
         <nav
           className="sticky bottom-0 z-30 border-t pb-safe nz-glass-bar"
-          style={{ borderColor: 'var(--nz-border)' }}
+          style={{ borderColor: 'color-mix(in srgb, var(--nz-border) 65%, transparent)' }}
         >
-          <div className="grid grid-cols-6 h-[64px] items-center px-1.5">
+          <div className="grid grid-cols-6 h-[60px] items-center px-1.5">
             {(
               [
                 { id: 'feed', label: 'Home', Icon3D: Home3DIcon },
@@ -2654,18 +2721,21 @@ export default function App() {
                     setViewingUsername(null);
                     setActiveTab(tab.id);
                   }}
-                  className="relative h-full flex flex-col items-center justify-center gap-1 nz-press whitespace-nowrap"
+                  className="relative h-full flex flex-col items-center justify-center gap-0.5 nz-press whitespace-nowrap"
                   style={{ color: active ? 'var(--nz-accent-text)' : 'var(--nz-text-muted)' }}
                   aria-label={tab.label}
                 >
                   <span
-                    className={`px-3 py-1 rounded-[14px] flex items-center justify-center transition-all ${
-                      active ? 'nz-btn-3d-soft -translate-y-0.5' : ''
-                    }`}
+                    className="px-3 py-1 rounded-full flex items-center justify-center transition-all"
+                    style={
+                      active
+                        ? { background: 'color-mix(in srgb, var(--nz-accent) 14%, transparent)' }
+                        : undefined
+                    }
                   >
-                    <Icon3D size={21} active={active} />
+                    <Icon3D size={20} active={active} />
                   </span>
-                  <span className={`text-[10px] leading-none ${active ? 'font-extrabold' : 'font-semibold'}`}>
+                  <span className={`text-[10px] leading-none ${active ? 'font-bold' : 'font-medium opacity-80'}`}>
                     {tab.label}
                   </span>
                 </button>
@@ -2681,14 +2751,17 @@ export default function App() {
                 }
                 setCreateMode('post');
               }}
-              className="h-full flex flex-col items-center justify-center gap-1 whitespace-nowrap"
+              className="h-full flex flex-col items-center justify-center gap-0.5 whitespace-nowrap nz-press"
               style={{ color: 'var(--nz-text)' }}
               aria-label="Post"
             >
-              <span className="w-11 h-9 rounded-[15px] nz-btn-3d flex items-center justify-center">
-                <PlusSquare className="w-[19px] h-[19px]" strokeWidth={2.35} />
+              <span
+                className="w-10 h-8 rounded-[12px] nz-btn-3d flex items-center justify-center"
+                style={{ background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }}
+              >
+                <PlusSquare className="w-[18px] h-[18px]" strokeWidth={2.25} />
               </span>
-              <span className="text-[10px] font-extrabold leading-none">Post</span>
+              <span className="text-[10px] font-bold leading-none">Post</span>
             </button>
 
             {(
@@ -2708,18 +2781,21 @@ export default function App() {
                     setViewingUsername(null);
                     setActiveTab(tab.id);
                   }}
-                  className="relative h-full flex flex-col items-center justify-center gap-1 nz-press whitespace-nowrap"
+                  className="relative h-full flex flex-col items-center justify-center gap-0.5 nz-press whitespace-nowrap"
                   style={{ color: active ? 'var(--nz-accent-text)' : 'var(--nz-text-muted)' }}
                   aria-label={tab.label}
                 >
                   <span
-                    className={`px-3 py-1 rounded-[14px] flex items-center justify-center transition-all ${
-                      active ? 'nz-btn-3d-soft -translate-y-0.5' : ''
-                    }`}
+                    className="px-3 py-1 rounded-full flex items-center justify-center transition-all"
+                    style={
+                      active
+                        ? { background: 'color-mix(in srgb, var(--nz-accent) 14%, transparent)' }
+                        : undefined
+                    }
                   >
-                    <Icon3D size={21} active={active} />
+                    <Icon3D size={20} active={active} />
                   </span>
-                  <span className={`text-[10px] leading-none ${active ? 'font-extrabold' : 'font-semibold'}`}>
+                  <span className={`text-[10px] leading-none ${active ? 'font-bold' : 'font-medium opacity-80'}`}>
                     {tab.label}
                   </span>
                 </button>
@@ -2860,23 +2936,23 @@ export default function App() {
 
         {/* Focused Post Modal (from notification click) */}
         {focusedPost && (
-          <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4">
+          <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-center justify-center p-2.5 sm:p-4">
             <div
-              className="w-full max-w-[480px] max-h-[90dvh] border rounded-[24px] flex flex-col overflow-hidden nz-modal-enter shadow-2xl"
-              style={{ background: 'var(--nz-modal-bg)', borderColor: 'var(--nz-border)' }}
+              className="w-full max-w-[480px] max-h-[90dvh] rounded-[28px] nz-surface-card flex flex-col overflow-hidden nz-modal-enter"
+              style={{ color: 'var(--nz-text)' }}
             >
               <div
-                className="h-12 px-4 border-b flex items-center justify-between shrink-0"
-                style={{ borderColor: 'var(--nz-border)' }}
+                className="h-13 px-5 border-b flex items-center justify-between shrink-0"
+                style={{ borderColor: 'color-mix(in srgb, var(--nz-border) 65%, transparent)' }}
               >
-                <span className="font-display text-[14.5px] font-bold" style={{ color: 'var(--nz-text)' }}>
+                <span className="font-display text-[15px] font-bold tracking-tight" style={{ color: 'var(--nz-text)' }}>
                   Postingan
                 </span>
                 <button
                   type="button"
                   onClick={() => setFocusedPost(null)}
-                  className="w-8 h-8 rounded-full flex items-center justify-center hover:opacity-80"
-                  style={{ background: 'var(--nz-elevated)', color: 'var(--nz-text-muted)' }}
+                  className="w-9 h-9 rounded-full nz-btn-3d-soft flex items-center justify-center"
+                  style={{ color: 'var(--nz-text-muted)' }}
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -2985,12 +3061,11 @@ export default function App() {
 
         {/* Real-time Coin Transfer Toast Popup */}
         {transferToast && (
-          <div className="fixed top-[56px] left-1/2 -translate-x-1/2 z-50 w-[calc(100%-24px)] max-w-[456px] pointer-events-auto">
+          <div className="fixed top-[58px] left-1/2 -translate-x-1/2 z-50 w-[calc(100%-24px)] max-w-[456px] pointer-events-auto">
             <div
-              className="px-3.5 py-2.5 rounded-xl border shadow-2xl flex items-center gap-2.5"
+              className="px-4 py-2.5 rounded-full nz-glass-bar border flex items-center gap-3 shadow-2xl"
               style={{
-                background: 'var(--nz-modal-bg)',
-                borderColor: 'var(--nz-accent)',
+                borderColor: 'color-mix(in srgb, var(--nz-accent) 45%, var(--nz-border))',
                 color: 'var(--nz-text)',
               }}
             >
@@ -3005,18 +3080,18 @@ export default function App() {
                 </div>
               )}
               <div className="flex-1 min-w-0">
-                <p className="text-[12.5px] font-semibold leading-snug">
+                <p className="text-[12.5px] font-semibold leading-snug truncate">
                   <AppleEmojiText text={transferToast.text} size={15} />
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setTransferToast(null)}
-                className="p-1 shrink-0 hover:opacity-80"
+                className="w-7 h-7 rounded-full flex items-center justify-center shrink-0 hover:opacity-80"
                 style={{ color: 'var(--nz-text-muted)' }}
                 aria-label="Tutup notifikasi"
               >
-                <X className="w-4 h-4" />
+                <X className="w-3.5 h-3.5" />
               </button>
             </div>
           </div>
@@ -3025,6 +3100,11 @@ export default function App() {
         <GiftCelebrationOverlay
           celebration={activeGiftCelebration}
           onDone={() => setActiveGiftCelebration(null)}
+        />
+        {/* TikTok-Style 10-Streak Achievement Overlay */}
+        <StreakMilestoneOverlay
+          celebration={activeStreakMilestone}
+          onDone={() => setActiveStreakMilestone(null)}
         />
       </div>
     </div>

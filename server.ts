@@ -10530,6 +10530,18 @@ export async function createApp(): Promise<express.Express> {
       today_day: state.today_day === todayStr ? todayStr : null,
     };
 
+    const requiredTodaySenders = next.target_type === 'dm' ? 2 : 3;
+    if (next.last_completed_day === todayStr && next.today_senders.length < requiredTodaySenders) {
+      if (next.streak_count <= 1) {
+        next.streak_count = 0;
+        if (next.best_streak <= 1) next.best_streak = 0;
+        next.last_completed_day = null;
+      } else {
+        next.streak_count = Math.max(1, next.streak_count - 1);
+        next.last_completed_day = yesterdayStr;
+      }
+    }
+
     if (next.last_completed_day && next.last_completed_day < yesterdayStr) {
       if (next.streak_count >= STREAK_UNLOCK_DAYS) {
         next.broken_streak = Math.max(next.broken_streak, next.streak_count);
@@ -10562,6 +10574,7 @@ export async function createApp(): Promise<express.Express> {
       peerId?: string;
       monthlyRestoreUsed: number;
       justUnlocked200?: boolean;
+      milestoneUnlocked?: number | null;
     }
   ) {
     const todayStr = getWibDateKey();
@@ -10570,8 +10583,10 @@ export async function createApp(): Promise<express.Express> {
     const displayStreak = isActive ? state.streak_count : 0;
     const daysUntilUnlock =
       !isActive && state.streak_count > 0 ? Math.max(0, STREAK_UNLOCK_DAYS - state.streak_count) : 0;
-    const todayCompleted = state.last_completed_day === todayStr;
     const todaySenders = state.today_day === todayStr ? state.today_senders : [];
+    const requiredTodaySenders = opts.targetType === 'dm' ? 2 : 3;
+    const todayCompleted =
+      state.last_completed_day === todayStr && todaySenders.length >= requiredTodaySenders;
     const canRestore = state.broken_streak >= STREAK_UNLOCK_DAYS && !isActive;
     const restoreUsed = Math.max(0, Math.min(STREAK_MONTHLY_RESTORE_LIMIT, opts.monthlyRestoreUsed));
     const restoreRemaining = Math.max(0, STREAK_MONTHLY_RESTORE_LIMIT - restoreUsed);
@@ -10603,6 +10618,7 @@ export async function createApp(): Promise<express.Express> {
       today_day: todayStr,
       today_completed: todayCompleted,
       today_senders: todaySenders,
+      required_today_senders: requiredTodaySenders,
       i_sent_today: todaySenders.includes(opts.viewerId),
       peer_sent_today: opts.peerId ? todaySenders.includes(opts.peerId) : undefined,
       can_restore: canRestore,
@@ -10613,6 +10629,7 @@ export async function createApp(): Promise<express.Express> {
       monthly_restore_remaining: restoreRemaining,
       reward_200_claimed: state.reward_200_claimed,
       reward_200_just_unlocked: Boolean(opts.justUnlocked200),
+      milestone_unlocked: opts.milestoneUnlocked ?? null,
       pet_stage: petStage,
       pet_name: state.pet_name || 'Mochi-Bi',
       pet_mood: petMood,
@@ -10822,6 +10839,7 @@ export async function createApp(): Promise<express.Express> {
       targetId: string;
       participantIds: string[];
       justUnlocked200?: boolean;
+      milestoneUnlocked?: number | null;
       petPattedBy?: string | null;
       petPattedByName?: string | null;
     }
@@ -10839,6 +10857,7 @@ export async function createApp(): Promise<express.Express> {
           peerId: otherPeerId,
           monthlyRestoreUsed: used,
           justUnlocked200: opts.justUnlocked200,
+          milestoneUnlocked: opts.milestoneUnlocked ?? null,
         });
         broadcastToPlayer(pid, 'chat:streak_updated', {
           roomKey: state.room_key,
@@ -10882,12 +10901,13 @@ export async function createApp(): Promise<express.Express> {
       }
 
       const dmCompleted =
-        opts.targetType === 'dm' && state.today_senders.length >= 1;
+        opts.targetType === 'dm' && state.today_senders.length >= 2;
       const groupReqCount = 3;
       const groupCompleted =
         opts.targetType === 'group' && state.today_senders.length >= groupReqCount;
 
       let justUnlocked200 = false;
+      let milestoneUnlocked: number | null = null;
       if ((dmCompleted || groupCompleted) && state.last_completed_day !== todayStr) {
         if (state.last_completed_day === yesterdayStr) {
           state.streak_count = Math.max(1, state.streak_count + 1);
@@ -10902,6 +10922,9 @@ export async function createApp(): Promise<express.Express> {
         if (state.streak_count >= STREAK_UNLOCK_DAYS) {
           state.broken_streak = 0;
           state.broken_at_day = null;
+        }
+        if (state.streak_count >= 10 && state.streak_count % 10 === 0) {
+          milestoneUnlocked = state.streak_count;
         }
         if (state.streak_count >= STREAK_REWARD_TARGET && !state.reward_200_claimed) {
           state.reward_200_claimed = true;
@@ -10925,6 +10948,7 @@ export async function createApp(): Promise<express.Express> {
         targetId: opts.targetId,
         participantIds: uniqueParticipants,
         justUnlocked200,
+        milestoneUnlocked,
       });
 
       const senderUsed = await getMonthlyRestoreUsed(sb, opts.senderId);
@@ -10939,6 +10963,7 @@ export async function createApp(): Promise<express.Express> {
         peerId: otherPeerId,
         monthlyRestoreUsed: senderUsed,
         justUnlocked200,
+        milestoneUnlocked,
       });
     });
   }
@@ -10986,14 +11011,21 @@ export async function createApp(): Promise<express.Express> {
           throw Object.assign(new Error('Api streak tidak sedang padam atau sudah melewati batas pemulihan.'), { status: 400 });
         }
 
-        const restoredCount = state.broken_streak + (state.last_completed_day === todayStr ? 1 : 0);
+        const requiredSenders = targetType === 'dm' ? 2 : 3;
+        const todayAlreadyMet =
+          state.today_day === todayStr && state.today_senders.length >= requiredSenders;
+        const restoredCount = state.broken_streak + (todayAlreadyMet ? 1 : 0);
         state.streak_count = Math.max(STREAK_UNLOCK_DAYS, restoredCount);
         state.best_streak = Math.max(state.best_streak, state.streak_count);
-        state.last_completed_day = state.last_completed_day === todayStr ? todayStr : yesterdayStr;
+        state.last_completed_day = todayAlreadyMet ? todayStr : yesterdayStr;
         state.broken_streak = 0;
         state.broken_at_day = null;
 
         let justUnlocked200 = false;
+        let milestoneUnlocked: number | null = null;
+        if (todayAlreadyMet && state.streak_count >= 10 && state.streak_count % 10 === 0) {
+          milestoneUnlocked = state.streak_count;
+        }
         if (state.streak_count >= STREAK_REWARD_TARGET && !state.reward_200_claimed) {
           state.reward_200_claimed = true;
           justUnlocked200 = true;
@@ -11017,6 +11049,7 @@ export async function createApp(): Promise<express.Express> {
           targetId,
           participantIds,
           justUnlocked200,
+          milestoneUnlocked,
         });
 
         const peerId = targetType === 'dm' ? targetId : undefined;
@@ -11027,6 +11060,7 @@ export async function createApp(): Promise<express.Express> {
           peerId,
           monthlyRestoreUsed: nextUsed,
           justUnlocked200,
+          milestoneUnlocked,
         });
       });
 
@@ -11083,6 +11117,68 @@ export async function createApp(): Promise<express.Express> {
       return res.json({ ok: true, streak: streakView });
     } catch (err: any) {
       return res.status(500).json({ error: err?.message || 'Gagal menyapa pet streak' });
+    }
+  });
+
+  // Rename DM or Group Streak Pet (syncs real-time to both DM users or all group members)
+  app.post('/api/chat/streak/rename', async (req: Request, res: Response) => {
+    const sb = getSupabase();
+    if (!sb) return res.status(503).json({ error: 'SUPABASE_NOT_CONFIGURED' });
+    try {
+      const me = await ensureOwnerAndResolvePlayer(sb, req);
+      const targetType = req.body?.target_type === 'group' ? 'group' : req.body?.target_type === 'dm' ? 'dm' : null;
+      const targetId = typeof req.body?.target_id === 'string' ? req.body.target_id.trim() : '';
+      const rawName = typeof req.body?.pet_name === 'string' ? req.body.pet_name.replace(/\s+/g, ' ').trim() : '';
+      const cleanName = rawName.slice(0, 24);
+      if (!targetType || !isUuid(targetId)) {
+        return res.status(400).json({ error: 'Target obrolan tidak valid' });
+      }
+      if (!cleanName) {
+        return res.status(400).json({ error: 'Nama streak wajib diisi' });
+      }
+
+      let participantIds: string[] = [me.id, targetId];
+      if (targetType === 'group') {
+        const { data: memberRows } = await sb
+          .from('group_members')
+          .select('player_id')
+          .eq('group_id', targetId);
+        participantIds = Array.from(new Set((memberRows || []).map((m: any) => String(m.player_id)).filter(isUuid)));
+        if (!participantIds.includes(me.id)) {
+          return res.status(403).json({ error: 'Kamu bukan anggota grup ini' });
+        }
+      } else {
+        const { data: peer } = await sb.from('players').select('id').eq('id', targetId).maybeSingle();
+        if (!peer) return res.status(404).json({ error: 'Pengguna tidak ditemukan' });
+        participantIds = Array.from(new Set([me.id, targetId]));
+      }
+
+      const roomKey = resolveRoomAppearanceKey(me.id, targetType, targetId);
+      const streakView = await withRoomStreakLock(roomKey, async () => {
+        const state = rollStreakExpiration(await loadRoomStreakState(sb, roomKey, targetType));
+        if (state.streak_count < STREAK_UNLOCK_DAYS && state.broken_streak < STREAK_UNLOCK_DAYS) {
+          throw Object.assign(new Error('Streak belum aktif untuk dinamai.'), { status: 400 });
+        }
+        state.pet_name = cleanName;
+        await saveRoomStreakState(sb, me.id, state);
+        await broadcastStreakToParticipants(sb, state, {
+          targetType,
+          targetId,
+          participantIds,
+        });
+        const used = await getMonthlyRestoreUsed(sb, me.id);
+        return buildClientStreakInfo(state, {
+          targetType,
+          targetId,
+          viewerId: me.id,
+          peerId: targetType === 'dm' ? targetId : undefined,
+          monthlyRestoreUsed: used,
+        });
+      });
+
+      return res.json({ ok: true, streak: streakView });
+    } catch (err: any) {
+      return res.status(err?.status || 500).json({ error: err?.message || 'Gagal menamai streak' });
     }
   });
 
