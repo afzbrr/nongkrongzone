@@ -952,10 +952,65 @@ const SYNTHETIC_ROCKSTAR_PINK_BORDER = {
   icon_emoji: '🎸',
 };
 
+const SYNTHETIC_SAKURA_PINK_BORDER = {
+  id: 'SAKURA_PINK',
+  name: 'SAKURA PINK',
+  category: 'Lucu',
+  price_coins: 3800,
+  is_owner_only: false,
+  css_ring: 'conic-gradient(from 0deg, #FFF1F2, #FBCFE8, #F472B6, #FDA4AF, #FFF1F2)',
+  icon_emoji: '🌸',
+};
+
+const SYNTHETIC_KUCING_PITA_PINK_BORDER = {
+  id: 'KUCING_PITA_PINK',
+  name: 'KUCING PITA PINK',
+  category: 'Lucu',
+  price_coins: 3800,
+  is_owner_only: false,
+  css_ring: 'conic-gradient(from 0deg, #FDF2F8, #F472B6, #EC4899, #FBCFE8, #F9A8D4)',
+  icon_emoji: '🎀',
+};
+
+const SYNTHETIC_PETIR_COOL_BORDER = {
+  id: 'PETIR_COOL',
+  name: 'PETIR STORM',
+  category: 'Toko 3D',
+  price_coins: 4200,
+  is_owner_only: false,
+  css_ring: 'conic-gradient(from 0deg, #090D16, #38BDF8, #00F0FF, #2563EB, #E0F2FE, #090D16)',
+  icon_emoji: '⚡',
+};
+
+const SYNTHETIC_SAMURAI_COOL_BORDER = {
+  id: 'SAMURAI_COOL',
+  name: 'SAMURAI SHOGUN',
+  category: 'Toko 3D',
+  price_coins: 4600,
+  is_owner_only: false,
+  css_ring: 'conic-gradient(from 0deg, #09090B, #DC2626, #FACC15, #991B1B, #FDE047, #09090B)',
+  icon_emoji: '⚔️',
+};
+
+const SYNTHETIC_ELANG_EMAS_BORDER = {
+  id: 'ELANG_EMAS',
+  name: 'ELANG EMAS',
+  category: 'Toko 3D',
+  price_coins: 4800,
+  is_owner_only: false,
+  css_ring: 'conic-gradient(from 0deg, #1C1917, #D4AF37, #FEF08A, #F59E0B, #B45309, #1C1917)',
+  icon_emoji: '🦅',
+};
+
 function findSyntheticBorderById(borderId: string): any | null {
   const upper = String(borderId || '').trim().toUpperCase();
   if (upper === 'ROCKSTAR') return SYNTHETIC_ROCKSTAR_BORDER;
   if (upper === 'ROCKSTAR_PINK') return SYNTHETIC_ROCKSTAR_PINK_BORDER;
+  if (upper === 'SAKURA_PINK') return SYNTHETIC_SAKURA_PINK_BORDER;
+  if (upper === 'KUCING_PITA_PINK') return SYNTHETIC_KUCING_PITA_PINK_BORDER;
+  if (upper === 'PETIR_COOL') return SYNTHETIC_PETIR_COOL_BORDER;
+  if (upper === 'SAMURAI_COOL') return SYNTHETIC_SAMURAI_COOL_BORDER;
+  if (upper === 'ELANG_EMAS') return SYNTHETIC_ELANG_EMAS_BORDER;
   return null;
 }
 
@@ -1223,6 +1278,11 @@ async function getRawBorders(sb: SupabaseClient): Promise<{ data: any[]; error: 
     };
     await ensureSyntheticBorder(SYNTHETIC_ROCKSTAR_BORDER);
     await ensureSyntheticBorder(SYNTHETIC_ROCKSTAR_PINK_BORDER);
+    await ensureSyntheticBorder(SYNTHETIC_SAKURA_PINK_BORDER);
+    await ensureSyntheticBorder(SYNTHETIC_KUCING_PITA_PINK_BORDER);
+    await ensureSyntheticBorder(SYNTHETIC_PETIR_COOL_BORDER);
+    await ensureSyntheticBorder(SYNTHETIC_SAMURAI_COOL_BORDER);
+    await ensureSyntheticBorder(SYNTHETIC_ELANG_EMAS_BORDER);
     bordersCatalogCache = { ts: Date.now(), rows };
   }
   return { data: rows, error: res.error };
@@ -12527,6 +12587,72 @@ export async function createApp(): Promise<express.Express> {
       secondary_color: '#1D4ED8',
       glow_color: 'rgba(56, 189, 248, 0.56)',
       description: 'Liontin Cupid 3D safir biru & obsidian bersayap metalik dengan panah cahaya & charm gantung keren untuk cowo',
+    },
+    {
+      id: 'headphone_cewe',
+      name: 'Pearl Cat Headphone',
+      price_coins: 650,
+      category: 'Cewe',
+      tag: '3D Headphone Cute',
+      accent_color: '#F472B6',
+      secondary_color: '#FDF2F8',
+      glow_color: 'rgba(244, 114, 182, 0.56)',
+      description: 'Headphone 3D mutiara pink pastel bertelinga kucing, pita satin & gelombang suara gemas beranimasi untuk cewe',
+    },
+    {
+      id: 'headphone_cowo',
+      name: 'Cyber Bass Headphone',
+      price_coins: 650,
+      category: 'Cowo',
+      tag: '3D Headphone Cool',
+      accent_color: '#38BDF8',
+      secondary_color: '#0F172A',
+      glow_color: 'rgba(56, 189, 248, 0.58)',
+      description: 'Headphone studio 3D carbon obsidian dengan slider titanium, cincin LED biru elektrik & bass pulse keren untuk cowo',
+    },
+    {
+      id: 'puding_kucing_cewe',
+      name: 'Puding Kucing Berry',
+      price_coins: 450,
+      category: 'Cewe',
+      tag: '3D Puding Cute',
+      accent_color: '#FB7185',
+      secondary_color: '#FFF1F2',
+      glow_color: 'rgba(251, 113, 133, 0.54)',
+      description: 'Puding kucing stroberi kenyal goyang-goyang di atas piring renda pastel dengan ceri & sendok dessert lucu untuk cewe',
+    },
+    {
+      id: 'puding_kucing_cowo',
+      name: 'Puding Kucing Choco',
+      price_coins: 450,
+      category: 'Cowo',
+      tag: '3D Puding Cool',
+      accent_color: '#38BDF8',
+      secondary_color: '#1E293B',
+      glow_color: 'rgba(56, 189, 248, 0.54)',
+      description: 'Puding kucing cokelat karamel kenyal goyang-goyang di atas piring obsidian dengan kacamata keren & sendok titanium untuk cowo',
+    },
+    {
+      id: 'gameboy_cewe',
+      name: 'Gameboy Pastel Pink',
+      price_coins: 800,
+      category: 'Cewe',
+      tag: '3D Gameboy Cute',
+      accent_color: '#F472B6',
+      secondary_color: '#FCE7F3',
+      glow_color: 'rgba(244, 114, 182, 0.56)',
+      description: 'Konsol Gameboy retro 3D pink pastel dengan layar animasi pixel kucing lucu, tombol pastel & charm bintang untuk cewe',
+    },
+    {
+      id: 'gameboy_cowo',
+      name: 'Gameboy Cyber Smoke',
+      price_coins: 800,
+      category: 'Cowo',
+      tag: '3D Gameboy Cool',
+      accent_color: '#38BDF8',
+      secondary_color: '#0F172A',
+      glow_color: 'rgba(56, 189, 248, 0.58)',
+      description: 'Konsol Gameboy retro 3D hitam smoke translucent dengan layar arcade neon biru, D-pad presisi & LED daya keren untuk cowo',
     },
   ] as const;
 

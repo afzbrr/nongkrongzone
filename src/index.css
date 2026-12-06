@@ -1835,6 +1835,212 @@
   animation: milestone-halo-spin 11s linear infinite;
 }
 
+@keyframes pudding-jelly-wobble {
+  0%, 100% {
+    transform: translateY(0px) skewX(0deg) scale(1, 1);
+  }
+  15% {
+    transform: translateY(1.5px) skewX(-5.5deg) scale(1.06, 0.92);
+  }
+  30% {
+    transform: translateY(-2px) skewX(5deg) scale(0.95, 1.07);
+  }
+  46% {
+    transform: translateY(1px) skewX(-3.5deg) scale(1.04, 0.96);
+  }
+  62% {
+    transform: translateY(-1px) skewX(2.5deg) scale(0.98, 1.03);
+  }
+  78% {
+    transform: translateY(0.5px) skewX(-1.2deg) scale(1.01, 0.99);
+  }
+}
+
+@keyframes spoon-dip {
+  0%, 100% {
+    transform: translate(0px, 0px) rotate(0deg);
+  }
+  35% {
+    transform: translate(-1.5px, -2.5px) rotate(-6deg);
+  }
+  70% {
+    transform: translate(0.8px, 1.2px) rotate(3deg);
+  }
+}
+
+@keyframes headphone-bounce {
+  0%, 100% {
+    transform: perspective(220px) rotateY(-8deg) rotateX(6deg) translateY(0px) scale(1, 1);
+  }
+  25% {
+    transform: perspective(220px) rotateY(4deg) rotateX(4deg) translateY(-2.5px) scale(1.03, 0.98);
+  }
+  50% {
+    transform: perspective(220px) rotateY(9deg) rotateX(7deg) translateY(0.5px) scale(0.98, 1.03);
+  }
+  75% {
+    transform: perspective(220px) rotateY(-3deg) rotateX(5deg) translateY(-2px) scale(1.02, 0.99);
+  }
+}
+
+@keyframes soundwave-pulse {
+  0%, 100% {
+    opacity: 0.35;
+    transform: scale(0.94);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+}
+
+@keyframes gameboy-float {
+  0%, 100% {
+    transform: perspective(260px) rotateY(-12deg) rotateX(6deg) translateY(0px);
+  }
+  50% {
+    transform: perspective(260px) rotateY(8deg) rotateX(-3deg) translateY(-3.5px);
+  }
+}
+
+@keyframes gb-pixel-pulse {
+  0%, 100% {
+    transform: translateY(0px) scale(1);
+    opacity: 0.95;
+  }
+  50% {
+    transform: translateY(-1.8px) scale(1.08);
+    opacity: 1;
+  }
+}
+
+@keyframes sakura-petal-fall {
+  0% {
+    opacity: 0;
+    transform: translate3d(-4px, -10px, 0) rotate(0deg) scale(0.82);
+  }
+  20% {
+    opacity: 0.95;
+  }
+  55% {
+    opacity: 0.9;
+    transform: translate3d(8px, 16px, 0) rotate(130deg) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(-5px, 40px, 0) rotate(260deg) scale(0.75);
+  }
+}
+
+@keyframes lightning-flash {
+  0%, 62%, 100% {
+    opacity: 0.25;
+    transform: scale(0.95);
+  }
+  68% {
+    opacity: 1;
+    transform: scale(1.12);
+  }
+  74% {
+    opacity: 0.35;
+    transform: scale(0.98);
+  }
+  80% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+  88% {
+    opacity: 0.28;
+    transform: scale(0.96);
+  }
+}
+
+@keyframes katana-slash {
+  0%, 65%, 100% {
+    opacity: 0.22;
+    transform: rotate(-18deg) scale(0.92);
+  }
+  76% {
+    opacity: 1;
+    transform: rotate(0deg) scale(1.08);
+  }
+  88% {
+    opacity: 0.45;
+    transform: rotate(4deg) scale(1);
+  }
+}
+
+@keyframes ear-wiggle {
+  0%, 100% {
+    transform: rotate(0deg);
+  }
+  20% {
+    transform: rotate(-7deg);
+  }
+  40% {
+    transform: rotate(5deg);
+  }
+  60% {
+    transform: rotate(-3deg);
+  }
+}
+
+.nz-pudding-wobble {
+  transform-box: fill-box;
+  transform-origin: 50% 88%;
+  animation: pudding-jelly-wobble 1.65s ease-in-out infinite;
+}
+
+.nz-spoon-bob {
+  transform-box: fill-box;
+  transform-origin: 70% 25%;
+  animation: spoon-dip 1.9s ease-in-out infinite;
+}
+
+.nz-headphone-bounce {
+  transform-style: preserve-3d;
+  animation: headphone-bounce 2.2s ease-in-out infinite;
+}
+
+.nz-soundwave-pulse {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: soundwave-pulse 1.3s ease-in-out infinite;
+}
+
+.nz-gameboy-float {
+  transform-style: preserve-3d;
+  animation: gameboy-float 3s ease-in-out infinite;
+}
+
+.nz-gb-pixel-pulse {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: gb-pixel-pulse 1.15s ease-in-out infinite;
+}
+
+.nz-sakura-petal {
+  animation: sakura-petal-fall 3.2s ease-in-out infinite;
+}
+
+.nz-lightning-flash {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: lightning-flash 2.1s ease-in-out infinite;
+}
+
+.nz-katana-slash {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: katana-slash 2.4s ease-in-out infinite;
+}
+
+.nz-ear-wiggle {
+  transform-box: fill-box;
+  transform-origin: 50% 90%;
+  animation: ear-wiggle 2.3s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .nz-sheet-enter,
   .nz-modal-enter,
@@ -1851,11 +2057,17 @@
   .nz-mochi-wings,
   .nz-mochi-heart,
   .nz-milestone-card-enter,
-  .nz-milestone-halo-spin {
+  .nz-milestone-halo-spin,
+  .nz-pudding-wobble,
+  .nz-spoon-bob,
+  .nz-headphone-bounce,
+  .nz-soundwave-pulse,
+  .nz-gameboy-float,
+  .nz-gb-pixel-pulse,
+  .nz-sakura-petal,
+  .nz-lightning-flash,
+  .nz-katana-slash,
+  .nz-ear-wiggle {
     animation: none !important;
   }
 }
-
-
-
-

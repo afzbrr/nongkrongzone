@@ -255,8 +255,19 @@ const BorderCard3D: React.FC<BorderCard3DProps> = React.memo(({
           {(() => {
             const catLower = String(border.category || '').toLowerCase();
             const idUpper = String(border.id || '').toUpperCase();
-            const isCowo = catLower === 'couple cowo' || idUpper === 'COUPLE_KING' || idUpper === 'COUPLE_MOON_COWO';
-            const isCewe = catLower === 'couple cewe' || idUpper === 'COUPLE_QUEEN' || idUpper === 'COUPLE_MOON_CEWE';
+            const isCowo =
+              catLower === 'couple cowo' ||
+              idUpper === 'COUPLE_KING' ||
+              idUpper === 'COUPLE_MOON_COWO' ||
+              idUpper === 'PETIR_COOL' ||
+              idUpper === 'SAMURAI_COOL' ||
+              idUpper === 'ELANG_EMAS';
+            const isCewe =
+              catLower === 'couple cewe' ||
+              idUpper === 'COUPLE_QUEEN' ||
+              idUpper === 'COUPLE_MOON_CEWE' ||
+              idUpper === 'SAKURA_PINK' ||
+              idUpper === 'KUCING_PITA_PINK';
             return (
               <>
                 <div className="flex items-center justify-center gap-1 flex-wrap">

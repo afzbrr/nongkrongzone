@@ -54,7 +54,12 @@ export type BorderEffectKey =
   | 'gamers_neon'
   | 'gamers_pro'
   | 'rockstar'
-  | 'rockstar_pink';
+  | 'rockstar_pink'
+  | 'sakura_pink'
+  | 'kucing_pita_pink'
+  | 'petir_cool'
+  | 'samurai_cool'
+  | 'elang_emas';
 
 export interface ResolvedBorderVisual {
   effectKey: BorderEffectKey;
@@ -158,6 +163,12 @@ function detectEffectKey(
     return 'rockstar_pink';
   }
   if (upperId === 'ROCKSTAR' || upperId === 'ROCKSTAR_GUITAR' || upperName.includes('ROCKSTAR')) return 'rockstar';
+
+  if (upperId === 'SAKURA_PINK' || upperName.includes('SAKURA')) return 'sakura_pink';
+  if (upperId === 'KUCING_PITA_PINK' || upperName.includes('KUCING PITA')) return 'kucing_pita_pink';
+  if (upperId === 'PETIR_COOL' || upperName.includes('PETIR')) return 'petir_cool';
+  if (upperId === 'SAMURAI_COOL' || upperName.includes('SAMURAI')) return 'samurai_cool';
+  if (upperId === 'ELANG_EMAS' || upperName.includes('ELANG EMAS')) return 'elang_emas';
 
   return 'default';
 }
@@ -1001,6 +1012,86 @@ export function resolveBorderVisual(
           outerRingColor: '#F472B6',
           outerRingPattern: 'dotted',
           spinClass: 'nz-spin-2s',
+          outerSpinClass: 'nz-spin-reverse',
+          isThickGlow: true,
+        }
+      );
+
+    case 'sakura_pink':
+      return buildVisual(
+        'sakura_pink',
+        '#F472B6',
+        '#FBCFE8',
+        'conic-gradient(from 0deg, #FFF1F2, #FBCFE8, #F472B6, #FDA4AF, #FFFFFF, #EC4899, #FBCFE8, #FFF1F2)',
+        '#FFF1F2',
+        {
+          outerRingColor: '#F9A8D4',
+          outerRingPattern: 'dotted',
+          spinClass: 'nz-spin-6s',
+          outerSpinClass: 'nz-spin-reverse',
+          isThickGlow: true,
+        }
+      );
+
+    case 'kucing_pita_pink':
+      return buildVisual(
+        'kucing_pita_pink',
+        '#EC4899',
+        '#F9A8D4',
+        'conic-gradient(from 0deg, #FFF1F2, #F472B6, #EC4899, #FBCFE8, #FFFFFF, #DB2777, #F9A8D4, #FFF1F2)',
+        '#FDF2F8',
+        {
+          outerRingColor: '#EC4899',
+          outerRingPattern: 'dotted',
+          spinClass: 'nz-spin-4s',
+          outerSpinClass: 'nz-spin-reverse',
+          isThickGlow: true,
+        }
+      );
+
+    case 'petir_cool':
+      return buildVisual(
+        'petir_cool',
+        '#38BDF8',
+        '#00F0FF',
+        'conic-gradient(from 0deg, #090D16, #2563EB, #00F0FF, #E0F2FE, #0284C7, #38BDF8, #090D16)',
+        '#EFF6FF',
+        {
+          outerRingColor: '#00F0FF',
+          outerRingPattern: 'dashed',
+          spinClass: 'nz-spin-2s',
+          outerSpinClass: 'nz-spin-reverse',
+          isThickGlow: true,
+        }
+      );
+
+    case 'samurai_cool':
+      return buildVisual(
+        'samurai_cool',
+        '#DC2626',
+        '#FACC15',
+        'conic-gradient(from 0deg, #09090B, #DC2626, #FACC15, #7F1D1D, #18181B, #EF4444, #FDE047, #09090B)',
+        '#FEF2F2',
+        {
+          outerRingColor: '#FACC15',
+          outerRingPattern: 'dashed',
+          spinClass: 'nz-spin-3s',
+          outerSpinClass: 'nz-spin-reverse',
+          isThickGlow: true,
+        }
+      );
+
+    case 'elang_emas':
+      return buildVisual(
+        'elang_emas',
+        '#D4AF37',
+        '#FEF08A',
+        'conic-gradient(from 0deg, #1C1917, #D4AF37, #FEF08A, #B45309, #FFFBEB, #F59E0B, #451A03, #1C1917)',
+        '#FEFCE8',
+        {
+          outerRingColor: '#FFD60A',
+          outerRingPattern: 'dotted',
+          spinClass: 'nz-spin-3s',
           outerSpinClass: 'nz-spin-reverse',
           isThickGlow: true,
         }

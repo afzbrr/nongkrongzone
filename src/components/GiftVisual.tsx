@@ -4483,6 +4483,599 @@ export const GiftVisual: React.FC<GiftVisualProps> = ({
           </svg>
         );
 
+      case 'headphone_cewe':
+        return (
+          <svg
+            viewBox="0 0 80 80"
+            className={`w-full h-full ${animate ? 'nz-headphone-bounce' : ''}`}
+            aria-hidden="true"
+          >
+            <defs>
+              <linearGradient id={`hpc-band-${uid}`} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#FFF1F2" />
+                <stop offset="48%" stopColor="#FBCFE8" />
+                <stop offset="100%" stopColor="#F472B6" />
+              </linearGradient>
+              <radialGradient id={`hpc-cup-${uid}`} cx="35%" cy="30%" r="72%">
+                <stop offset="0%" stopColor="#FFFFFF" />
+                <stop offset="42%" stopColor="#FBCFE8" />
+                <stop offset="82%" stopColor="#EC4899" />
+                <stop offset="100%" stopColor="#BE185D" />
+              </radialGradient>
+              <radialGradient id={`hpc-pad-${uid}`} cx="40%" cy="40%" r="65%">
+                <stop offset="0%" stopColor="#FFF5F7" />
+                <stop offset="65%" stopColor="#F9A8D4" />
+                <stop offset="100%" stopColor="#DB2777" />
+              </radialGradient>
+              <linearGradient id={`hpc-gold-${uid}`} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#FEF08A" />
+                <stop offset="55%" stopColor="#FACC15" />
+                <stop offset="100%" stopColor="#D97706" />
+              </linearGradient>
+            </defs>
+
+            {/* Pulsing Soundwave Arcs */}
+            {animate && (
+              <>
+                <path
+                  d="M11 36c-3 4-3 12 0 16"
+                  fill="none"
+                  stroke="#F9A8D4"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  className="nz-soundwave-pulse"
+                />
+                <path
+                  d="M69 36c3 4 3 12 0 16"
+                  fill="none"
+                  stroke="#F9A8D4"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  className="nz-soundwave-pulse"
+                />
+              </>
+            )}
+
+            {/* Cute Cat Ears on Headband */}
+            <path d="M22 25L18 10l12 8z" fill={`url(#hpc-band-${uid})`} stroke="#FFFFFF" strokeWidth="1.2" strokeLinejoin="round" />
+            <path d="M22.5 22L20.5 13.5l7 5z" fill="#EC4899" opacity="0.72" />
+            <path d="M58 25l4-15-12 8z" fill={`url(#hpc-band-${uid})`} stroke="#FFFFFF" strokeWidth="1.2" strokeLinejoin="round" />
+            <path d="M57.5 22l2-8.5-7 5z" fill="#EC4899" opacity="0.72" />
+
+            {/* 3D Pearl-Pink Headband & Inner Cushion */}
+            <path
+              d="M17 44v-5c0-13 10.3-23 23-23s23 10 23 23v5"
+              fill="none"
+              stroke={`url(#hpc-band-${uid})`}
+              strokeWidth="6.8"
+              strokeLinecap="round"
+            />
+            <path
+              d="M20 40v-1c0-11 9-19.5 20-19.5S60 28 60 39v1"
+              fill="none"
+              stroke="#FFF1F2"
+              strokeWidth="2.3"
+              strokeLinecap="round"
+              opacity="0.92"
+            />
+            <path
+              d="M29 18.5c3.2-1.8 7-2.6 11-2.6s7.8.8 11 2.6"
+              fill="none"
+              stroke="#F472B6"
+              strokeWidth="3.2"
+              strokeLinecap="round"
+            />
+
+            {/* Rose-Gold Slider Hinges */}
+            <rect x="14.5" y="34.5" width="4.8" height="7" rx="2" fill={`url(#hpc-gold-${uid})`} stroke="#FFFBEB" strokeWidth="0.7" />
+            <rect x="60.7" y="34.5" width="4.8" height="7" rx="2" fill={`url(#hpc-gold-${uid})`} stroke="#FFFBEB" strokeWidth="0.7" />
+
+            {/* Left Earcup Cushion + 3D Shell */}
+            <ellipse cx="22.5" cy="49" rx="6.2" ry="12.5" fill={`url(#hpc-pad-${uid})`} stroke="#BE185D" strokeWidth="0.9" />
+            <ellipse cx="18.2" cy="49" rx="7.6" ry="14" fill={`url(#hpc-cup-${uid})`} stroke="#FFFFFF" strokeWidth="1.3" />
+            <ellipse cx="16.4" cy="44" rx="2.4" ry="4.5" transform="rotate(-12 16.4 44)" fill="#FFFFFF" opacity="0.65" />
+            <path d="M17.8 47.4c-.9-1-2.6-.3-2.2 1.2.3 1.1 2.2 2.4 2.2 2.4s1.9-1.3 2.2-2.4c.4-1.5-1.3-2.2-2.2-1.2z" fill="#FFFFFF" opacity="0.92" />
+
+            {/* Right Earcup Cushion + 3D Shell */}
+            <ellipse cx="57.5" cy="49" rx="6.2" ry="12.5" fill={`url(#hpc-pad-${uid})`} stroke="#BE185D" strokeWidth="0.9" />
+            <ellipse cx="61.8" cy="49" rx="7.6" ry="14" fill={`url(#hpc-cup-${uid})`} stroke="#FFFFFF" strokeWidth="1.3" />
+            <ellipse cx="60" cy="44" rx="2.4" ry="4.5" transform="rotate(-12 60 44)" fill="#FFFFFF" opacity="0.65" />
+            <path d="M61.8 47.4c-.9-1-2.6-.3-2.2 1.2.3 1.1 2.2 2.4 2.2 2.4s1.9-1.3 2.2-2.4c.4-1.5-1.3-2.2-2.2-1.2z" fill="#FFFFFF" opacity="0.92" />
+
+            {/* Cute Satin Bow on Left Hinge */}
+            <g transform="translate(17 34) rotate(-18)" className={animate ? 'nz-gift-ribbon' : ''}>
+              <path d="M0 0c-4.5-3.2-6.5 2-0.5 1.8C5.5 2 4.5-3.2 0 0z" fill="#EC4899" stroke="#FFF1F2" strokeWidth="0.7" />
+              <circle cx="0" cy="0.6" r="1.4" fill="#FDE047" stroke="#FFFFFF" strokeWidth="0.5" />
+            </g>
+
+            {/* Floating Music Note & Sparkles */}
+            <path
+              d="M42 9.5v-5l6.5-1.5v5.8a1.8 1.8 0 1 1-1.2-1.7V4.4L43.2 5.4v4.6a1.8 1.8 0 1 1-1.2-0.5z"
+              fill="#F472B6"
+              stroke="#FFFFFF"
+              strokeWidth="0.5"
+              className={animate ? 'nz-gift-rise' : ''}
+            />
+            <path d="M66 20l1 2.2 2.2 1-2.2 1-1 2.2-1-2.2-2.2-1 2.2-1z" fill="#FDE047" style={animate ? { animation: 'twinkle 1.3s ease-in-out infinite' } : undefined} />
+          </svg>
+        );
+
+      case 'headphone_cowo':
+        return (
+          <svg
+            viewBox="0 0 80 80"
+            className={`w-full h-full ${animate ? 'nz-headphone-bounce' : ''}`}
+            aria-hidden="true"
+          >
+            <defs>
+              <linearGradient id={`hpm-band-${uid}`} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#64748B" />
+                <stop offset="45%" stopColor="#1E293B" />
+                <stop offset="100%" stopColor="#090D16" />
+              </linearGradient>
+              <radialGradient id={`hpm-cup-${uid}`} cx="34%" cy="28%" r="74%">
+                <stop offset="0%" stopColor="#475569" />
+                <stop offset="48%" stopColor="#1E293B" />
+                <stop offset="100%" stopColor="#020617" />
+              </radialGradient>
+              <radialGradient id={`hpm-pad-${uid}`} cx="40%" cy="40%" r="70%">
+                <stop offset="0%" stopColor="#334155" />
+                <stop offset="65%" stopColor="#0F172A" />
+                <stop offset="100%" stopColor="#020617" />
+              </radialGradient>
+              <linearGradient id={`hpm-steel-${uid}`} x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#F8FAFC" />
+                <stop offset="55%" stopColor="#94A3B8" />
+                <stop offset="100%" stopColor="#334155" />
+              </linearGradient>
+            </defs>
+
+            {/* Pulsing Electric Cyan Bass Waves */}
+            {animate && (
+              <>
+                <path
+                  d="M10 36c-3.5 5-3.5 16 0 21"
+                  fill="none"
+                  stroke="#38BDF8"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  className="nz-soundwave-pulse"
+                />
+                <path
+                  d="M70 36c3.5 5 3.5 16 0 21"
+                  fill="none"
+                  stroke="#38BDF8"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  className="nz-soundwave-pulse"
+                />
+              </>
+            )}
+
+            {/* 3D Matte Carbon Headband */}
+            <path
+              d="M16 42v-4c0-13.5 10.7-24 24-24s24 10.5 24 24v4"
+              fill="none"
+              stroke={`url(#hpm-band-${uid})`}
+              strokeWidth="7.4"
+              strokeLinecap="round"
+            />
+            {/* Top Specular Highlight & Cyan Grip Strip */}
+            <path
+              d="M21 28c4.2-7.5 11.4-11.5 19-11.5s14.8 4 19 11.5"
+              fill="none"
+              stroke="#94A3B8"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+              opacity="0.7"
+            />
+            <path
+              d="M31 14.5c2.8-.8 5.9-1.2 9-1.2s6.2.4 9 1.2"
+              fill="none"
+              stroke="#38BDF8"
+              strokeWidth="2.4"
+              strokeLinecap="round"
+            />
+
+            {/* Brushed Titanium Adjustment Sliders & Yokes */}
+            <rect x="13.8" y="33" width="4.6" height="8.5" rx="1.6" fill={`url(#hpm-steel-${uid})`} stroke="#E2E8F0" strokeWidth="0.6" />
+            <rect x="61.6" y="33" width="4.6" height="8.5" rx="1.6" fill={`url(#hpm-steel-${uid})`} stroke="#E2E8F0" strokeWidth="0.6" />
+
+            {/* Left Memory-Foam Cushion + 3D Carbon Earcup */}
+            <ellipse cx="23.2" cy="49.5" rx="6.6" ry="13.2" fill={`url(#hpm-pad-${uid})`} stroke="#334155" strokeWidth="1" />
+            <ellipse cx="18.2" cy="49.5" rx="8.2" ry="14.8" fill={`url(#hpm-cup-${uid})`} stroke="#94A3B8" strokeWidth="1.1" />
+            {/* Cyan RGB LED Halo Ring */}
+            <ellipse cx="18.2" cy="49.5" rx="5.8" ry="11.2" fill="none" stroke="#00F0FF" strokeWidth="1.7" opacity="0.95" />
+            {/* Lightning Crest on Left Cup */}
+            <polygon points="19,43 15.8,49.8 18.4,49.8 17.2,55.5 21,48.5 18.4,48.5" fill="#E0F2FE" />
+
+            {/* Right Memory-Foam Cushion + 3D Carbon Earcup */}
+            <ellipse cx="56.8" cy="49.5" rx="6.6" ry="13.2" fill={`url(#hpm-pad-${uid})`} stroke="#334155" strokeWidth="1" />
+            <ellipse cx="61.8" cy="49.5" rx="8.2" ry="14.8" fill={`url(#hpm-cup-${uid})`} stroke="#94A3B8" strokeWidth="1.1" />
+            <ellipse cx="61.8" cy="49.5" rx="5.8" ry="11.2" fill="none" stroke="#00F0FF" strokeWidth="1.7" opacity="0.95" />
+            <polygon points="62.5,43 59.3,49.8 61.9,49.8 60.7,55.5 64.5,48.5 61.9,48.5" fill="#E0F2FE" />
+
+            {/* Sleek Boom Mic Detail */}
+            <path d="M18 59c2 6 8 9 15 9.5" fill="none" stroke="#64748B" strokeWidth="2.1" strokeLinecap="round" />
+            <rect x="31.5" y="66.8" width="5.5" height="3.2" rx="1.6" fill="#0F172A" stroke="#38BDF8" strokeWidth="0.9" />
+
+            {/* Crisp Cyber Spark */}
+            <path d="M67 19l1.1 2.4 2.4 1.1-2.4 1.1-1.1 2.4-1.1-2.4-2.4-1.1 2.4-1.1z" fill="#38BDF8" style={animate ? { animation: 'twinkle 1.3s ease-in-out infinite' } : undefined} />
+          </svg>
+        );
+
+      case 'puding_kucing_cewe':
+        return (
+          <svg
+            viewBox="0 0 80 80"
+            className={`w-full h-full ${animate ? 'nz-gift-3d-cute' : ''}`}
+            aria-hidden="true"
+          >
+            <defs>
+              <linearGradient id={`pdc-plate-${uid}`} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#FFFFFF" />
+                <stop offset="60%" stopColor="#FCE7F3" />
+                <stop offset="100%" stopColor="#F9A8D4" />
+              </linearGradient>
+              <radialGradient id={`pdc-body-${uid}`} cx="38%" cy="32%" r="72%">
+                <stop offset="0%" stopColor="#FFF5F7" />
+                <stop offset="45%" stopColor="#FBCFE8" />
+                <stop offset="82%" stopColor="#F472B6" />
+                <stop offset="100%" stopColor="#DB2777" />
+              </radialGradient>
+              <linearGradient id={`pdc-glaze-${uid}`} x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#FB7185" />
+                <stop offset="55%" stopColor="#E11D48" />
+                <stop offset="100%" stopColor="#9F1239" />
+              </linearGradient>
+              <linearGradient id={`pdc-spoon-${uid}`} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#FFFFFF" />
+                <stop offset="52%" stopColor="#E2E8F0" />
+                <stop offset="100%" stopColor="#94A3B8" />
+              </linearGradient>
+            </defs>
+
+            {/* Scalloped Pastel Porcelain Plate + Soft Shadow */}
+            <ellipse cx="38" cy="65.5" rx="26" ry="7.5" fill="#BE185D" opacity="0.16" />
+            <ellipse cx="37" cy="62" rx="26.5" ry="8.5" fill={`url(#pdc-plate-${uid})`} stroke="#F9A8D4" strokeWidth="1.2" />
+            <ellipse cx="37" cy="61" rx="20.5" ry="5.6" fill="#FFF1F2" stroke="#FBCFE8" strokeWidth="0.9" />
+
+            {/* Jiggly Wobbly Cat Pudding! */}
+            <g className={animate ? 'nz-pudding-wobble' : ''}>
+              {/* Soft Contact Shadow on Plate */}
+              <ellipse cx="37" cy="59.5" rx="16.5" ry="3.8" fill="#DB2777" opacity="0.24" />
+
+              {/* Plump Cat Pudding Dome + Ears */}
+              <path
+                d="M20 57c0-11 2.2-21 5.5-26.5l-1.8-7.5c-.4-1.5 1.2-2.6 2.5-1.7l6.2 4.6c1.5-.4 3-.6 4.6-.6s3.1.2 4.6.6l6.2-4.6c1.3-.9 2.9.2 2.5 1.7l-1.8 7.5C51.8 36 54 46 54 57c0 3.2-7.6 5.2-17 5.2S20 60.2 20 57z"
+                fill={`url(#pdc-body-${uid})`}
+                stroke="#FFFFFF"
+                strokeWidth="1.2"
+                strokeLinejoin="round"
+              />
+              {/* Inner Pink Ears */}
+              <polygon points="25.6,27.5 24.8,22.8 29.2,26" fill="#FB7185" opacity="0.72" />
+              <polygon points="48.4,27.5 49.2,22.8 44.8,26" fill="#FB7185" opacity="0.72" />
+
+              {/* Rich Berry Glaze Crown & Jelly Drips */}
+              <path
+                d="M25.2 31.5c2.8-4.2 7.2-6.2 11.8-6.2s9 2 11.8 6.2c.8 1.5.8 4.2-.8 5-1.8.8-2.6-2-4.2-1.8-1.6.2-1.8 4.2-3.8 4.4-2 .2-2.2-3.8-4.2-3.8s-2.4 3.4-4 3.2c-1.8-.2-2-3.4-3.8-3.4-1.6 0-2 2.2-3.4 1.5-1.4-.7-.4-3.4.6-5.1z"
+                fill={`url(#pdc-glaze-${uid})`}
+              />
+              {/* Translucent Jelly Highlight */}
+              <ellipse cx="30" cy="31" rx="3.4" ry="1.8" transform="rotate(-22 30 31)" fill="#FFFFFF" opacity="0.72" />
+
+              {/* Top Cherry + Mint Leaf */}
+              <path d="M37 22c1-3.5 3.5-5.5 6-6" fill="none" stroke="#15803D" strokeWidth="1.3" strokeLinecap="round" />
+              <ellipse cx="42" cy="18.2" rx="3" ry="1.5" transform="rotate(-18 42 18.2)" fill="#4ADE80" stroke="#16A34A" strokeWidth="0.6" />
+              <circle cx="37" cy="24.2" r="3.8" fill="#E11D48" stroke="#FFF1F2" strokeWidth="0.8" />
+              <circle cx="35.8" cy="22.8" r="1.1" fill="#FFFFFF" opacity="0.82" />
+
+              {/* Cute Kawaii Cat Face */}
+              <circle cx="31.5" cy="45.2" r="2.1" fill="#1F1224" />
+              <circle cx="30.9" cy="44.5" r="0.75" fill="#FFFFFF" />
+              <circle cx="42.5" cy="45.2" r="2.1" fill="#1F1224" />
+              <circle cx="41.9" cy="44.5" r="0.75" fill="#FFFFFF" />
+              {/* Rosy Blush */}
+              <ellipse cx="28" cy="48.2" rx="2.3" ry="1.2" fill="#FB7185" opacity="0.65" />
+              <ellipse cx="46" cy="48.2" rx="2.3" ry="1.2" fill="#FB7185" opacity="0.65" />
+              {/* Cat Mouth & Whiskers */}
+              <path d="M34.6 47.6c.8 1.2 2 1.2 2.4 0 .4 1.2 1.6 1.2 2.4 0" fill="none" stroke="#1F1224" strokeWidth="1.15" strokeLinecap="round" />
+              <line x1="23.5" y1="45" x2="26.5" y2="45.8" stroke="#BE185D" strokeWidth="0.8" strokeLinecap="round" opacity="0.7" />
+              <line x1="23.2" y1="47.8" x2="26.5" y2="47.6" stroke="#BE185D" strokeWidth="0.8" strokeLinecap="round" opacity="0.7" />
+              <line x1="50.5" y1="45" x2="47.5" y2="45.8" stroke="#BE185D" strokeWidth="0.8" strokeLinecap="round" opacity="0.7" />
+              <line x1="50.8" y1="47.8" x2="47.5" y2="47.6" stroke="#BE185D" strokeWidth="0.8" strokeLinecap="round" opacity="0.7" />
+            </g>
+
+            {/* 3D Dessert Spoon (Sendok) Resting & Dipping Beside Pudding */}
+            <g className={animate ? 'nz-spoon-bob' : ''}>
+              <g transform="translate(56 46) rotate(26)">
+                {/* Spoon Handle */}
+                <rect x="-1.4" y="-22" width="2.8" height="23" rx="1.4" fill={`url(#pdc-spoon-${uid})`} stroke="#94A3B8" strokeWidth="0.6" />
+                {/* Cute Pink Heart Tip on Spoon Handle */}
+                <path d="M0 -24.5c-.9-1-2.5-.3-2.1 1.2.3 1.1 2.1 2.3 2.1 2.3s1.8-1.2 2.1-2.3c.4-1.5-1.2-2.2-2.1-1.2z" fill="#EC4899" stroke="#FFFFFF" strokeWidth="0.6" />
+                {/* Spoon Bowl */}
+                <ellipse cx="0" cy="5.5" rx="4.6" ry="6.6" fill={`url(#pdc-spoon-${uid})`} stroke="#CBD5E1" strokeWidth="0.9" />
+                <ellipse cx="-1" cy="4.2" rx="1.8" ry="3.2" fill="#FFFFFF" opacity="0.8" />
+              </g>
+            </g>
+
+            {/* Cute Rising Heart & Sparkle */}
+            <path d="M17 26c-.9-1-2.5-.3-2.1 1.2.3 1.1 2.1 2.3 2.1 2.3s1.8-1.2 2.1-2.3c.4-1.5-1.2-2.2-2.1-1.2z" fill="#F472B6" className={animate ? 'nz-gift-rise' : ''} />
+            <path d="M62 15l1 2.1 2.1 1-2.1 1-1 2.1-1-2.1-2.1-1 2.1-1z" fill="#FDE047" style={animate ? { animation: 'twinkle 1.3s ease-in-out infinite' } : undefined} />
+          </svg>
+        );
+
+      case 'puding_kucing_cowo':
+        return (
+          <svg
+            viewBox="0 0 80 80"
+            className={`w-full h-full ${animate ? 'nz-gift-3d-cool' : ''}`}
+            aria-hidden="true"
+          >
+            <defs>
+              <linearGradient id={`pdm-plate-${uid}`} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#475569" />
+                <stop offset="55%" stopColor="#1E293B" />
+                <stop offset="100%" stopColor="#020617" />
+              </linearGradient>
+              <radialGradient id={`pdm-body-${uid}`} cx="36%" cy="30%" r="74%">
+                <stop offset="0%" stopColor="#78350F" />
+                <stop offset="45%" stopColor="#451A03" />
+                <stop offset="85%" stopColor="#1E1B4B" />
+                <stop offset="100%" stopColor="#090D16" />
+              </radialGradient>
+              <linearGradient id={`pdm-glaze-${uid}`} x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#38BDF8" />
+                <stop offset="55%" stopColor="#0284C7" />
+                <stop offset="100%" stopColor="#1E3A8A" />
+              </linearGradient>
+              <linearGradient id={`pdm-spoon-${uid}`} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#F8FAFC" />
+                <stop offset="50%" stopColor="#94A3B8" />
+                <stop offset="100%" stopColor="#334155" />
+              </linearGradient>
+            </defs>
+
+            {/* Sleek Obsidian Slate Plate */}
+            <ellipse cx="38" cy="65.5" rx="26" ry="7.5" fill="#020617" opacity="0.48" />
+            <ellipse cx="37" cy="62" rx="26.5" ry="8.5" fill={`url(#pdm-plate-${uid})`} stroke="#38BDF8" strokeWidth="1.15" />
+            <ellipse cx="37" cy="61" rx="20.5" ry="5.6" fill="#0F172A" stroke="#475569" strokeWidth="0.9" />
+
+            {/* Jiggly Wobbly Cool Cat Pudding! */}
+            <g className={animate ? 'nz-pudding-wobble' : ''}>
+              <ellipse cx="37" cy="59.5" rx="16.5" ry="3.8" fill="#000000" opacity="0.45" />
+
+              {/* Plump Chocolate-Obsidian Cat Pudding Dome + Ears */}
+              <path
+                d="M20 57c0-11 2.2-21 5.5-26.5l-1.8-7.5c-.4-1.5 1.2-2.6 2.5-1.7l6.2 4.6c1.5-.4 3-.6 4.6-.6s3.1.2 4.6.6l6.2-4.6c1.3-.9 2.9.2 2.5 1.7l-1.8 7.5C51.8 36 54 46 54 57c0 3.2-7.6 5.2-17 5.2S20 60.2 20 57z"
+                fill={`url(#pdm-body-${uid})`}
+                stroke="#38BDF8"
+                strokeWidth="1.1"
+                strokeLinejoin="round"
+              />
+              {/* Inner Cyan Ears */}
+              <polygon points="25.6,27.5 24.8,22.8 29.2,26" fill="#38BDF8" opacity="0.72" />
+              <polygon points="48.4,27.5 49.2,22.8 44.8,26" fill="#38BDF8" opacity="0.72" />
+
+              {/* Glossy Blue-Caramel Glaze Drips */}
+              <path
+                d="M25.2 31.5c2.8-4.2 7.2-6.2 11.8-6.2s9 2 11.8 6.2c.8 1.5.8 4.2-.8 5-1.8.8-2.6-2-4.2-1.8-1.6.2-1.8 4.2-3.8 4.4-2 .2-2.2-3.8-4.2-3.8s-2.4 3.4-4 3.2c-1.8-.2-2-3.4-3.8-3.4-1.6 0-2 2.2-3.4 1.5-1.4-.7-.4-3.4.6-5.1z"
+                fill={`url(#pdm-glaze-${uid})`}
+              />
+              <ellipse cx="30" cy="31" rx="3.4" ry="1.8" transform="rotate(-22 30 31)" fill="#E0F2FE" opacity="0.7" />
+
+              {/* Top Cool Gold/Crystal Star Garnish */}
+              <polygon points="37,19 39.2,23.2 43.8,23.8 40.4,27 41.2,31.4 37,29.2 32.8,31.4 33.6,27 30.2,23.8 34.8,23.2" fill="#FACC15" stroke="#FFFBEB" strokeWidth="0.8" transform="translate(0 -1.5) scale(0.75) translate(12.2 6.5)" />
+
+              {/* Cool Visor Sunglasses + Confident Cat Smirk */}
+              <rect x="26.5" y="42.5" width="9.2" height="5.2" rx="1.6" fill="#020617" stroke="#38BDF8" strokeWidth="1" />
+              <rect x="38.3" y="42.5" width="9.2" height="5.2" rx="1.6" fill="#020617" stroke="#38BDF8" strokeWidth="1" />
+              <line x1="35.7" y1="44.2" x2="38.3" y2="44.2" stroke="#38BDF8" strokeWidth="1.2" />
+              <line x1="28.2" y1="43.8" x2="31.4" y2="46.6" stroke="#FFFFFF" strokeWidth="1" opacity="0.7" />
+              <line x1="40" y1="43.8" x2="43.2" y2="46.6" stroke="#FFFFFF" strokeWidth="1" opacity="0.7" />
+              <path d="M35 50.5c1.5 1.1 3.6 1 5-.4" fill="none" stroke="#E0F2FE" strokeWidth="1.25" strokeLinecap="round" />
+            </g>
+
+            {/* 3D Sleek Titanium Dessert Spoon (Sendok) */}
+            <g className={animate ? 'nz-spoon-bob' : ''}>
+              <g transform="translate(56 46) rotate(26)">
+                <rect x="-1.4" y="-22" width="2.8" height="23" rx="1.4" fill={`url(#pdm-spoon-${uid})`} stroke="#475569" strokeWidth="0.6" />
+                <polygon points="0,-24.8 2.2,-22 0,-19.2 -2.2,-22" fill="#38BDF8" stroke="#E0F2FE" strokeWidth="0.6" />
+                <ellipse cx="0" cy="5.5" rx="4.6" ry="6.6" fill={`url(#pdm-spoon-${uid})`} stroke="#94A3B8" strokeWidth="0.9" />
+                <ellipse cx="-1" cy="4.2" rx="1.8" ry="3.2" fill="#FFFFFF" opacity="0.72" />
+              </g>
+            </g>
+
+            {/* Cool Blue Sparks */}
+            <path d="M62 15l1.1 2.3 2.3 1.1-2.3 1.1-1.1 2.3-1.1-2.3-2.3-1.1 2.3-1.1z" fill="#38BDF8" style={animate ? { animation: 'twinkle 1.3s ease-in-out infinite' } : undefined} />
+            <path d="M16 25l.9 2 2 .9-2 .9-.9 2-.9-2-2-.9 2-.9z" fill="#A5B4FC" style={animate ? { animation: 'twinkle 1.6s ease-in-out 0.35s infinite' } : undefined} />
+          </svg>
+        );
+
+      case 'gameboy_cewe':
+        return (
+          <svg
+            viewBox="0 0 80 80"
+            className={`w-full h-full ${animate ? 'nz-gameboy-float' : ''}`}
+            aria-hidden="true"
+          >
+            <defs>
+              <linearGradient id={`gbc-body-${uid}`} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#FFF1F2" />
+                <stop offset="45%" stopColor="#FBCFE8" />
+                <stop offset="100%" stopColor="#F472B6" />
+              </linearGradient>
+              <linearGradient id={`gbc-side-${uid}`} x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#EC4899" />
+                <stop offset="100%" stopColor="#9D174D" />
+              </linearGradient>
+              <linearGradient id={`gbc-lcd-${uid}`} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#ECFDF5" />
+                <stop offset="55%" stopColor="#CCFBF1" />
+                <stop offset="100%" stopColor="#BAE6FD" />
+              </linearGradient>
+            </defs>
+
+            {/* Soft Shadow */}
+            <ellipse cx="41" cy="72" rx="18" ry="3.5" fill="#BE185D" opacity="0.2" />
+
+            {/* 3D Side & Bottom Extrusion Wall */}
+            <path
+              d="M25 11h31c2.4 0 4.2 1.8 4.2 4.2v44.3c0 5.5-4.5 10-10 10H25c-2.2 0-4-1.8-4-4V15c0-2.2 1.8-4 4-4z"
+              transform="translate(3.2 2.4)"
+              fill={`url(#gbc-side-${uid})`}
+            />
+
+            {/* Main 3D Pastel Pink Gameboy Shell (Rounded Bottom-Right Corner) */}
+            <path
+              d="M25 11h30c2.2 0 4 1.8 4 4v44c0 5.5-4.5 10-10 10H25c-2.2 0-4-1.8-4-4V15c0-2.2 1.8-4 4-4z"
+              fill={`url(#gbc-body-${uid})`}
+              stroke="#FFFFFF"
+              strokeWidth="1.2"
+            />
+            {/* Top Ridge Lines */}
+            <line x1="25" y1="14.5" x2="55" y2="14.5" stroke="#F472B6" strokeWidth="0.9" opacity="0.55" />
+
+            {/* Cream Screen Bezel Lens */}
+            <rect x="24.5" y="17" width="31" height="23.5" rx="3" fill="#FFF5F7" stroke="#F472B6" strokeWidth="1" />
+            {/* Battery LED Indicator */}
+            <circle cx="27.2" cy="26.5" r="1.35" fill="#FF375F" />
+
+            {/* Glowing Backlit LCD Screen with Animated Pixel Kitty */}
+            <rect x="29.8" y="19.6" width="22.8" height="17.8" rx="1.6" fill={`url(#gbc-lcd-${uid})`} stroke="#F9A8D4" strokeWidth="0.8" />
+            <g className={animate ? 'nz-gb-pixel-pulse' : ''}>
+              {/* Pixel Cat Ears & Face inside LCD */}
+              <rect x="35.2" y="24.2" width="2.2" height="2.2" fill="#EC4899" />
+              <rect x="44.2" y="24.2" width="2.2" height="2.2" fill="#EC4899" />
+              <rect x="35.2" y="26.4" width="11.2" height="6.8" rx="1" fill="#F472B6" />
+              <rect x="37.4" y="28.4" width="1.6" height="1.8" fill="#1F1224" />
+              <rect x="42.6" y="28.4" width="1.6" height="1.8" fill="#1F1224" />
+              <rect x="39.8" y="30.4" width="2" height="1.2" fill="#FFFFFF" />
+              {/* Floating Pixel Heart */}
+              <path d="M48 22.8c-.5-.6-1.4-.2-1.2.7.2.6 1.2 1.3 1.2 1.3s1-.7 1.2-1.3c.2-.9-.7-1.3-1.2-.7z" fill="#FF375F" />
+            </g>
+
+            {/* Classic Cross D-Pad (Left) */}
+            <rect x="28.6" y="45" width="3.8" height="10.8" rx="1" fill="#EC4899" stroke="#FFFFFF" strokeWidth="0.6" />
+            <rect x="25.1" y="48.5" width="10.8" height="3.8" rx="1" fill="#EC4899" stroke="#FFFFFF" strokeWidth="0.6" />
+            <circle cx="30.5" cy="50.4" r="1.2" fill="#FBCFE8" />
+
+            {/* Tactile A & B Buttons (Right, angled) */}
+            <circle cx="46.2" cy="52" r="2.7" fill="#FB7185" stroke="#FFFFFF" strokeWidth="0.7" />
+            <circle cx="52.6" cy="48.2" r="2.7" fill="#EC4899" stroke="#FFFFFF" strokeWidth="0.7" />
+
+            {/* SELECT / START Pill Buttons */}
+            <rect x="35.5" y="59.2" width="4.4" height="1.8" rx="0.9" transform="rotate(-24 37.7 60.1)" fill="#DB2777" />
+            <rect x="41.2" y="59.2" width="4.4" height="1.8" rx="0.9" transform="rotate(-24 43.4 60.1)" fill="#DB2777" />
+
+            {/* Speaker Grill Diagonal Slots (Bottom Right) */}
+            <line x1="48" y1="63.5" x2="50.2" y2="61.3" stroke="#BE185D" strokeWidth="1" strokeLinecap="round" opacity="0.65" />
+            <line x1="50.5" y1="64.5" x2="52.7" y2="62.3" stroke="#BE185D" strokeWidth="1" strokeLinecap="round" opacity="0.65" />
+            <line x1="53" y1="65.5" x2="55.2" y2="63.3" stroke="#BE185D" strokeWidth="1" strokeLinecap="round" opacity="0.65" />
+
+            {/* Dangling Cute Star Charm on Side */}
+            <g className={animate ? 'nz-cupid-dangling' : ''}>
+              <path d="M59 40h3" stroke="#FACC15" strokeWidth="1.2" strokeLinecap="round" />
+              <polygon
+                points="63.5,41 64.8,43.8 67.8,44.2 65.6,46.2 66.2,49.2 63.5,47.8 60.8,49.2 61.4,46.2 59.2,44.2 62.2,43.8"
+                fill="#FDE047"
+                stroke="#FFFFFF"
+                strokeWidth="0.6"
+              />
+            </g>
+
+            {/* Cute Sparkle Accent */}
+            <path d="M15 20l1 2.1 2.1 1-2.1 1-1 2.1-1-2.1-2.1-1 2.1-1z" fill="#FDE047" style={animate ? { animation: 'twinkle 1.3s ease-in-out infinite' } : undefined} />
+          </svg>
+        );
+
+      case 'gameboy_cowo':
+        return (
+          <svg
+            viewBox="0 0 80 80"
+            className={`w-full h-full ${animate ? 'nz-gameboy-float' : ''}`}
+            aria-hidden="true"
+          >
+            <defs>
+              <linearGradient id={`gbm-body-${uid}`} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#475569" />
+                <stop offset="45%" stopColor="#1E293B" />
+                <stop offset="100%" stopColor="#090D16" />
+              </linearGradient>
+              <linearGradient id={`gbm-side-${uid}`} x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#0F172A" />
+                <stop offset="100%" stopColor="#020617" />
+              </linearGradient>
+              <linearGradient id={`gbm-lcd-${uid}`} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#0C4A6E" />
+                <stop offset="55%" stopColor="#0369A1" />
+                <stop offset="100%" stopColor="#0F172A" />
+              </linearGradient>
+            </defs>
+
+            {/* Soft Shadow */}
+            <ellipse cx="41" cy="72" rx="18" ry="3.5" fill="#000000" opacity="0.45" />
+
+            {/* 3D Side & Bottom Extrusion Wall */}
+            <path
+              d="M25 11h31c2.4 0 4.2 1.8 4.2 4.2v44.3c0 5.5-4.5 10-10 10H25c-2.2 0-4-1.8-4-4V15c0-2.2 1.8-4 4-4z"
+              transform="translate(3.2 2.4)"
+              fill={`url(#gbm-side-${uid})`}
+              stroke="#38BDF8"
+              strokeWidth="0.6"
+              strokeOpacity="0.45"
+            />
+
+            {/* Main 3D Smoked-Obsidian Gameboy Shell */}
+            <path
+              d="M25 11h30c2.2 0 4 1.8 4 4v44c0 5.5-4.5 10-10 10H25c-2.2 0-4-1.8-4-4V15c0-2.2 1.8-4 4-4z"
+              fill={`url(#gbm-body-${uid})`}
+              stroke="#94A3B8"
+              strokeWidth="1.15"
+            />
+            {/* Subtle Internal Circuit Aesthetic Lines */}
+            <path d="M25 44h6v18M55 44h-5v16" fill="none" stroke="#38BDF8" strokeWidth="0.6" opacity="0.22" />
+
+            {/* Smoked Charcoal Screen Bezel */}
+            <rect x="24.5" y="17" width="31" height="23.5" rx="3" fill="#090D16" stroke="#475569" strokeWidth="1" />
+            {/* Glowing Cyan/Red Power LED */}
+            <circle cx="27.2" cy="26.5" r="1.4" fill="#38BDF8" />
+
+            {/* Glowing Retro Arcade LCD Screen with Pixel Starship/Bolt */}
+            <rect x="29.8" y="19.6" width="22.8" height="17.8" rx="1.6" fill={`url(#gbm-lcd-${uid})`} stroke="#38BDF8" strokeWidth="0.8" />
+            <g className={animate ? 'nz-gb-pixel-pulse' : ''}>
+              {/* Retro Pixel Space Fighter */}
+              <polygon points="41.2,23 45.2,31.5 41.2,29.5 37.2,31.5" fill="#00F0FF" stroke="#E0F2FE" strokeWidth="0.5" />
+              <rect x="40.4" y="32.5" width="1.6" height="2.2" fill="#FACC15" />
+              <circle cx="34.5" cy="24" r="0.9" fill="#E0F2FE" />
+              <circle cx="48.5" cy="25.5" r="0.9" fill="#7DD3FC" />
+            </g>
+
+            {/* Precision Charcoal D-Pad (Left) */}
+            <rect x="28.6" y="45" width="3.8" height="10.8" rx="0.9" fill="#020617" stroke="#94A3B8" strokeWidth="0.7" />
+            <rect x="25.1" y="48.5" width="10.8" height="3.8" rx="0.9" fill="#020617" stroke="#94A3B8" strokeWidth="0.7" />
+            <circle cx="30.5" cy="50.4" r="1.15" fill="#38BDF8" />
+
+            {/* Crimson & Electric Cyan A / B Buttons */}
+            <circle cx="46.2" cy="52" r="2.7" fill="#38BDF8" stroke="#E0F2FE" strokeWidth="0.7" />
+            <circle cx="52.6" cy="48.2" r="2.7" fill="#EF4444" stroke="#FECACA" strokeWidth="0.7" />
+
+            {/* SELECT / START Pill Buttons */}
+            <rect x="35.5" y="59.2" width="4.4" height="1.8" rx="0.9" transform="rotate(-24 37.7 60.1)" fill="#64748B" />
+            <rect x="41.2" y="59.2" width="4.4" height="1.8" rx="0.9" transform="rotate(-24 43.4 60.1)" fill="#64748B" />
+
+            {/* Speaker Grill Diagonal Slots */}
+            <line x1="48" y1="63.5" x2="50.2" y2="61.3" stroke="#94A3B8" strokeWidth="1" strokeLinecap="round" opacity="0.75" />
+            <line x1="50.5" y1="64.5" x2="52.7" y2="62.3" stroke="#94A3B8" strokeWidth="1" strokeLinecap="round" opacity="0.75" />
+            <line x1="53" y1="65.5" x2="55.2" y2="63.3" stroke="#94A3B8" strokeWidth="1" strokeLinecap="round" opacity="0.75" />
+
+            {/* Cyber Star Sparks */}
+            <path d="M64 18l1.1 2.3 2.3 1.1-2.3 1.1-1.1 2.3-1.1-2.3-2.3-1.1 2.3-1.1z" fill="#38BDF8" style={animate ? { animation: 'twinkle 1.3s ease-in-out infinite' } : undefined} />
+            <path d="M15 24l.9 2 2 .9-2 .9-.9 2-.9-2-2-.9 2-.9z" fill="#FACC15" style={animate ? { animation: 'twinkle 1.6s ease-in-out 0.35s infinite' } : undefined} />
+          </svg>
+        );
+
       case 'rocket':
       default:
         return (

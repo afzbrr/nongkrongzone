@@ -29,6 +29,7 @@ const AvatarComponent: React.FC<AvatarProps> = ({
   onClick,
   className = '',
 }) => {
+  const uid = React.useId().replace(/:/g, '');
   const { bordersById } = useBorders();
   const isMaskedBlocked = Boolean(blankSilhouette || player?.has_blocked_me);
   const safeSrc = isMaskedBlocked ? null : sanitizeMediaUrl(player?.avatar_url);
@@ -46,9 +47,10 @@ const AvatarComponent: React.FC<AvatarProps> = ({
     if (isMaskedBlocked) return null;
     if (overrideBorder !== undefined) return overrideBorder;
     if (playerBorderId) {
+      const upperBid = String(playerBorderId).toUpperCase();
       return (
         bordersById.get(String(playerBorderId)) ||
-        (isOwner && String(playerBorderId).toUpperCase() === 'FAIZ_SPIDERMAN'
+        (isOwner && upperBid === 'FAIZ_SPIDERMAN'
           ? {
               id: 'FAIZ_SPIDERMAN',
               name: 'FAIZ SPIDERMAN',
@@ -58,7 +60,7 @@ const AvatarComponent: React.FC<AvatarProps> = ({
               css_ring: null,
               icon_emoji: null,
             }
-          : String(playerBorderId).toUpperCase() === 'ROCKSTAR'
+          : upperBid === 'ROCKSTAR'
             ? {
                 id: 'ROCKSTAR',
                 name: 'ROCKSTAR GUITAR',
@@ -68,7 +70,7 @@ const AvatarComponent: React.FC<AvatarProps> = ({
                 css_ring: null,
                 icon_emoji: '🎸',
               }
-            : String(playerBorderId).toUpperCase() === 'ROCKSTAR_PINK'
+            : upperBid === 'ROCKSTAR_PINK'
               ? {
                   id: 'ROCKSTAR_PINK',
                   name: 'PINK ROCKSTAR',
@@ -78,11 +80,61 @@ const AvatarComponent: React.FC<AvatarProps> = ({
                   css_ring: null,
                   icon_emoji: '🎸',
                 }
-            : isOwner
-              ? bordersById.get('FAIZ_OWNER') ||
-                Array.from(bordersById.values()).find((b) => b.is_owner_only) ||
-                null
-              : null)
+              : upperBid === 'SAKURA_PINK'
+                ? {
+                    id: 'SAKURA_PINK',
+                    name: 'SAKURA PINK',
+                    category: 'Lucu',
+                    price_coins: 3800,
+                    is_owner_only: false,
+                    css_ring: null,
+                    icon_emoji: '🌸',
+                  }
+                : upperBid === 'KUCING_PITA_PINK'
+                  ? {
+                      id: 'KUCING_PITA_PINK',
+                      name: 'KUCING PITA PINK',
+                      category: 'Lucu',
+                      price_coins: 3800,
+                      is_owner_only: false,
+                      css_ring: null,
+                      icon_emoji: '🎀',
+                    }
+                  : upperBid === 'PETIR_COOL'
+                    ? {
+                        id: 'PETIR_COOL',
+                        name: 'PETIR STORM',
+                        category: 'Toko 3D',
+                        price_coins: 4200,
+                        is_owner_only: false,
+                        css_ring: null,
+                        icon_emoji: '⚡',
+                      }
+                    : upperBid === 'SAMURAI_COOL'
+                      ? {
+                          id: 'SAMURAI_COOL',
+                          name: 'SAMURAI SHOGUN',
+                          category: 'Toko 3D',
+                          price_coins: 4600,
+                          is_owner_only: false,
+                          css_ring: null,
+                          icon_emoji: '⚔️',
+                        }
+                      : upperBid === 'ELANG_EMAS'
+                        ? {
+                            id: 'ELANG_EMAS',
+                            name: 'ELANG EMAS',
+                            category: 'Toko 3D',
+                            price_coins: 4800,
+                            is_owner_only: false,
+                            css_ring: null,
+                            icon_emoji: '🦅',
+                          }
+                        : isOwner
+                          ? bordersById.get('FAIZ_OWNER') ||
+                            Array.from(bordersById.values()).find((b) => b.is_owner_only) ||
+                            null
+                          : null)
       );
     }
     return isOwner
@@ -1143,6 +1195,137 @@ const AvatarComponent: React.FC<AvatarProps> = ({
           </svg>
         )}
 
+        {/* SAKURA PINK: Realistic 5-Notched Cherry Blossom Ring */}
+        {visual.effectKey === 'sakura_pink' && (
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 100 100"
+            className="absolute inset-0 w-full h-full z-[2] overflow-visible"
+            style={{ filter: paused ? undefined : 'drop-shadow(0 0 6px #F472B6)' }}
+          >
+            <circle cx="50" cy="50" r="45.8" fill="none" stroke="#FFF1F2" strokeOpacity="0.65" strokeWidth="1.4" />
+            <g className={paused ? '' : 'origin-center nz-spin-6s'}>
+              {[0, 90, 180, 270].map((deg) => (
+                <g key={deg} transform={`rotate(${deg} 50 50) translate(50 4.5)`}>
+                  {[0, 72, 144, 216, 288].map((pDeg) => (
+                    <path
+                      key={pDeg}
+                      transform={`rotate(${pDeg})`}
+                      d="M0 0 C-1.4 -2 -1.9 -4.5 -0.8 -5.4 L0 -4.2 L0.8 -5.4 C1.9 -4.5 1.4 -2 0 0 Z"
+                      fill={`url(#nzSakuraPetal-${uid})`}
+                      stroke="#FFFFFF"
+                      strokeWidth="0.35"
+                    />
+                  ))}
+                  <circle cx="0" cy="0" r="1.2" fill="#FDE047" />
+                </g>
+              ))}
+              {[45, 135, 225, 315].map((deg) => (
+                <g key={deg} transform={`rotate(${deg} 50 50) translate(50 4.5)`}>
+                  <path d="M0 -2.6 C1.8 -1.2 1.8 1.5 0 2.6 C-1.8 1.5 -1.8 -1.2 0 -2.6 Z" fill="#F9A8D4" stroke="#FFF1F2" strokeWidth="0.35" />
+                </g>
+              ))}
+            </g>
+            <defs>
+              <linearGradient id={`nzSakuraPetal-${uid}`} x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#FFF1F2" />
+                <stop offset="55%" stopColor="#FBCFE8" />
+                <stop offset="100%" stopColor="#EC4899" />
+              </linearGradient>
+            </defs>
+          </svg>
+        )}
+
+        {/* KUCING PITA PINK: Satin Ribbon & Cat Paw Ring */}
+        {visual.effectKey === 'kucing_pita_pink' && (
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 100 100"
+            className="absolute inset-0 w-full h-full z-[2] overflow-visible"
+            style={{ filter: paused ? undefined : 'drop-shadow(0 0 6px #EC4899)' }}
+          >
+            <circle cx="50" cy="50" r="45.8" fill="none" stroke="#FBCFE8" strokeOpacity="0.7" strokeWidth="1.5" strokeDasharray="10 6" />
+            <g className={paused ? '' : 'origin-center nz-spin-4s'}>
+              {[0, 120, 240].map((deg) => (
+                <g key={deg} transform={`rotate(${deg} 50 50) translate(50 4.5)`}>
+                  <ellipse cx="0" cy="1" rx="2.1" ry="1.6" fill="#EC4899" stroke="#FFFFFF" strokeWidth="0.4" />
+                  <circle cx="-2.1" cy="-1.2" r="0.75" fill="#F472B6" />
+                  <circle cx="0" cy="-1.8" r="0.75" fill="#F472B6" />
+                  <circle cx="2.1" cy="-1.2" r="0.75" fill="#F472B6" />
+                </g>
+              ))}
+              {[60, 180, 300].map((deg) => (
+                <g key={deg} transform={`rotate(${deg} 50 50) translate(50 4.5)`}>
+                  <path d="M0 0 C-3.2 -2.2 -3.8 1.6 0 0.8 C3.8 1.6 3.2 -2.2 0 0 Z" fill="#F472B6" stroke="#FFFFFF" strokeWidth="0.4" />
+                  <circle cx="0" cy="0.3" r="0.9" fill="#FDE047" />
+                </g>
+              ))}
+            </g>
+          </svg>
+        )}
+
+        {/* PETIR STORM: Electric High-Voltage Arc & Lightning Bolt Ring */}
+        {visual.effectKey === 'petir_cool' && (
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 100 100"
+            className="absolute inset-0 w-full h-full z-[2] overflow-visible"
+            style={{ filter: paused ? undefined : 'drop-shadow(0 0 7px #00F0FF)' }}
+          >
+            <circle cx="50" cy="50" r="45.5" fill="none" stroke="#00F0FF" strokeWidth="1.6" strokeDasharray="12 5 4 5" />
+            <g className={paused ? '' : 'origin-center nz-spin-2s'}>
+              {[0, 90, 180, 270].map((deg) => (
+                <g key={deg} transform={`rotate(${deg} 50 50) translate(50 4.3)`}>
+                  <polygon
+                    points="1.6,-4.4 -2.5,0.4 0.3,0.4 -1.2,4.4 3,-0.6 0.2,-0.6"
+                    fill="#E0F2FE"
+                    stroke="#00F0FF"
+                    strokeWidth="0.6"
+                  />
+                </g>
+              ))}
+            </g>
+          </svg>
+        )}
+
+        {/* SAMURAI SHOGUN: Crimson-Gold Katana Slash & Stud Ring */}
+        {visual.effectKey === 'samurai_cool' && (
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 100 100"
+            className="absolute inset-0 w-full h-full z-[2] overflow-visible"
+            style={{ filter: paused ? undefined : 'drop-shadow(0 0 6px #DC2626)' }}
+          >
+            <circle cx="50" cy="50" r="45.8" fill="none" stroke="#FACC15" strokeOpacity="0.82" strokeWidth="1.5" strokeDasharray="18 8" />
+            <g className={paused ? '' : 'origin-center nz-spin-3s'}>
+              {[0, 90, 180, 270].map((deg) => (
+                <g key={deg} transform={`rotate(${deg} 50 50) translate(50 4.4)`}>
+                  <polygon points="0,-3.5 2.5,0 0,3.5 -2.5,0" fill="#FACC15" stroke="#7F1D1D" strokeWidth="0.55" />
+                </g>
+              ))}
+            </g>
+          </svg>
+        )}
+
+        {/* ELANG EMAS: 24K Gold Feather Crest Ring */}
+        {visual.effectKey === 'elang_emas' && (
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 100 100"
+            className="absolute inset-0 w-full h-full z-[2] overflow-visible"
+            style={{ filter: paused ? undefined : 'drop-shadow(0 0 7px #FFD60A)' }}
+          >
+            <circle cx="50" cy="50" r="45.8" fill="none" stroke="#FEF08A" strokeOpacity="0.85" strokeWidth="1.6" strokeDasharray="14 6" />
+            <g className={paused ? '' : 'origin-center nz-spin-3s'}>
+              {[0, 60, 120, 180, 240, 300].map((deg) => (
+                <g key={deg} transform={`rotate(${deg} 50 50) translate(50 4.4)`}>
+                  <path d="M0 -3.4 C1.8 -1.4 1.8 1.4 0 3.4 C-1.8 1.4 -1.8 -1.4 0 -3.4 Z" fill="#FFD60A" stroke="#78350F" strokeWidth="0.45" />
+                </g>
+              ))}
+            </g>
+          </svg>
+        )}
+
         {/* White Glossy Specular Highlight on Top of Main Ring */}
         <div
           aria-hidden="true"
@@ -1572,6 +1755,290 @@ const AvatarComponent: React.FC<AvatarProps> = ({
                   stroke="#FFFFFF"
                   strokeWidth="0.85"
                 />
+              </svg>
+            )}
+          </>
+        )}
+
+        {/* SAKURA PINK: Realistic 3D Cherry Blossom Cluster on Top Rim */}
+        {visual.effectKey === 'sakura_pink' && size >= 44 && (
+          <>
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 64 36"
+              className={
+                size >= 64
+                  ? 'absolute -top-5 left-1/2 -translate-x-1/2 w-16 h-9 z-20 pointer-events-none'
+                  : 'absolute -top-3 left-1/2 -translate-x-1/2 w-10 h-6 z-20 pointer-events-none'
+              }
+              style={{
+                animation: paused ? undefined : 'float 2.2s ease-in-out infinite',
+                filter: 'drop-shadow(0 2px 6px rgba(244,114,182,0.78))',
+              }}
+            >
+              <defs>
+                <radialGradient id={`sakCluster-${uid}`} cx="35%" cy="30%" r="75%">
+                  <stop offset="0%" stopColor="#FFFFFF" />
+                  <stop offset="55%" stopColor="#FBCFE8" />
+                  <stop offset="100%" stopColor="#EC4899" />
+                </radialGradient>
+              </defs>
+              {/* Fresh Mint-Green Sakura Leaves */}
+              <path d="M18 21 C10 15 8 10 14 9 C18 9 22 14 23 20 Z" fill="#4ADE80" stroke="#16A34A" strokeWidth="0.8" />
+              <path d="M46 21 C54 15 56 10 50 9 C46 9 42 14 41 20 Z" fill="#4ADE80" stroke="#16A34A" strokeWidth="0.8" />
+              {/* Center Big 5-Notched Sakura Blossom */}
+              <g transform="translate(32 17)">
+                {[0, 72, 144, 216, 288].map((deg) => (
+                  <path
+                    key={deg}
+                    transform={`rotate(${deg})`}
+                    d="M0 0 C-3.2 -4.8 -4.4 -10.8 -1.8 -12.6 L0 -9.8 L1.8 -12.6 C4.4 -10.8 3.2 -4.8 0 0 Z"
+                    fill={`url(#sakCluster-${uid})`}
+                    stroke="#FFFFFF"
+                    strokeWidth="0.7"
+                  />
+                ))}
+                <circle cx="0" cy="0" r="2.6" fill="#FACC15" stroke="#BE185D" strokeWidth="0.6" />
+                {[0, 60, 120, 180, 240, 300].map((d) => (
+                  <circle key={d} cx={Math.cos((d * Math.PI) / 180) * 3.8} cy={Math.sin((d * Math.PI) / 180) * 3.8} r="0.65" fill="#BE185D" />
+                ))}
+              </g>
+              {/* Left & Right Side Mini Sakura Blossoms */}
+              <g transform="translate(17 22) scale(0.62)">
+                {[0, 72, 144, 216, 288].map((deg) => (
+                  <path
+                    key={deg}
+                    transform={`rotate(${deg})`}
+                    d="M0 0 C-3 -4.5 -4 -10 -1.6 -11.8 L0 -9.2 L1.6 -11.8 C4 -10 3 -4.5 0 0 Z"
+                    fill={`url(#sakCluster-${uid})`}
+                    stroke="#FFFFFF"
+                    strokeWidth="0.7"
+                  />
+                ))}
+                <circle cx="0" cy="0" r="2.3" fill="#FDE047" />
+              </g>
+              <g transform="translate(47 22) scale(0.62)">
+                {[0, 72, 144, 216, 288].map((deg) => (
+                  <path
+                    key={deg}
+                    transform={`rotate(${deg})`}
+                    d="M0 0 C-3 -4.5 -4 -10 -1.6 -11.8 L0 -9.2 L1.6 -11.8 C4 -10 3 -4.5 0 0 Z"
+                    fill={`url(#sakCluster-${uid})`}
+                    stroke="#FFFFFF"
+                    strokeWidth="0.7"
+                  />
+                ))}
+                <circle cx="0" cy="0" r="2.3" fill="#FDE047" />
+              </g>
+            </svg>
+          </>
+        )}
+
+        {/* KUCING PITA PINK: Realistic Fluffy Pink Cat Ears + Layered Satin Ribbon Bow */}
+        {visual.effectKey === 'kucing_pita_pink' && size >= 44 && (
+          <>
+            <div
+              aria-hidden="true"
+              className={
+                size >= 64
+                  ? 'absolute -top-4 left-1/2 -translate-x-1/2 w-[74px] flex justify-between pointer-events-none z-20'
+                  : 'absolute -top-2.5 left-1/2 -translate-x-1/2 w-[46px] flex justify-between pointer-events-none z-20'
+              }
+            >
+              <svg viewBox="0 0 26 26" className={`${size >= 64 ? 'w-7 h-7' : 'w-4.5 h-4.5'} -rotate-12 ${paused ? '' : 'nz-ear-wiggle'}`} style={{ filter: 'drop-shadow(0 2px 5px rgba(236,72,153,0.7))' }}>
+                <path d="M4 23 C4 12 7 4 12 3 C17 4 21 12 23 21 Z" fill="#FBCFE8" stroke="#FFFFFF" strokeWidth="1.3" strokeLinejoin="round" />
+                <path d="M8 20 C8 13 10 8 12.5 7.5 C15 8 17.5 13 18.5 18.5 Z" fill="#EC4899" opacity="0.78" />
+              </svg>
+              <svg viewBox="0 0 26 26" className={`${size >= 64 ? 'w-7 h-7' : 'w-4.5 h-4.5'} rotate-12 ${paused ? '' : 'nz-ear-wiggle'}`} style={{ filter: 'drop-shadow(0 2px 5px rgba(236,72,153,0.7))' }}>
+                <path d="M22 23 C22 12 19 4 14 3 C9 4 5 12 3 21 Z" fill="#FBCFE8" stroke="#FFFFFF" strokeWidth="1.3" strokeLinejoin="round" />
+                <path d="M18 20 C18 13 16 8 13.5 7.5 C11 8 8.5 13 7.5 18.5 Z" fill="#EC4899" opacity="0.78" />
+              </svg>
+            </div>
+            {/* Layered Satin Pink Bow Centered at Bottom-Right / Top Rim */}
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 36 28"
+              className={
+                size >= 64
+                  ? 'absolute -bottom-3 -right-2.5 w-9 h-7 z-20 pointer-events-none rotate-[14deg]'
+                  : 'absolute -bottom-2 -right-1.5 w-6 h-5 z-20 pointer-events-none rotate-[14deg]'
+              }
+              style={{
+                animation: paused ? undefined : 'float 1.9s ease-in-out infinite',
+                filter: 'drop-shadow(0 2px 6px rgba(236,72,153,0.8))',
+              }}
+            >
+              {/* Hanging Ribbon Tails */}
+              <path d="M16 14 L9 25 L14 23 L17 15 Z" fill="#DB2777" stroke="#FFF1F2" strokeWidth="0.7" />
+              <path d="M20 14 L27 25 L22 23 L19 15 Z" fill="#DB2777" stroke="#FFF1F2" strokeWidth="0.7" />
+              {/* Bow Loops */}
+              <path d="M17 12 C8 3 2 6 3 13 C4 18 10 17 17 13 Z" fill="#F472B6" stroke="#FFFFFF" strokeWidth="0.9" />
+              <path d="M19 12 C28 3 34 6 33 13 C32 18 26 17 19 13 Z" fill="#F472B6" stroke="#FFFFFF" strokeWidth="0.9" />
+              <ellipse cx="9" cy="10" rx="2.5" ry="1.2" transform="rotate(-18 9 10)" fill="#FFF1F2" opacity="0.65" />
+              <ellipse cx="27" cy="10" rx="2.5" ry="1.2" transform="rotate(18 27 10)" fill="#FFF1F2" opacity="0.65" />
+              {/* Center Pearl Knot */}
+              <circle cx="18" cy="12.5" r="3" fill="#EC4899" stroke="#FFFFFF" strokeWidth="0.9" />
+              <circle cx="17.2" cy="11.7" r="1" fill="#FDE047" />
+            </svg>
+          </>
+        )}
+
+        {/* PETIR STORM: 3D Crackling Electric Lightning Bolts Flanking & Top */}
+        {visual.effectKey === 'petir_cool' && size >= 44 && (
+          <>
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 28 42"
+              className={
+                size >= 64
+                  ? `absolute -left-5 top-1/2 -translate-y-1/2 w-7 h-10 z-20 pointer-events-none ${paused ? '' : 'nz-lightning-flash'}`
+                  : `absolute -left-3 top-1/2 -translate-y-1/2 w-4.5 h-7 z-20 pointer-events-none ${paused ? '' : 'nz-lightning-flash'}`
+              }
+              style={{ filter: 'drop-shadow(0 0 8px #00F0FF)' }}
+            >
+              <polygon points="18,2 5,21 14,21 9,40 24,18 15,18" fill="#E0F2FE" stroke="#00F0FF" strokeWidth="1.5" strokeLinejoin="round" />
+            </svg>
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 28 42"
+              className={
+                size >= 64
+                  ? `absolute -right-5 top-1/2 -translate-y-1/2 w-7 h-10 z-20 pointer-events-none ${paused ? '' : 'nz-lightning-flash'}`
+                  : `absolute -right-3 top-1/2 -translate-y-1/2 w-4.5 h-7 z-20 pointer-events-none ${paused ? '' : 'nz-lightning-flash'}`
+              }
+              style={{ filter: 'drop-shadow(0 0 8px #00F0FF)', animationDelay: '0.35s' }}
+            >
+              <polygon points="10,2 23,21 14,21 19,40 4,18 13,18" fill="#E0F2FE" stroke="#00F0FF" strokeWidth="1.5" strokeLinejoin="round" />
+            </svg>
+          </>
+        )}
+
+        {/* SAMURAI SHOGUN: Authentic Kabuto Helmet Crest + Crossed Katana Blades */}
+        {visual.effectKey === 'samurai_cool' && size >= 44 && (
+          <>
+            {/* Left & Right Crossed Katana Swords Flanking Rim */}
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 36 52"
+              className={
+                size >= 64
+                  ? `absolute -left-6 -bottom-1 w-9 h-12 z-20 pointer-events-none -rotate-[18deg] ${paused ? '' : 'nz-katana-slash'}`
+                  : 'absolute -left-3 -bottom-1 w-5.5 h-8 z-20 pointer-events-none -rotate-[18deg]'
+              }
+              style={{ filter: 'drop-shadow(0 0 6px rgba(220,38,38,0.85))' }}
+            >
+              {/* Curved Steel Katana Blade */}
+              <path d="M18 3 C21 14 21 26 19 36 L16 36 C17.5 26 17.5 14 15.5 5 Z" fill="#F8FAFC" stroke="#94A3B8" strokeWidth="0.8" />
+              {/* Gold Tsuba Handguard */}
+              <ellipse cx="17.5" cy="37" rx="4.5" ry="1.6" fill="#FACC15" stroke="#78350F" strokeWidth="0.7" />
+              {/* Crimson Wrapped Hilt */}
+              <rect x="15.8" y="38.5" width="3.4" height="10" rx="1" fill="#991B1B" stroke="#FACC15" strokeWidth="0.6" />
+            </svg>
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 36 52"
+              className={
+                size >= 64
+                  ? `absolute -right-6 -bottom-1 w-9 h-12 z-20 pointer-events-none rotate-[18deg] ${paused ? '' : 'nz-katana-slash'}`
+                  : 'absolute -right-3 -bottom-1 w-5.5 h-8 z-20 pointer-events-none rotate-[18deg]'
+              }
+              style={{ filter: 'drop-shadow(0 0 6px rgba(220,38,38,0.85))' }}
+            >
+              <path d="M18 3 C15 14 15 26 17 36 L20 36 C18.5 26 18.5 14 20.5 5 Z" fill="#F8FAFC" stroke="#94A3B8" strokeWidth="0.8" />
+              <ellipse cx="18.5" cy="37" rx="4.5" ry="1.6" fill="#FACC15" stroke="#78350F" strokeWidth="0.7" />
+              <rect x="16.8" y="38.5" width="3.4" height="10" rx="1" fill="#991B1B" stroke="#FACC15" strokeWidth="0.6" />
+            </svg>
+
+            {/* Authentic Samurai Kabuto Helmet & Golden Kuwagata Horns on Top */}
+            {size >= 56 && (
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 54 32"
+                className="absolute -top-6 left-1/2 -translate-x-1/2 w-13 h-8 z-20 pointer-events-none"
+                style={{ filter: 'drop-shadow(0 2px 7px rgba(220,38,38,0.75))' }}
+              >
+                {/* Sweeping Golden Kuwagata Horns */}
+                <path d="M24 17 C16 14 10 7 9 1 C14 5 18 11 26 14 Z" fill="#FACC15" stroke="#78350F" strokeWidth="0.8" />
+                <path d="M30 17 C38 14 44 7 45 1 C40 5 36 11 28 14 Z" fill="#FACC15" stroke="#78350F" strokeWidth="0.8" />
+                {/* Dark Lacquered Steel Kabuto Dome + Crimson Shikoro Plates */}
+                <path d="M13 24 C14 12 20 8 27 8 C34 8 40 12 41 24 Z" fill="#18181B" stroke="#FACC15" strokeWidth="1" />
+                <path d="M10 27 L14 22 L40 22 L44 27 Z" fill="#DC2626" stroke="#FACC15" strokeWidth="0.8" />
+                {/* Center Crimson Shogun Crest */}
+                <circle cx="27" cy="14.5" r="2.6" fill="#DC2626" stroke="#FEF08A" strokeWidth="0.8" />
+              </svg>
+            )}
+          </>
+        )}
+
+        {/* ELANG EMAS: Sculpted 3D Golden Eagle Crest + Flapping Golden Wings */}
+        {visual.effectKey === 'elang_emas' && size >= 44 && (
+          <>
+            {/* Multi-Feathered Flapping Golden Wings */}
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 34 40"
+              className={
+                size >= 64
+                  ? 'absolute -left-7 top-1/2 -translate-y-1/2 w-8 h-10 z-20 pointer-events-none origin-right'
+                  : 'absolute -left-4 top-1/2 -translate-y-1/2 w-5 h-6 z-20 pointer-events-none origin-right'
+              }
+              style={{
+                animation: paused ? undefined : 'flap-left 1.3s ease-in-out infinite',
+                filter: 'drop-shadow(0 0 7px #D4AF37)',
+              }}
+            >
+              <path d="M33 21 C23 4 7 0 1 5 C6 9 6 13 1 16 C7 18 8 21 5 25 C11 24 12 27 9 31 C17 29 25 26 33 21 Z" fill={`url(#eagleWing-${uid})`} stroke="#78350F" strokeWidth="0.9" />
+              <path d="M30 21 C21 11 13 9 7 10 C10 13 10 15 8 17 C14 18 22 19 30 21 Z" fill="#FEF08A" opacity="0.72" />
+              <defs>
+                <linearGradient id={`eagleWing-${uid}`} x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0%" stopColor="#FEF08A" />
+                  <stop offset="55%" stopColor="#F59E0B" />
+                  <stop offset="100%" stopColor="#92400E" />
+                </linearGradient>
+              </defs>
+            </svg>
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 34 40"
+              className={
+                size >= 64
+                  ? 'absolute -right-7 top-1/2 -translate-y-1/2 w-8 h-10 z-20 pointer-events-none origin-left'
+                  : 'absolute -right-4 top-1/2 -translate-y-1/2 w-5 h-6 z-20 pointer-events-none origin-left'
+              }
+              style={{
+                animation: paused ? undefined : 'flap-right 1.3s ease-in-out infinite',
+                filter: 'drop-shadow(0 0 7px #D4AF37)',
+              }}
+            >
+              <path d="M1 21 C11 4 27 0 33 5 C28 9 28 13 33 16 C27 18 26 21 29 25 C23 24 22 27 25 31 C17 29 9 26 1 21 Z" fill={`url(#eagleWingR-${uid})`} stroke="#78350F" strokeWidth="0.9" />
+              <path d="M4 21 C13 11 21 9 27 10 C24 13 24 15 26 17 C20 18 12 19 4 21 Z" fill="#FEF08A" opacity="0.72" />
+              <defs>
+                <linearGradient id={`eagleWingR-${uid}`} x1="1" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="#FEF08A" />
+                  <stop offset="55%" stopColor="#F59E0B" />
+                  <stop offset="100%" stopColor="#92400E" />
+                </linearGradient>
+              </defs>
+            </svg>
+
+            {/* Sculpted 3D Golden Eagle Head Crest Perched on Top */}
+            {size >= 56 && (
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 42 28"
+                className="absolute -top-6 left-1/2 -translate-x-1/2 w-11 h-7 z-20 pointer-events-none"
+                style={{
+                  animation: paused ? undefined : 'float 2s ease-in-out infinite',
+                  filter: 'drop-shadow(0 2px 7px rgba(212,175,55,0.9))',
+                }}
+              >
+                {/* Plumage Crown */}
+                <path d="M9 24 C10 11 16 5 23 4 L20 8 L26 6 L24 10 C29 10 34 14 35 19 C32 18 29 19 28 24 Z" fill="#F59E0B" stroke="#78350F" strokeWidth="0.9" />
+                {/* Sharp Hooked Golden Eagle Beak */}
+                <path d="M28 14 C34 13 39 16 39 21 C36 18 33 19 29 20 Z" fill="#FEF08A" stroke="#78350F" strokeWidth="0.8" />
+                {/* Fierce Brow & Glowing Amber Eye */}
+                <line x1="21" y1="12.5" x2="27" y2="14" stroke="#78350F" strokeWidth="1.2" strokeLinecap="round" />
+                <circle cx="24" cy="15" r="1.4" fill="#FEF9C3" stroke="#78350F" strokeWidth="0.5" />
               </svg>
             )}
           </>

@@ -1725,6 +1725,217 @@ const BorderEffectStageComponent: React.FC<BorderEffectStageProps> = ({
             )}
           </>
         )}
+
+        {/* 50. SAKURA PINK: Drifting Notched Cherry Blossom Petals & Rose-Gold Sparkles */}
+        {k === 'sakura_pink' && (
+          <>
+            {PARTICLE_SLOTS.slice(0, 12).map((p, idx) =>
+              idx % 2 === 0 ? (
+                <svg
+                  key={idx}
+                  viewBox="0 0 16 16"
+                  className="absolute top-1 w-3 h-3 nz-sakura-petal"
+                  style={{
+                    left: p.left,
+                    animationDelay: p.delay,
+                    filter: 'drop-shadow(0 0 4px #F472B6)',
+                  }}
+                >
+                  <path
+                    d="M8 15 C4 11 2 6 4.5 2 L8 5 L11.5 2 C14 6 12 11 8 15 Z"
+                    fill={idx % 4 === 0 ? '#FBCFE8' : '#F472B6'}
+                    stroke="#FFFFFF"
+                    strokeWidth="0.8"
+                  />
+                </svg>
+              ) : (
+                <div
+                  key={idx}
+                  className="absolute"
+                  style={{
+                    top: p.top,
+                    left: p.left,
+                    animation: `twinkle ${p.dur} ease-in-out infinite`,
+                    animationDelay: p.delay,
+                  }}
+                >
+                  <StarSvg
+                    className="w-2.5 h-2.5 drop-shadow-[0_0_5px_#F9A8D4]"
+                    color={idx % 3 === 0 ? '#FDE047' : '#FFF1F2'}
+                  />
+                </div>
+              )
+            )}
+          </>
+        )}
+
+        {/* 51. KUCING PITA PINK: Floating Satin Pink Bows, Hearts & Pearl Sparkles */}
+        {k === 'kucing_pita_pink' && (
+          <>
+            {PARTICLE_SLOTS.slice(0, 12).map((p, idx) =>
+              idx % 3 === 0 ? (
+                <svg
+                  key={idx}
+                  viewBox="0 0 20 14"
+                  className="absolute bottom-2 w-3.5 h-2.5"
+                  style={{
+                    left: p.left,
+                    animation: `float-up ${p.dur} ease-out infinite`,
+                    animationDelay: p.delay,
+                    filter: 'drop-shadow(0 0 4px #EC4899)',
+                  }}
+                >
+                  <path d="M10 7 C4 1 1 4 2 8 C3 11 7 10 10 8 C13 10 17 11 18 8 C19 4 16 1 10 7 Z" fill="#F472B6" stroke="#FFFFFF" strokeWidth="0.9" />
+                  <circle cx="10" cy="7.3" r="1.6" fill="#FDE047" />
+                </svg>
+              ) : idx % 3 === 1 ? (
+                <div
+                  key={idx}
+                  className="absolute bottom-2"
+                  style={{
+                    left: p.left,
+                    animation: `float-up ${p.dur} ease-out infinite`,
+                    animationDelay: p.delay,
+                  }}
+                >
+                  <HeartSvg
+                    className="w-2.5 h-2.5 drop-shadow-[0_0_5px_#EC4899]"
+                    color={idx % 2 === 0 ? '#EC4899' : '#FBCFE8'}
+                  />
+                </div>
+              ) : (
+                <div
+                  key={idx}
+                  className="absolute"
+                  style={{
+                    top: p.top,
+                    left: p.left,
+                    animation: `twinkle ${p.dur} ease-in-out infinite`,
+                    animationDelay: p.delay,
+                  }}
+                >
+                  <StarSvg
+                    className="w-2.5 h-2.5 drop-shadow-[0_0_5px_#F472B6]"
+                    color="#FDE047"
+                  />
+                </div>
+              )
+            )}
+          </>
+        )}
+
+        {/* 52. PETIR COOL: Crackling Lightning Arcs & Electric Cyan Sparks */}
+        {k === 'petir_cool' && (
+          <>
+            {PARTICLE_SLOTS.slice(0, 12).map((p, idx) =>
+              idx % 2 === 0 ? (
+                <svg
+                  key={idx}
+                  viewBox="0 0 16 22"
+                  className="absolute w-3 h-4 nz-lightning-flash"
+                  style={{
+                    top: p.top,
+                    left: p.left,
+                    animationDelay: p.delay,
+                    filter: 'drop-shadow(0 0 6px #00F0FF)',
+                  }}
+                >
+                  <polygon points="10,1 3,12 8,12 5,21 14,9 9,9" fill="#E0F2FE" stroke="#00F0FF" strokeWidth="0.9" />
+                </svg>
+              ) : (
+                <span
+                  key={idx}
+                  className="absolute bottom-2 rounded-full"
+                  style={{
+                    left: p.left,
+                    width: p.size,
+                    height: p.size,
+                    backgroundColor: idx % 3 === 0 ? '#FFFFFF' : '#38BDF8',
+                    boxShadow: '0 0 8px #00F0FF',
+                    animation: `float-up ${p.dur} ease-out infinite`,
+                    animationDelay: p.delay,
+                  }}
+                />
+              )
+            )}
+          </>
+        )}
+
+        {/* 53. SAMURAI COOL: Diagonal Katana Slash Streaks & Crimson-Gold Embers */}
+        {k === 'samurai_cool' && (
+          <>
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 100 100"
+              className="absolute inset-0 w-full h-full pointer-events-none nz-katana-slash"
+              style={{ filter: 'drop-shadow(0 0 6px #FACC15)' }}
+            >
+              <path d="M12 78 Q48 44 88 18" fill="none" stroke="#FACC15" strokeWidth="1.6" strokeLinecap="round" strokeOpacity="0.85" />
+              <path d="M18 84 Q54 50 92 26" fill="none" stroke="#EF4444" strokeWidth="1.2" strokeLinecap="round" strokeOpacity="0.75" />
+            </svg>
+            {PARTICLE_SLOTS.slice(0, 12).map((p, idx) => (
+              <span
+                key={idx}
+                className="absolute bottom-2 rounded-full"
+                style={{
+                  left: p.left,
+                  width: p.size,
+                  height: p.size,
+                  backgroundColor: idx % 2 === 0 ? '#DC2626' : '#FACC15',
+                  boxShadow: '0 0 8px #EF4444',
+                  animation: `float-up ${p.dur} ease-in infinite`,
+                  animationDelay: p.delay,
+                }}
+              />
+            ))}
+          </>
+        )}
+
+        {/* 54. ELANG EMAS: Solar Gold Beams, Golden Feathers & Radiant Sparkles */}
+        {k === 'elang_emas' && (
+          <>
+            <div
+              className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-28 h-28 rounded-full opacity-50 nz-spin-6s"
+              style={{
+                background:
+                  'conic-gradient(from 0deg, rgba(250,204,21,0.55) 0deg 22deg, transparent 22deg 90deg, rgba(212,175,55,0.5) 90deg 112deg, transparent 112deg 180deg, rgba(254,240,138,0.55) 180deg 202deg, transparent 202deg 270deg, rgba(245,158,11,0.5) 270deg 292deg, transparent 292deg 360deg)',
+                filter: 'blur(2px)',
+              }}
+            />
+            {PARTICLE_SLOTS.slice(0, 12).map((p, idx) =>
+              idx % 2 === 0 ? (
+                <svg
+                  key={idx}
+                  viewBox="0 0 14 20"
+                  className="absolute top-1 w-2.5 h-3.5 nz-sakura-petal"
+                  style={{
+                    left: p.left,
+                    animationDelay: p.delay,
+                    filter: 'drop-shadow(0 0 5px #FFD60A)',
+                  }}
+                >
+                  <path d="M7 1 C10 5 10 14 7 19 C4 14 4 5 7 1 Z" fill="#FFD60A" stroke="#92400E" strokeWidth="0.7" />
+                </svg>
+              ) : (
+                <div
+                  key={idx}
+                  className="absolute"
+                  style={{
+                    top: p.top,
+                    left: p.left,
+                    animation: `twinkle ${p.dur} ease-in-out infinite`,
+                    animationDelay: p.delay,
+                  }}
+                >
+                  <StarSvg
+                    className="w-2.5 h-2.5 drop-shadow-[0_0_5px_#FFD60A]"
+                    color={idx % 3 === 0 ? '#FEF08A' : '#F59E0B'}
+                  />
+                </div>
+              )
+            )}
+          </>
+        )}
       </div>
       )}
     </div>
