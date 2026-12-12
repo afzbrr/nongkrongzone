@@ -19,6 +19,7 @@ import type {
   StoryGroup,
   StoryReact,
   StoryView,
+  UsernameAssetListing,
 } from '../types';
 
 let activePlayerIdMemory: string | null = null;
@@ -68,6 +69,7 @@ async function apiFetch<T>(
 
   const attempt = async (): Promise<T> => {
     const headers: Record<string, string> = {
+      'X-Requested-With': 'XMLHttpRequest',
       ...(hasBody ? { 'Content-Type': 'application/json' } : {}),
       ...(options.headers as Record<string, string> | undefined),
     };
@@ -327,7 +329,13 @@ export async function uploadMediaFile(file: File): Promise<{ url: string; mediaT
 
 export const api = {
   health: () =>
-    apiFetch<{ ok: boolean; supabaseConfigured: boolean; missing: string[] }>('/api/health', {
+    apiFetch<{
+      ok: boolean;
+      supabaseConfigured: boolean;
+      databaseConfigured?: boolean;
+      sqliteConfigured?: boolean;
+      missing: string[];
+    }>('/api/health', {
       cache: 'no-store',
     }),
 
@@ -357,6 +365,135 @@ export const api = {
       20000
     );
   },
+
+  webTelegramUsernameLogin: (username: string) =>
+    apiFetch<{
+      player: Player;
+      sessionToken?: string;
+      players: Player[];
+      ownerPlayer?: Player | null;
+    }>('/api/auth/web-telegram-username', {
+      method: 'POST',
+      body: JSON.stringify({ username }),
+    }),
+
+  webRegister: (payload: {
+    name: string;
+    username: string;
+    avatar_url?: string | null;
+    bio?: string;
+  }) =>
+    apiFetch<{
+      player: Player;
+      sessionToken?: string;
+      players: Player[];
+      ownerPlayer?: Player | null;
+    }>('/api/auth/web-register', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  restoreWebAccount: (payload: {
+    id?: string;
+    name: string;
+    username: string;
+    avatar_url?: string | null;
+    bio?: string;
+    follows_owner?: boolean;
+    usernames?: Array<{ username: string; is_listed?: boolean; price_idr?: number; is_primary_active?: boolean } | string>;
+  }) =>
+    apiFetch<{
+      restored: boolean;
+      player: Player;
+      sessionToken?: string;
+      players: Player[];
+      ownerPlayer?: Player | null;
+    }>('/api/auth/restore-web-account', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  logout: () =>
+    apiFetch<{ ok: boolean }>('/api/auth/logout', { method: 'POST' }),
+
+  checkUsernameAvailability: (username: string) =>
+    apiFetch<{
+      username: string;
+      valid: boolean;
+      available: boolean;
+      ownerBypass?: boolean;
+      alreadyOwnedByMe?: boolean;
+      listedPriceIdr: number | null;
+      assetId: string | null;
+      reason: string;
+    }>(`/api/usernames/check?username=${encodeURIComponent(username)}`, {
+      cache: 'no-store',
+    }),
+
+  getUsernameMarket: () =>
+    apiFetch<{
+      listings: UsernameAssetListing[];
+      myUsernames: UsernameAssetListing[];
+      systemInfo: {
+        mode: string;
+        currency: string;
+        minPriceIdr: number;
+        maxPriceIdr: number;
+        platformFeePercent: number;
+      };
+    }>('/api/usernames/market', { cache: 'no-store' }),
+
+  addUsername: (payload: { username: string; equip?: boolean }) =>
+    apiFetch<{
+      ok: boolean;
+      asset: UsernameAssetListing;
+      player?: Player;
+    }>('/api/usernames/add', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  deleteUsername: (id: string) =>
+    apiFetch<{ ok: boolean }>(`/api/usernames/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+
+  listUsernameForSale: (payload: { username: string; price_idr: number }) =>
+    apiFetch<{ ok: boolean; asset: UsernameAssetListing }>('/api/usernames/list', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  updateUsernameListing: (
+    id: string,
+    payload: { price_idr?: number; is_listed?: boolean }
+  ) =>
+    apiFetch<{ ok: boolean; asset: UsernameAssetListing }>(
+      `/api/usernames/${encodeURIComponent(id)}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+      }
+    ),
+
+  transferUsername: (payload: { asset_id?: string; username?: string; to_username: string }) =>
+    apiFetch<{
+      ok: boolean;
+      username: string;
+      toPlayer: Player;
+      sellerPlayer?: Player;
+      sellerReassignedTo: string | null;
+      autoEquipped?: boolean;
+    }>('/api/usernames/transfer', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  equipUsername: (payload: { asset_id?: string; username?: string }) =>
+    apiFetch<{ ok: boolean; player: Player; username: string }>('/api/usernames/equip', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
 
   getMe: () =>
     apiFetch<{ player: Player; sessionToken?: string; players: Player[]; ownerPlayer?: Player | null }>(
@@ -1171,4 +1308,22 @@ export const api = {
     apiFetch<{ ok: boolean }>(`/api/owner/stickers/${encodeURIComponent(stickerId)}`, {
       method: 'DELETE',
     }),
+
+  exportOwnerBackup: (includeMedia = true) =>
+    apiFetch<{
+      version: number;
+      exported_at: string;
+      owner_panel: Record<string, any>;
+      tables: Record<string, any[]>;
+    }>(`/api/owner/backup-export${includeMedia ? '?include_media=1' : ''}`, { cache: 'no-store' }, 30000),
+
+  importOwnerBackup: (snapshot: { owner_panel?: Record<string, any>; tables: Record<string, any[]> }) =>
+    apiFetch<{ ok: boolean; restoredRows: number }>(
+      '/api/owner/backup-import',
+      {
+        method: 'POST',
+        body: JSON.stringify(snapshot),
+      },
+      60000
+    ),
 };

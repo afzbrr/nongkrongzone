@@ -22,21 +22,24 @@ const REQUIRED_CHANNEL_HANDLE = '@infonongkrongzone';
 interface FollowOwnerGateProps {
   currentUser: Player;
   ownerPlayer: Player | null;
+  isWebBrowser?: boolean;
   onFollowedOwner: (resolvedOwner: Player) => void;
 }
 
 export const FollowOwnerGate: React.FC<FollowOwnerGateProps> = ({
   currentUser,
   ownerPlayer: initialOwner,
+  isWebBrowser = false,
   onFollowedOwner,
 }) => {
+  const webMode = Boolean(isWebBrowser || currentUser.auth_mode === 'web');
   const [owner, setOwner] = useState<Player | null>(initialOwner);
   const [loadingOwner, setLoadingOwner] = useState(!initialOwner);
   const [followedOwner, setFollowedOwner] = useState<boolean>(
     Boolean(currentUser.follows_owner)
   );
   const [joinedChannel, setJoinedChannel] = useState<boolean>(
-    Boolean(currentUser.joined_channel)
+    webMode ? true : Boolean(currentUser.joined_channel)
   );
   const [busy, setBusy] = useState(false);
   const [checkingChannel, setCheckingChannel] = useState(false);
@@ -45,8 +48,8 @@ export const FollowOwnerGate: React.FC<FollowOwnerGateProps> = ({
 
   useEffect(() => {
     setFollowedOwner(Boolean(currentUser.follows_owner));
-    setJoinedChannel(Boolean(currentUser.joined_channel));
-  }, [currentUser.follows_owner, currentUser.joined_channel]);
+    setJoinedChannel(webMode ? true : Boolean(currentUser.joined_channel));
+  }, [currentUser.follows_owner, currentUser.joined_channel, webMode]);
 
   useEffect(() => {
     if (initialOwner) {
@@ -98,7 +101,7 @@ export const FollowOwnerGate: React.FC<FollowOwnerGateProps> = ({
       if (!silentIfNotJoined) setError(null);
       try {
         const res = await api.verifyChannelJoin();
-        const isJoined = Boolean(res.joined_channel);
+        const isJoined = webMode ? true : Boolean(res.joined_channel);
         const isFollowed = Boolean(res.follows_owner);
         setJoinedChannel(isJoined);
         setFollowedOwner(isFollowed);
@@ -120,18 +123,19 @@ export const FollowOwnerGate: React.FC<FollowOwnerGateProps> = ({
         return isJoined && isFollowed;
       } catch (err: any) {
         if (!silentIfNotJoined) {
-          setError(err?.message || 'Gagal mengecek status join channel. Coba lagi.');
+          setError(err?.message || 'Gagal mengecek status masuk. Coba lagi.');
         }
         return false;
       } finally {
         setCheckingChannel(false);
       }
     },
-    [onFollowedOwner, owner]
+    [onFollowedOwner, owner, webMode]
   );
 
   // Auto re-check channel membership when user returns from Telegram channel
   useEffect(() => {
+    if (webMode) return;
     const onReturn = () => {
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       if (!awaitingReturnCheckRef.current) return;
@@ -144,7 +148,7 @@ export const FollowOwnerGate: React.FC<FollowOwnerGateProps> = ({
       window.removeEventListener('focus', onReturn);
       document.removeEventListener('visibilitychange', onReturn);
     };
-  }, [runChannelVerification]);
+  }, [runChannelVerification, webMode]);
 
   const handleOpenChannelLink = (e: React.MouseEvent<HTMLAnchorElement>) => {
     awaitingReturnCheckRef.current = true;
@@ -170,6 +174,10 @@ export const FollowOwnerGate: React.FC<FollowOwnerGateProps> = ({
         setError('Follow akun Owner belum tercatat. Coba tekan Follow lagi.');
         return;
       }
+      if (webMode) {
+        onFollowedOwner(owner);
+        return;
+      }
       await runChannelVerification(true);
     } catch (err: any) {
       setError(err?.message || 'Gagal follow akun Owner. Coba lagi.');
@@ -183,8 +191,15 @@ export const FollowOwnerGate: React.FC<FollowOwnerGateProps> = ({
     setBusy(true);
     setError(null);
     try {
+      if (webMode && !followedOwner) {
+        const ok = await followOwnerNow(owner);
+        if (ok) {
+          onFollowedOwner(owner);
+          return;
+        }
+      }
       const res = await api.verifyChannelJoin();
-      const isJoined = Boolean(res.joined_channel);
+      const isJoined = webMode ? true : Boolean(res.joined_channel);
       const isFollowed = Boolean(res.follows_owner);
       setJoinedChannel(isJoined);
       setFollowedOwner(isFollowed);
@@ -252,9 +267,15 @@ export const FollowOwnerGate: React.FC<FollowOwnerGateProps> = ({
                 className="text-[12.5px] leading-relaxed max-w-[330px]"
                 style={{ color: 'var(--nz-text-muted)' }}
               >
-                Sebelum masuk ke <strong style={{ color: 'var(--nz-text)' }}>NONGKRONG ZONE</strong>,
-                kamu wajib follow akun Owner dan gabung ke channel resmi Telegram kami terlebih
-                dahulu.
+                {webMode ? (
+                  <>
+                    Sebelum masuk ke <strong style={{ color: 'var(--nz-text)' }}>NONGKRONG ZONE</strong> lewat web, kamu cukup follow akun Owner Faiz terlebih dahulu.
+                  </>
+                ) : (
+                  <>
+                    Sebelum masuk ke <strong style={{ color: 'var(--nz-text)' }}>NONGKRONG ZONE</strong>, kamu wajib follow akun Owner dan gabung ke channel resmi Telegram kami terlebih dahulu.
+                  </>
+                )}
               </p>
             </div>
 
@@ -262,7 +283,7 @@ export const FollowOwnerGate: React.FC<FollowOwnerGateProps> = ({
             <div className="w-full rounded-[20px] nz-card-soft p-3.5 flex flex-col gap-2.5 text-left">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[11.5px] font-bold uppercase tracking-[0.04em]" style={{ color: 'var(--nz-text-muted)' }}>
-                  1. Follow Akun Owner
+                  {webMode ? 'Follow Akun Owner' : '1. Follow Akun Owner'}
                 </span>
                 {followedOwner ? (
                   <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#30D158]">
@@ -324,55 +345,57 @@ export const FollowOwnerGate: React.FC<FollowOwnerGateProps> = ({
               )}
             </div>
 
-            {/* Step 2: Join Channel Telegram */}
-            <div className="w-full rounded-[20px] nz-card-soft p-3.5 flex flex-col gap-2.5 text-left">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[11.5px] font-bold uppercase tracking-[0.04em]" style={{ color: 'var(--nz-text-muted)' }}>
-                  2. Join Channel Telegram
-                </span>
-                {joinedChannel ? (
-                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#30D158]">
-                    <CheckCircle2 className="w-3.5 h-3.5" />
-                    <span>Sudah Join</span>
+            {/* Step 2: Join Channel Telegram (Telegram Mini App only) */}
+            {!webMode && (
+              <div className="w-full rounded-[20px] nz-card-soft p-3.5 flex flex-col gap-2.5 text-left">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11.5px] font-bold uppercase tracking-[0.04em]" style={{ color: 'var(--nz-text-muted)' }}>
+                    2. Join Channel Telegram
                   </span>
-                ) : (
-                  <span className="text-[11px] font-semibold text-[#FFD60A]">Wajib Join</span>
-                )}
-              </div>
-
-              <div className="flex items-center justify-between gap-2.5">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <div
-                    className="w-[42px] h-[42px] rounded-full nz-card-soft flex items-center justify-center shrink-0"
-                    style={{ color: 'var(--nz-accent-text)' }}
-                  >
-                    <Send className="w-4 h-4" strokeWidth={2} />
-                  </div>
-                  <div className="min-w-0">
-                    <p className="font-display text-[13.5px] font-bold truncate" style={{ color: 'var(--nz-text)' }}>
-                      Info Nongkrong Zone
-                    </p>
-                    <p className="text-[11.5px] truncate" style={{ color: 'var(--nz-text-muted)' }}>
-                      {REQUIRED_CHANNEL_HANDLE}
-                    </p>
-                  </div>
+                  {joinedChannel ? (
+                    <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#30D158]">
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      <span>Sudah Join</span>
+                    </span>
+                  ) : (
+                    <span className="text-[11px] font-semibold text-[#FFD60A]">Wajib Join</span>
+                  )}
                 </div>
 
-                <a
-                  href={REQUIRED_CHANNEL_URL}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  onClick={handleOpenChannelLink}
-                  className={`h-8.5 px-3.5 rounded-full text-[11.5px] font-bold inline-flex items-center gap-1.5 shrink-0 ${
-                    joinedChannel ? 'nz-btn-3d-soft' : 'nz-btn-3d'
-                  }`}
-                  style={joinedChannel ? { color: 'var(--nz-text)' } : undefined}
-                >
-                  <span>{joinedChannel ? 'Buka Channel' : 'Gabung Channel'}</span>
-                  <ExternalLink className="w-3 h-3" />
-                </a>
+                <div className="flex items-center justify-between gap-2.5">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div
+                      className="w-[42px] h-[42px] rounded-full nz-card-soft flex items-center justify-center shrink-0"
+                      style={{ color: 'var(--nz-accent-text)' }}
+                    >
+                      <Send className="w-4 h-4" strokeWidth={2} />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="font-display text-[13.5px] font-bold truncate" style={{ color: 'var(--nz-text)' }}>
+                        Info Nongkrong Zone
+                      </p>
+                      <p className="text-[11.5px] truncate" style={{ color: 'var(--nz-text-muted)' }}>
+                        {REQUIRED_CHANNEL_HANDLE}
+                      </p>
+                    </div>
+                  </div>
+
+                  <a
+                    href={REQUIRED_CHANNEL_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={handleOpenChannelLink}
+                    className={`h-8.5 px-3.5 rounded-full text-[11.5px] font-bold inline-flex items-center gap-1.5 shrink-0 ${
+                      joinedChannel ? 'nz-btn-3d-soft' : 'nz-btn-3d'
+                    }`}
+                    style={joinedChannel ? { color: 'var(--nz-text)' } : undefined}
+                  >
+                    <span>{joinedChannel ? 'Buka Channel' : 'Gabung Channel'}</span>
+                    <ExternalLink className="w-3 h-3" />
+                  </a>
+                </div>
               </div>
-            </div>
+            )}
 
             {error && (
               <p className="text-[12px] leading-snug text-[#FF453A] px-1">
@@ -387,16 +410,24 @@ export const FollowOwnerGate: React.FC<FollowOwnerGateProps> = ({
                 onClick={handleVerifyAndEnter}
                 className="w-full h-11 rounded-full nz-btn-3d text-[13.5px] font-bold flex items-center justify-center gap-2 disabled:opacity-50"
               >
-                <RefreshCw
-                  className={`w-4 h-4 ${busy || checkingChannel ? 'animate-spin' : ''}`}
-                  strokeWidth={2}
-                />
+                {webMode ? (
+                  <UserPlus className="w-4 h-4" strokeWidth={2} />
+                ) : (
+                  <RefreshCw
+                    className={`w-4 h-4 ${busy || checkingChannel ? 'animate-spin' : ''}`}
+                    strokeWidth={2}
+                  />
+                )}
                 <span>
                   {busy || checkingChannel
                     ? 'Memverifikasi...'
-                    : !followedOwner
-                      ? 'Follow Owner & Gabung Channel Dulu'
-                      : 'Cek Sudah Follow & Join Channel'}
+                    : webMode
+                      ? followedOwner
+                        ? 'Masuk ke Nongkrong Zone'
+                        : 'Follow Owner Faiz & Masuk'
+                      : !followedOwner
+                        ? 'Follow Owner & Gabung Channel Dulu'
+                        : 'Cek Sudah Follow & Join Channel'}
                 </span>
               </button>
             ) : (

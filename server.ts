@@ -9,7 +9,15 @@ import zlib from 'zlib';
 import { spawn } from 'child_process';
 import { Readable } from 'stream';
 import { WebSocketServer, WebSocket } from 'ws';
-import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { type SupabaseClient } from '@supabase/supabase-js';
+import {
+  checkpointSqliteDb,
+  createSqliteCompatClient,
+  getSqliteDb,
+  migrateFromSupabaseIfConfigured,
+  syncActivePlayerUsernamesToAssets,
+  syncUploadsAndMediaTable,
+} from './src/db/sqliteCompat.ts';
 
 import { fileURLToPath } from 'url';
 
@@ -504,6 +512,7 @@ async function updatePlayerCoinsAndBalance(
     error = retry.error;
   }
   if (error) throw error;
+  invalidatePlayerAuthCache(playerId);
   return data;
 }
 
@@ -749,34 +758,70 @@ function isMissingRelationError(err: any): boolean {
 }
 
 function readOwnerPanelFallback(): OwnerPanelFallbackData {
+  const empty: OwnerPanelFallbackData = { broadcasts: [], giveaways: [], claims: [], borderMeta: {}, giftMeta: {} };
   try {
-    if (!fs.existsSync(OWNER_PANEL_STORE_PATH)) {
-      return { broadcasts: [], giveaways: [], claims: [], borderMeta: {}, giftMeta: {} };
+    if (fs.existsSync(OWNER_PANEL_STORE_PATH)) {
+      const raw = fs.readFileSync(OWNER_PANEL_STORE_PATH, 'utf8');
+      const parsed = JSON.parse(raw);
+      const hasFileData =
+        (Array.isArray(parsed?.broadcasts) && parsed.broadcasts.length > 0) ||
+        (Array.isArray(parsed?.giveaways) && parsed.giveaways.length > 0) ||
+        (Array.isArray(parsed?.claims) && parsed.claims.length > 0) ||
+        (parsed?.borderMeta && Object.keys(parsed.borderMeta).length > 0) ||
+        (parsed?.giftMeta && Object.keys(parsed.giftMeta).length > 0);
+      if (hasFileData) {
+        return {
+          broadcasts: Array.isArray(parsed?.broadcasts) ? parsed.broadcasts : [],
+          giveaways: Array.isArray(parsed?.giveaways) ? parsed.giveaways : [],
+          claims: Array.isArray(parsed?.claims) ? parsed.claims : [],
+          borderMeta:
+            parsed?.borderMeta && typeof parsed.borderMeta === 'object' ? parsed.borderMeta : {},
+          giftMeta:
+            parsed?.giftMeta && typeof parsed.giftMeta === 'object' ? parsed.giftMeta : {},
+        };
+      }
     }
-    const raw = fs.readFileSync(OWNER_PANEL_STORE_PATH, 'utf8');
-    const parsed = JSON.parse(raw);
-    return {
-      broadcasts: Array.isArray(parsed?.broadcasts) ? parsed.broadcasts : [],
-      giveaways: Array.isArray(parsed?.giveaways) ? parsed.giveaways : [],
-      claims: Array.isArray(parsed?.claims) ? parsed.claims : [],
-      borderMeta:
-        parsed?.borderMeta && typeof parsed.borderMeta === 'object' ? parsed.borderMeta : {},
-      giftMeta:
-        parsed?.giftMeta && typeof parsed.giftMeta === 'object' ? parsed.giftMeta : {},
-    };
+    const db = getSqliteDb();
+    const metaRow = db
+      .prepare('SELECT value FROM app_meta WHERE key = ? LIMIT 1')
+      .get('owner_panel_state_v1') as { value?: string } | undefined;
+    if (metaRow?.value) {
+      const parsed = JSON.parse(metaRow.value);
+      return {
+        broadcasts: Array.isArray(parsed?.broadcasts) ? parsed.broadcasts : [],
+        giveaways: Array.isArray(parsed?.giveaways) ? parsed.giveaways : [],
+        claims: Array.isArray(parsed?.claims) ? parsed.claims : [],
+        borderMeta:
+          parsed?.borderMeta && typeof parsed.borderMeta === 'object' ? parsed.borderMeta : {},
+        giftMeta:
+          parsed?.giftMeta && typeof parsed.giftMeta === 'object' ? parsed.giftMeta : {},
+      };
+    }
+    return empty;
   } catch {
-    return { broadcasts: [], giveaways: [], claims: [], borderMeta: {}, giftMeta: {} };
+    return empty;
   }
 }
 
 function writeOwnerPanelFallback(data: OwnerPanelFallbackData) {
+  const serialized = JSON.stringify(data, null, 2);
   try {
     fs.mkdirSync(OWNER_PANEL_DATA_DIR, { recursive: true });
     const tmpPath = `${OWNER_PANEL_STORE_PATH}.tmp`;
-    fs.writeFileSync(tmpPath, JSON.stringify(data, null, 2), 'utf8');
+    fs.writeFileSync(tmpPath, serialized, 'utf8');
     fs.renameSync(tmpPath, OWNER_PANEL_STORE_PATH);
   } catch {
     // Non-fatal on read-only serverless filesystems
+  }
+  try {
+    const db = getSqliteDb();
+    db.prepare('INSERT OR REPLACE INTO app_meta (key, value, updated_at) VALUES (?, ?, ?)').run(
+      'owner_panel_state_v1',
+      serialized,
+      new Date().toISOString()
+    );
+  } catch {
+    // ignore sqlite fallback mirror error
   }
 }
 
@@ -797,14 +842,26 @@ function isMissingLocalUpload(url: unknown): boolean {
   if (!filename) return true;
   const resolved = path.resolve(UPLOADS_DIR, filename);
   if (!resolved.startsWith(UPLOADS_DIR + path.sep)) return true;
-  return !fs.existsSync(resolved);
+  if (fs.existsSync(resolved)) return false;
+  try {
+    const db = getSqliteDb();
+    const row = db
+      .prepare('SELECT id FROM media WHERE filename = ? OR id = ? LIMIT 1')
+      .get(filename, filename) as { id?: string } | undefined;
+    if (row?.id) return false;
+  } catch {
+    // ignore media lookup failure
+  }
+  return true;
 }
 
 function isValidRealTelegramPlayerRow(row: any): boolean {
   if (!row || !isUuid(row.id)) return false;
-  const tgId = Number(row.telegram_id);
-  if (!Number.isSafeInteger(tgId) || tgId <= 0) return false;
   if (isLegacyDuplicateOwnerRow(row)) return false;
+  const tgId = row.telegram_id !== null && row.telegram_id !== undefined ? Number(row.telegram_id) : null;
+  const isWebAccount = row.auth_source === 'web' || tgId === null || (Number.isSafeInteger(tgId) && tgId > 0);
+  if (!isWebAccount) return false;
+  if (tgId !== null && (!Number.isSafeInteger(tgId) || tgId <= 0)) return false;
   const username = String(row.username || '').trim().toLowerCase();
   const displayName = String(row.full_name || row.name || '').trim().toLowerCase();
   if (!username || username === 'user' || username === '-' || username === 'guest') return false;
@@ -900,6 +957,7 @@ function compactPlayerForClient(player: any, opts?: { includePrivate?: boolean }
   return {
     id: player.id,
     telegram_id: player.telegram_id ?? null,
+    auth_source: player.auth_source || (player.telegram_id ? 'telegram' : 'web'),
     name: player.name,
     full_name: player.full_name || player.name,
     username: player.username,
@@ -929,6 +987,9 @@ function compactPlayerForClient(player: any, opts?: { includePrivate?: boolean }
     ...(player.channel_check_reason !== undefined ? { channel_check_reason: player.channel_check_reason } : {}),
     ...(player.channel_check_error !== undefined ? { channel_check_error: player.channel_check_error } : {}),
     ...(player.profile_song !== undefined ? { profile_song: player.profile_song } : {}),
+    ...(Array.isArray(player.collectible_usernames)
+      ? { collectible_usernames: player.collectible_usernames }
+      : {}),
   };
 }
 
@@ -1337,8 +1398,12 @@ async function syncProfilesTable(sb: SupabaseClient, playerRow: any) {
   }
 }
 
-function signSessionToken(playerId: string, hasTgUser?: boolean): string {
-  const payloadObj: Record<string, unknown> = { pid: playerId, iat: Date.now() };
+function signSessionToken(
+  playerId: string,
+  hasTgUser?: boolean,
+  authMode: 'telegram' | 'web' = 'telegram'
+): string {
+  const payloadObj: Record<string, unknown> = { pid: playerId, iat: Date.now(), authMode };
   if (typeof hasTgUser === 'boolean') {
     payloadObj.hasTgUser = hasTgUser;
   }
@@ -1347,7 +1412,9 @@ function signSessionToken(playerId: string, hasTgUser?: boolean): string {
   return `${payload}.${sig}`;
 }
 
-function verifySessionToken(token: string): { pid: string; hasTgUser?: boolean } | null {
+function verifySessionToken(
+  token: string
+): { pid: string; hasTgUser?: boolean; authMode?: 'telegram' | 'web' } | null {
   try {
     const [payload, sig] = token.split('.');
     if (!payload || !sig) return null;
@@ -1363,10 +1430,78 @@ function verifySessionToken(token: string): { pid: string; hasTgUser?: boolean }
     return {
       pid: decoded.pid,
       hasTgUser: typeof decoded.hasTgUser === 'boolean' ? decoded.hasTgUser : undefined,
+      authMode: decoded.authMode === 'web' ? 'web' : 'telegram',
     };
   } catch {
     return null;
   }
+}
+
+const SESSION_COOKIE_NAME = 'nz_session';
+
+function parseSessionCookie(req: Request): string | null {
+  const raw = req.header('cookie') || '';
+  if (!raw) return null;
+  for (const part of raw.split(';')) {
+    const eqIdx = part.indexOf('=');
+    if (eqIdx <= 0) continue;
+    const k = part.slice(0, eqIdx).trim();
+    if (k === SESSION_COOKIE_NAME) {
+      return decodeURIComponent(part.slice(eqIdx + 1).trim());
+    }
+  }
+  return null;
+}
+
+function setSessionCookie(req: Request, res: Response, token: string) {
+  const isHttps =
+    req.secure ||
+    String(req.header('x-forwarded-proto') || '')
+      .toLowerCase()
+      .includes('https');
+  const attrs = isHttps
+    ? 'HttpOnly; Path=/; Max-Age=2592000; SameSite=None; Secure; Partitioned'
+    : 'HttpOnly; Path=/; Max-Age=2592000; SameSite=Lax';
+  res.setHeader('Set-Cookie', `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}; ${attrs}`);
+}
+
+function clearSessionCookie(req: Request, res: Response) {
+  const isHttps =
+    req.secure ||
+    String(req.header('x-forwarded-proto') || '')
+      .toLowerCase()
+      .includes('https');
+  const attrs = isHttps
+    ? 'HttpOnly; Path=/; Max-Age=0; SameSite=None; Secure; Partitioned'
+    : 'HttpOnly; Path=/; Max-Age=0; SameSite=Lax';
+  res.setHeader('Set-Cookie', `${SESSION_COOKIE_NAME}=; ${attrs}`);
+}
+
+const RESERVED_USERNAMES = new Set([
+  'afz',
+  'istamina',
+  'admin',
+  'administrator',
+  'owner',
+  'system',
+  'guest',
+  'user',
+  'nongkrongzone',
+  'infonongkrongzone',
+  'support',
+  'official',
+  'moderator',
+  'bot',
+]);
+
+function sanitizeHandleInput(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  return raw
+    .trim()
+    .replace(/^@+/, '')
+    .replace(/[^a-zA-Z0-9_]/g, '')
+    .toLowerCase()
+    .slice(0, 20);
 }
 
 function parseTelegramUserFromInitData(initData: string): any | undefined {
@@ -1529,29 +1664,14 @@ async function fetchTelegramAvatarFromBotApi(
 }
 
 function getSupabaseConfig() {
-  const url = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').trim();
-  const key = (
-    process.env.SUPABASE_SERVICE_ROLE_KEY ||
-    process.env.SUPABASE_ANON_KEY ||
-    process.env.SUPABASE_KEY ||
-    process.env.VITE_SUPABASE_ANON_KEY ||
-    ''
-  ).trim();
-  return { url, key };
+  return { url: 'sqlite://local', key: 'sqlite-persistent' };
 }
 
 let cachedClient: SupabaseClient | null = null;
-let cachedConfigKey = '';
 
-function getSupabase(): SupabaseClient | null {
-  const { url, key } = getSupabaseConfig();
-  if (!url || !key) return null;
-  const sig = `${url}|${key}`;
-  if (!cachedClient || cachedConfigKey !== sig) {
-    cachedClient = createClient(url, key, {
-      auth: { persistSession: false, autoRefreshToken: false },
-    });
-    cachedConfigKey = sig;
+function getSupabase(): SupabaseClient {
+  if (!cachedClient) {
+    cachedClient = createSqliteCompatClient();
   }
   return cachedClient;
 }
@@ -2584,9 +2704,12 @@ async function fetchCachedPlayerById(sb: SupabaseClient, playerId: string) {
 
 async function resolveAuthenticatedPlayerOnly(sb: SupabaseClient, req: Request) {
   const authHeader = req.header('authorization') || '';
-  if (authHeader.startsWith('Bearer ')) {
-    const token = authHeader.slice(7).trim();
-    const tokenPayload = verifySessionToken(token);
+  const bearerToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  const cookieToken = !bearerToken ? parseSessionCookie(req) || '' : '';
+  const activeToken = bearerToken || cookieToken;
+
+  if (activeToken) {
+    const tokenPayload = verifySessionToken(activeToken);
     if (tokenPayload?.pid) {
       if (tokenPayload.hasTgUser !== undefined) {
         telegramHasUsernameCache.set(tokenPayload.pid, tokenPayload.hasTgUser);
@@ -2594,7 +2717,10 @@ async function resolveAuthenticatedPlayerOnly(sb: SupabaseClient, req: Request) 
       const foundByToken = await fetchCachedPlayerById(sb, tokenPayload.pid);
       if (foundByToken) {
         touchPlayerLastSeen(sb, foundByToken.id);
-        return foundByToken;
+        return {
+          ...foundByToken,
+          _authMode: tokenPayload.authMode || (foundByToken.auth_source === 'web' ? 'web' : 'telegram'),
+        };
       }
     }
   }
@@ -2604,7 +2730,10 @@ async function resolveAuthenticatedPlayerOnly(sb: SupabaseClient, req: Request) 
     const found = await fetchCachedPlayerById(sb, requestedId);
     if (found) {
       touchPlayerLastSeen(sb, found.id);
-      return found;
+      return {
+        ...found,
+        _authMode: found.auth_source === 'web' || !found.telegram_id ? 'web' : 'telegram',
+      };
     }
   }
 
@@ -2770,18 +2899,16 @@ function resolveAuthorFromRow(row: any, playersMap: Map<string, any>) {
   const rawFullName = typeof row.full_name === 'string' ? row.full_name.trim() : '';
   if (
     isUuid(row.player_id) &&
-    tgId &&
-    Number.isSafeInteger(tgId) &&
-    tgId > 0 &&
     rawUsername &&
     !['user', '-', 'guest', 'anonymous', 'anonim'].includes(rawUsername.toLowerCase()) &&
     rawFullName &&
     !['pengguna', 'user', 'guest', 'anonymous', 'anonim'].includes(rawFullName.toLowerCase())
   ) {
-    const isOwner = isOwnerByTelegramId(tgId);
+    const validTg = tgId && Number.isSafeInteger(tgId) && tgId > 0 ? tgId : null;
+    const isOwner = validTg ? isOwnerByTelegramId(validTg) : false;
     return {
       id: row.player_id,
-      telegram_id: tgId,
+      telegram_id: validTg,
       name: rawFullName,
       full_name: rawFullName,
       username: rawUsername,
@@ -2887,6 +3014,34 @@ async function hydrateMessages(sb: SupabaseClient, rows: any[], myId: string) {
   });
 }
 
+function getOwnedCollectibleUsernames(playerId: string, activeUsername?: string | null): string[] {
+  const ordered: string[] = [];
+  const seen = new Set<string>();
+  const pushHandle = (raw?: string | null) => {
+    const clean = String(raw || '').trim().replace(/^@+/, '');
+    if (!clean || clean === '-' || /^tg_\d+$/.test(clean)) return;
+    const lower = clean.toLowerCase();
+    if (seen.has(lower)) return;
+    seen.add(lower);
+    ordered.push(clean);
+  };
+  pushHandle(activeUsername);
+  try {
+    const db = getSqliteDb();
+    const rows = db
+      .prepare(
+        `SELECT username FROM username_assets
+         WHERE owner_id = ?
+         ORDER BY is_primary_active DESC, is_listed ASC, created_at ASC`
+      )
+      .all(playerId) as Array<{ username?: string }>;
+    for (const r of rows) pushHandle(r.username);
+  } catch {
+    // ignore sqlite read fallback
+  }
+  return ordered;
+}
+
 async function enrichPlayerStats(sb: SupabaseClient, targetPlayer: any, viewerId: string | null) {
   const normalizedTarget = normalizePlayer(targetPlayer);
   const [{ count: followersCount }, { count: followingCount }, { count: postsCount }, followRes, followsMeRes, blocks] =
@@ -2944,10 +3099,12 @@ async function enrichPlayerStats(sb: SupabaseClient, targetPlayer: any, viewerId
       follows_me: false,
       is_blocked_by_me: blocks.blockedByMe.has(normalizedTarget.id),
       has_blocked_me: true,
+      collectible_usernames: [],
     };
   }
 
   const profileSong = await fetchPlayerSong(sb, normalizedTarget.id).catch(() => null);
+  const collectibleUsernames = getOwnedCollectibleUsernames(normalizedTarget.id, normalizedTarget.username);
   return {
     ...normalizedTarget,
     followers_count: followersCount || 0,
@@ -2958,6 +3115,7 @@ async function enrichPlayerStats(sb: SupabaseClient, targetPlayer: any, viewerId
     is_blocked_by_me: blocks.blockedByMe.has(normalizedTarget.id),
     has_blocked_me: blocks.blockedMe.has(normalizedTarget.id),
     profile_song: profileSong,
+    collectible_usernames: collectibleUsernames,
   };
 }
 
@@ -3094,6 +3252,9 @@ async function resolveOwnerAndFollowStatus(
 
   const normalizedOwner = ownerRow ? normalizePlayer(ownerRow) : null;
   const isOwnerViewer = Boolean(viewer?.is_owner || isOwnerByTelegramId(viewer?.telegram_id));
+  const isWebSession =
+    viewer?._authMode === 'web' ||
+    (viewer?.auth_source === 'web' && !viewer?.telegram_id);
   let followsOwner = isOwnerViewer;
 
   const [followQueryRes, channelRes] = await Promise.all([
@@ -3107,14 +3268,16 @@ async function resolveOwnerAndFollowStatus(
       : Promise.resolve({ data: null }),
     isOwnerViewer
       ? Promise.resolve({ joined: true, status: 'creator', reason: 'OWNER_BYPASS', error: null })
-      : viewer?.telegram_id
-        ? checkTelegramChannelMembership(viewer.telegram_id, Boolean(opts?.forceChannelRefresh))
-        : Promise.resolve({
-            joined: false,
-            status: 'invalid',
-            reason: 'INVALID_TELEGRAM_ID',
-            error: 'ID Telegram tidak ditemukan.',
-          }),
+      : isWebSession
+        ? Promise.resolve({ joined: true, status: 'web_bypass', reason: 'WEB_BROWSER_MODE', error: null })
+        : viewer?.telegram_id
+          ? checkTelegramChannelMembership(viewer.telegram_id, Boolean(opts?.forceChannelRefresh))
+          : Promise.resolve({
+              joined: false,
+              status: 'invalid',
+              reason: 'INVALID_TELEGRAM_ID',
+              error: 'ID Telegram tidak ditemukan.',
+            }),
   ]);
 
   if (!followsOwner && followQueryRes?.data) {
@@ -3149,21 +3312,25 @@ async function requireOwnerAndChannelGate(
     return { ok: true };
   }
   const playerId = String(player.id || '');
-  const cached = playerId ? gateStatusCache.get(playerId) : undefined;
+  const isWebSession =
+    player?._authMode === 'web' ||
+    (player?.auth_source === 'web' && !player?.telegram_id);
+  const cacheKey = playerId ? `${playerId}:${isWebSession ? 'web' : 'tg'}` : '';
+  const cached = cacheKey ? gateStatusCache.get(cacheKey) : undefined;
   if (cached && cached.ok && Date.now() - cached.ts < 30 * 1000) {
     return { ok: true };
   }
 
   const gate = await resolveOwnerAndFollowStatus(sb, player, { forceChannelRefresh: false });
   if (gate.followsOwner && gate.joinedChannel) {
-    if (playerId) {
-      gateStatusCache.set(playerId, { ts: Date.now(), ok: true });
+    if (cacheKey) {
+      gateStatusCache.set(cacheKey, { ts: Date.now(), ok: true });
     }
     return { ok: true };
   }
 
-  if (playerId) {
-    gateStatusCache.delete(playerId);
+  if (cacheKey) {
+    gateStatusCache.delete(cacheKey);
   }
   return {
     ok: false,
@@ -3312,6 +3479,24 @@ let cachedAppPromise: Promise<express.Express> | null = null;
 export async function createApp(): Promise<express.Express> {
   if (cachedAppPromise) return cachedAppPromise;
   cachedAppPromise = (async () => {
+  try {
+    getSqliteDb();
+    syncUploadsAndMediaTable(UPLOADS_DIR);
+    void migrateFromSupabaseIfConfigured()
+      .then((syncRes) => {
+        if (syncRes?.totalImported > 0) {
+          invalidatePlayerAuthCache();
+          invalidateCatalogStateCache();
+          invalidateGlobalStickersCache();
+          invalidateFeedCache();
+          invalidateStoriesCache();
+          ownerRowCache = null;
+        }
+      })
+      .catch(() => {});
+  } catch (err) {
+    console.error('[db] SQLite init failed:', err);
+  }
   const startupSb = getSupabase();
   if (startupSb) {
     void cleanupLegacyDuplicateOwnerAccount(startupSb).catch(() => {});
@@ -3371,6 +3556,29 @@ export async function createApp(): Promise<express.Express> {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
     res.setHeader('Pragma', 'no-cache');
     res.setHeader('Expires', '0');
+
+    // CSRF defense-in-depth for cookie-only mutating requests
+    const method = req.method.toUpperCase();
+    if (
+      ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method) &&
+      !req.path.startsWith('/auth/') &&
+      req.path !== '/upload'
+    ) {
+      const hasBearer = Boolean((req.header('authorization') || '').startsWith('Bearer '));
+      const hasCookie = Boolean(parseSessionCookie(req));
+      if (!hasBearer && hasCookie) {
+        const hasXhr = req.header('x-requested-with') === 'XMLHttpRequest';
+        const host = String(req.header('host') || '').toLowerCase();
+        const origin = String(req.header('origin') || '').toLowerCase();
+        const referer = String(req.header('referer') || '').toLowerCase();
+        const matchesHost = Boolean(
+          host && ((origin && origin.includes(host)) || (referer && referer.includes(host)))
+        );
+        if (!hasXhr && !matchesHost) {
+          return res.status(403).json({ error: 'CSRF validation failed' });
+        }
+      }
+    }
     return next();
   });
 
@@ -3470,32 +3678,46 @@ export async function createApp(): Promise<express.Express> {
     }
   });
 
-  // Serve uploaded files safely with path traversal confinement
+  // Serve uploaded files safely with path traversal confinement + SQLite media fallback
   app.get('/uploads/:filename', (req: Request, res: Response) => {
     const filename = path.basename(req.params.filename);
     const resolved = path.resolve(UPLOADS_DIR, filename);
     if (!resolved.startsWith(UPLOADS_DIR + path.sep)) {
       return res.status(403).json({ error: 'Forbidden' });
     }
-    if (!fs.existsSync(resolved)) {
-      return res.status(404).json({ error: 'File not found' });
+    if (fs.existsSync(resolved)) {
+      return res.sendFile(resolved);
     }
-    return res.sendFile(resolved);
+    try {
+      const db = getSqliteDb();
+      const row = db
+        .prepare('SELECT mime_type, data_base64 FROM media WHERE filename = ? OR id = ? LIMIT 1')
+        .get(filename, filename) as { mime_type?: string; data_base64?: string } | undefined;
+      if (row?.data_base64) {
+        const parsed = parseDataUrlBuffer(row.data_base64);
+        if (parsed) {
+          res.setHeader('Content-Type', parsed.mime || row.mime_type || 'application/octet-stream');
+          res.setHeader('Cache-Control', 'public, max-age=86400, immutable');
+          return res.send(parsed.buffer);
+        }
+      }
+    } catch {
+      // ignore SQLite media lookup errors
+    }
+    return res.status(404).json({ error: 'File not found' });
   });
 
   app.get('/api/health', (_req: Request, res: Response) => {
-    const { url, key } = getSupabaseConfig();
-    const missing: string[] = [];
-    if (!url) missing.push('SUPABASE_URL');
-    if (!key) missing.push('SUPABASE_ANON_KEY');
     res.json({
       ok: true,
-      supabaseConfigured: Boolean(url && key),
-      missing,
+      supabaseConfigured: true,
+      databaseConfigured: true,
+      storageMode: 'sqlite',
+      missing: [],
     });
   });
 
-  // Upload photo/video/audio -> prioritize Supabase Storage bucket "media"
+  // Upload photo/video/audio -> local /uploads + SQLite media persistence
   app.post('/api/upload', async (req: Request, res: Response) => {
     try {
       const { mimeType, dataBase64 } = req.body || {};
@@ -3538,34 +3760,6 @@ export async function createApp(): Promise<express.Express> {
       }
 
       const fileName = `${crypto.randomUUID()}.${ext}`;
-
-      // Upload to Supabase Storage bucket "media" first (falls back to "uploads" / "public" / local)
-      const sb = getSupabase();
-      let storageErrorMsg: string | null = null;
-      if (sb) {
-        for (const bucket of ['media', 'uploads', 'public']) {
-          const { error: upErr } = await sb.storage.from(bucket).upload(fileName, buffer, {
-            contentType: baseMime,
-            upsert: false,
-          });
-          if (!upErr) {
-            const { data: pub } = sb.storage.from(bucket).getPublicUrl(fileName);
-            if (pub?.publicUrl) {
-              return res.json({ url: pub.publicUrl, mediaType: baseMime.split('/')[0], bucket });
-            }
-          } else if (bucket === 'media') {
-            storageErrorMsg = upErr.message;
-            console.warn('[UPLOAD bucket media]', upErr.message);
-          }
-        }
-      }
-
-      if (IS_SERVERLESS) {
-        return res.status(500).json({
-          error: storageErrorMsg || 'Bucket Supabase Storage (media) belum tersedia untuk upload',
-        });
-      }
-
       if (!fs.existsSync(UPLOADS_DIR)) {
         fs.mkdirSync(UPLOADS_DIR, { recursive: true });
       }
@@ -3574,11 +3768,28 @@ export async function createApp(): Promise<express.Express> {
         return res.status(400).json({ error: 'Invalid filename' });
       }
       fs.writeFileSync(targetPath, buffer);
+
+      if (IS_SERVERLESS || buffer.byteLength <= 15 * 1024 * 1024) {
+        try {
+          const db = getSqliteDb();
+          db.prepare(
+            'INSERT OR REPLACE INTO media (id, filename, mime_type, data_base64, url, created_at) VALUES (?, ?, ?, ?, ?, ?)'
+          ).run(
+            fileName,
+            fileName,
+            baseMime,
+            `data:${baseMime};base64,${buffer.toString('base64')}`,
+            `/uploads/${fileName}`,
+            new Date().toISOString()
+          );
+        } catch {
+          // non-fatal if disk upload already succeeded
+        }
+      }
+
       return res.json({
         url: `/uploads/${fileName}`,
         mediaType: baseMime.split('/')[0],
-        storageFallback: true,
-        ...(storageErrorMsg ? { storageHint: storageErrorMsg } : {}),
       });
     } catch (err: any) {
       return res.status(500).json({ error: err?.message || 'Upload gagal' });
@@ -4110,14 +4321,9 @@ export async function createApp(): Promise<express.Express> {
     }
   });
 
-  // Public Supabase Realtime client config (returns ONLY public ANON key, never service role key)
+  // Public Realtime config (disabled cleanly now that DB runs on SQLite + built-in /ws WebSocket)
   app.get('/api/realtime-config', (_req: Request, res: Response) => {
-    const url = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').trim();
-    const anonKey = (process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY || '').trim();
-    if (!url || !anonKey) {
-      return res.json({ enabled: false, url: null, anonKey: null });
-    }
-    return res.json({ enabled: true, url, anonKey });
+    return res.json({ enabled: false, url: null, anonKey: null });
   });
 
   // =========================================================================
@@ -4950,6 +5156,180 @@ export async function createApp(): Promise<express.Express> {
     }
   });
 
+  app.post('/api/owner/resync-supabase', async (req: Request, res: Response) => {
+    const sb = getSupabase();
+    if (!sb) return res.status(503).json({ error: 'DATABASE_NOT_CONFIGURED' });
+    try {
+      const me = await ensureOwnerAndResolvePlayer(sb, req);
+      if (!isUnlimitedOwner(me)) {
+        return res.status(403).json({ error: 'Hanya Owner Faiz yang dapat menjalankan sinkronisasi ulang' });
+      }
+      const syncRes = await migrateFromSupabaseIfConfigured(true);
+      if (!syncRes.configured) {
+        return res.status(400).json({
+          ok: false,
+          configured: false,
+          error: 'SUPABASE_URL dan SUPABASE_SERVICE_ROLE_KEY / SUPABASE_ANON_KEY belum terpasang di Secrets server.',
+        });
+      }
+      invalidatePlayerAuthCache();
+      invalidateCatalogStateCache();
+      invalidateGlobalStickersCache();
+      invalidateFeedCache();
+      invalidateStoriesCache();
+      ownerRowCache = null;
+      return res.json({ ok: true, ...syncRes });
+    } catch (err: any) {
+      return res.status(err?.status || 500).json({ error: err?.message || 'Gagal sinkronisasi dari Supabase' });
+    }
+  });
+
+  // Owner-only full database snapshot export & merge/restore across updates/redeployments
+  const BACKUP_TABLES = [
+    'borders',
+    'players',
+    'profiles',
+    'player_borders',
+    'username_assets',
+    'posts',
+    'post_likes',
+    'post_views',
+    'post_comments',
+    'comment_likes',
+    'stories',
+    'story_views',
+    'story_reacts',
+    'chat_groups',
+    'group_members',
+    'messages',
+    'notifications',
+    'follows',
+    'blocks',
+    'broadcasts',
+    'giveaways',
+    'giveaway_claims',
+    'transactions',
+    'app_meta',
+  ] as const;
+
+  app.get('/api/owner/backup-export', async (req: Request, res: Response) => {
+    const sb = getSupabase();
+    if (!sb) return res.status(503).json({ error: 'DATABASE_NOT_CONFIGURED' });
+    try {
+      const me = await ensureOwnerAndResolvePlayer(sb, req);
+      if (!isUnlimitedOwner(me)) {
+        return res.status(403).json({ error: 'Hanya Owner Faiz yang dapat mengekspor backup' });
+      }
+      const db = getSqliteDb();
+      checkpointSqliteDb('TRUNCATE');
+      const tables: Record<string, any[]> = {};
+      for (const table of BACKUP_TABLES) {
+        try {
+          tables[table] = db.prepare(`SELECT * FROM "${table}"`).all() as any[];
+        } catch {
+          tables[table] = [];
+        }
+      }
+      const includeMedia = req.query.include_media === '1';
+      if (includeMedia) {
+        try {
+          tables.media = db.prepare('SELECT * FROM media').all() as any[];
+        } catch {
+          tables.media = [];
+        }
+      }
+      return res.json({
+        version: 1,
+        exported_at: new Date().toISOString(),
+        owner_panel: readOwnerPanelFallback(),
+        tables,
+      });
+    } catch (err: any) {
+      return res.status(err?.status || 500).json({ error: err?.message || 'Gagal mengekspor backup database' });
+    }
+  });
+
+  app.post('/api/owner/backup-import', async (req: Request, res: Response) => {
+    const sb = getSupabase();
+    if (!sb) return res.status(503).json({ error: 'DATABASE_NOT_CONFIGURED' });
+    try {
+      const me = await ensureOwnerAndResolvePlayer(sb, req);
+      if (!isUnlimitedOwner(me)) {
+        return res.status(403).json({ error: 'Hanya Owner Faiz yang dapat memulihkan backup' });
+      }
+      const payload = req.body || {};
+      const tablesInput = payload.tables;
+      if (!tablesInput || typeof tablesInput !== 'object') {
+        return res.status(400).json({ error: 'Format file backup tidak valid' });
+      }
+
+      const db = getSqliteDb();
+      const allowedTables = new Set<string>([...BACKUP_TABLES, 'media']);
+      let restoredRows = 0;
+
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        for (const [tableName, rows] of Object.entries(tablesInput)) {
+          if (!allowedTables.has(tableName) || !Array.isArray(rows) || rows.length === 0) continue;
+          const colInfo = db.prepare(`PRAGMA table_info("${tableName}")`).all() as Array<{ name: string }>;
+          const validCols = new Set(colInfo.map((c) => c.name));
+          for (const row of rows) {
+            if (!row || typeof row !== 'object') continue;
+            const cols = Object.keys(row).filter((c) => validCols.has(c));
+            if (cols.length === 0) continue;
+            const placeholders = cols.map(() => '?').join(', ');
+            const sql = `INSERT OR REPLACE INTO "${tableName}" (${cols.map((c) => `"${c}"`).join(', ')}) VALUES (${placeholders})`;
+            db.prepare(sql).run(
+              ...cols.map((c) => {
+                const v = (row as Record<string, any>)[c];
+                if (v === undefined) return null;
+                if (typeof v === 'boolean') return v ? 1 : 0;
+                if (Array.isArray(v)) return JSON.stringify(v);
+                return v;
+              })
+            );
+            restoredRows++;
+          }
+        }
+        db.exec('COMMIT');
+      } catch (txErr) {
+        try {
+          db.exec('ROLLBACK');
+        } catch {
+          // ignore
+        }
+        throw txErr;
+      }
+
+      if (payload.owner_panel && typeof payload.owner_panel === 'object') {
+        writeOwnerPanelFallback({
+          broadcasts: Array.isArray(payload.owner_panel.broadcasts) ? payload.owner_panel.broadcasts : [],
+          giveaways: Array.isArray(payload.owner_panel.giveaways) ? payload.owner_panel.giveaways : [],
+          claims: Array.isArray(payload.owner_panel.claims) ? payload.owner_panel.claims : [],
+          borderMeta: payload.owner_panel.borderMeta || {},
+          giftMeta: payload.owner_panel.giftMeta || {},
+        });
+      }
+
+      syncActivePlayerUsernamesToAssets(db);
+      syncUploadsAndMediaTable(UPLOADS_DIR);
+      checkpointSqliteDb('TRUNCATE');
+
+      invalidatePlayerAuthCache();
+      invalidateCatalogStateCache();
+      invalidateGlobalStickersCache();
+      invalidateFeedCache();
+      invalidateStoriesCache();
+      ownerRowCache = null;
+
+      broadcastToAll('feed:refresh', { reason: 'backup_restored' });
+      broadcastToAll('username_market:updated', { action: 'backup_restored' });
+      return res.json({ ok: true, restoredRows });
+    } catch (err: any) {
+      return res.status(err?.status || 500).json({ error: err?.message || 'Gagal memulihkan backup database' });
+    }
+  });
+
   app.patch('/api/owner/giveaways/:id/cancel', async (req: Request, res: Response) => {
     const sb = getSupabase();
     if (!sb) return res.status(503).json({ error: 'SUPABASE_NOT_CONFIGURED' });
@@ -5482,23 +5862,16 @@ export async function createApp(): Promise<express.Express> {
 
     let activeRow = existing;
 
-    if (!existing) {
-      let finalUsername = resolvedUsername;
-      const { data: collider } = await sb
-        .from('players')
-        .select('id, telegram_id, username')
-        .eq('username', resolvedUsername)
-        .maybeSingle();
-      if (collider) {
-        if (isOwner) {
-          await sb
-            .from('players')
-            .update({ username: `${collider.username}_${String(collider.id).slice(0, 4)}` })
-            .eq('id', collider.id);
-        } else {
+      if (!existing) {
+        let finalUsername = resolvedUsername;
+        const { data: collider } = await sb
+          .from('players')
+          .select('id, telegram_id, username')
+          .eq('username', resolvedUsername)
+          .maybeSingle();
+        if (collider && !isOwner) {
           finalUsername = `${resolvedUsername.slice(0, 24)}_${String(tgId).slice(-4)}`;
         }
-      }
 
       const rawProfAv = sanitizeUrl(profileRow?.avatar_url);
       const initialAvatar = (rawProfAv && !isMissingLocalUpload(rawProfAv) ? rawProfAv : null) || tgPhotoUrl;
@@ -5550,22 +5923,42 @@ export async function createApp(): Promise<express.Express> {
       // strictly enforce is_owner and role by telegram_id.
       const updates: Record<string, any> = {};
 
-      if (rawTgUsername && rawTgUsername !== existing.username) {
+      const existingCleanUsername = String(existing.username || '').trim();
+      const existingHasCustomOrValidUsername =
+        existingCleanUsername &&
+        existingCleanUsername !== '-' &&
+        !/^tg_\d+$/.test(existingCleanUsername);
+
+      if (rawTgUsername) {
+        try {
+          const sqliteDb = getSqliteDb();
+          sqliteDb
+            .prepare(
+              `INSERT OR IGNORE INTO username_assets (
+                id, username, owner_id, is_listed, price_coins, price_idr, is_primary_active, original_creator_id, created_at
+              ) VALUES (?, ?, ?, 0, 0, 0, ?, ?, ?)`
+            )
+            .run(
+              crypto.randomUUID(),
+              rawTgUsername.toLowerCase(),
+              existing.id,
+              existingCleanUsername.toLowerCase() === rawTgUsername.toLowerCase() ? 1 : 0,
+              existing.id,
+              existing.created_at || new Date().toISOString()
+            );
+        } catch {
+          // ignore uniqueness collision with another account
+        }
+      }
+
+      if (rawTgUsername && !existingHasCustomOrValidUsername && !isOwner) {
         const { data: collider } = await sb
           .from('players')
           .select('id, username')
           .eq('username', rawTgUsername)
           .neq('id', existing.id)
           .maybeSingle();
-        if (collider) {
-          if (isOwner) {
-            await sb
-              .from('players')
-              .update({ username: `${collider.username}_${String(collider.id).slice(0, 4)}` })
-              .eq('id', collider.id);
-            updates.username = rawTgUsername;
-          }
-        } else {
+        if (!collider) {
           updates.username = rawTgUsername;
         }
       }
@@ -5654,6 +6047,7 @@ export async function createApp(): Promise<express.Express> {
         .limit(50),
     ]);
 
+    const tgSessionToken = signSessionToken(normalizedRow.id, hasTgUsername, 'telegram');
     return {
       status: 200,
       body: {
@@ -5661,6 +6055,7 @@ export async function createApp(): Promise<express.Express> {
           attachPresenceToPlayer(
             {
               ...enriched,
+              auth_mode: 'telegram',
               has_telegram_username: hasTgUsername,
               follows_owner: ownerState.followsOwner,
               joined_channel: ownerState.joinedChannel,
@@ -5671,7 +6066,7 @@ export async function createApp(): Promise<express.Express> {
           ),
           { includePrivate: true }
         ),
-        sessionToken: signSessionToken(normalizedRow.id, hasTgUsername),
+        sessionToken: tgSessionToken,
         players: (playersRes.data || [])
           .filter((p) => isValidRealTelegramPlayerRow(p))
           .map((p) => compactPlayerForClient(attachPresenceToPlayer(normalizePlayer(p), normalizedRow))),
@@ -5686,15 +6081,12 @@ export async function createApp(): Promise<express.Express> {
   app.post('/api/auth/telegram', async (req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
     const sb = getSupabase();
-    if (!sb) {
-      return res.status(503).json({
-        error: 'SUPABASE_NOT_CONFIGURED',
-        message: 'Tambahkan SUPABASE_URL dan SUPABASE_ANON_KEY di Settings -> Secrets.',
-      });
-    }
     try {
       const initData = typeof req.body?.initData === 'string' ? req.body.initData : '';
       const result = await handleTelegramLogin(sb, initData, req.body?.user);
+      if (result.status === 200 && result.body?.sessionToken) {
+        setSessionCookie(req, res, result.body.sessionToken);
+      }
       return res.status(result.status).json(result.body);
     } catch (err: any) {
       return res.status(500).json({ error: err?.message || 'Gagal login Telegram' });
@@ -5704,12 +6096,6 @@ export async function createApp(): Promise<express.Express> {
   app.get('/api/auth/telegram-login', async (req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
     const sb = getSupabase();
-    if (!sb) {
-      return res.status(503).json({
-        error: 'SUPABASE_NOT_CONFIGURED',
-        message: 'Tambahkan SUPABASE_URL dan SUPABASE_ANON_KEY di Settings -> Secrets.',
-      });
-    }
     try {
       const initData = typeof req.query.initData === 'string' ? req.query.initData : '';
       const rawTgId = Number(req.query.tg_id);
@@ -5724,9 +6110,1295 @@ export async function createApp(): Promise<express.Express> {
             }
           : undefined;
       const result = await handleTelegramLogin(sb, initData, queryUser);
+      if (result.status === 200 && result.body?.sessionToken) {
+        setSessionCookie(req, res, result.body.sessionToken);
+      }
       return res.status(result.status).json(result.body);
     } catch (err: any) {
       return res.status(500).json({ error: err?.message || 'Gagal login Telegram' });
+    }
+  });
+
+  // Web Browser Login Mode 1: Sudah pernah login di Telegram (masuk pakai username Telegram / collectible username)
+  app.post('/api/auth/web-telegram-username', async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const sb = getSupabase();
+    try {
+      const cleaned = sanitizeHandleInput(req.body?.username);
+      if (cleaned.length < 3) {
+        return res.status(400).json({ error: 'Masukkan username Telegram yang valid (minimal 3 karakter)' });
+      }
+
+      const db = getSqliteDb();
+      let foundRow = db
+        .prepare('SELECT * FROM players WHERE LOWER(username) = LOWER(?) ORDER BY is_owner ASC, created_at ASC LIMIT 1')
+        .get(cleaned) as any;
+
+      if (!foundRow) {
+        const asset = db
+          .prepare('SELECT owner_id FROM username_assets WHERE LOWER(username) = LOWER(?) ORDER BY created_at ASC LIMIT 1')
+          .get(cleaned) as { owner_id?: string } | undefined;
+        if (asset?.owner_id) {
+          foundRow = db
+            .prepare('SELECT * FROM players WHERE id = ? LIMIT 1')
+            .get(asset.owner_id) as any;
+        }
+      }
+
+      if (!foundRow) {
+        return res.status(404).json({
+          error: `Akun dengan username @${cleaned} belum pernah login. Gunakan menu "Login Baru" untuk membuat akun.`,
+        });
+      }
+      if (Number(foundRow.is_banned || 0) === 1) {
+        return res.status(403).json({ error: 'Akun kamu sedang dibanned' });
+      }
+
+      const normalizedRow = normalizePlayer(foundRow);
+      const webPlayerContext = { ...normalizedRow, _authMode: 'web' as const };
+      await ensurePresenceCaches(sb);
+      touchPlayerLastSeen(sb, normalizedRow.id);
+
+      const [enriched, ownerState, playersRes] = await Promise.all([
+        enrichPlayerStats(sb, webPlayerContext, normalizedRow.id),
+        resolveOwnerAndFollowStatus(sb, webPlayerContext),
+        sb
+          .from('players')
+          .select('id, telegram_id, auth_source, name, username, avatar_url, is_owner, role, border_id, coins, balance, created_at')
+          .eq('is_banned', false)
+          .order('is_owner', { ascending: false })
+          .order('created_at', { ascending: true })
+          .limit(50),
+      ]);
+
+      const sessionToken = signSessionToken(normalizedRow.id, enriched.has_telegram_username, 'web');
+      setSessionCookie(req, res, sessionToken);
+
+      return res.json({
+        player: compactPlayerForClient(
+          attachPresenceToPlayer(
+            {
+              ...enriched,
+              auth_mode: 'web',
+              follows_owner: ownerState.followsOwner,
+              joined_channel: true,
+              channel_check_reason: 'WEB_BROWSER_MODE',
+              channel_check_error: null,
+            },
+            normalizedRow
+          ),
+          { includePrivate: true }
+        ),
+        sessionToken,
+        players: (playersRes.data || [])
+          .filter((p) => isValidRealTelegramPlayerRow(p))
+          .map((p) => compactPlayerForClient(attachPresenceToPlayer(normalizePlayer(p), normalizedRow))),
+        ownerPlayer: ownerState.ownerPlayer
+          ? compactPlayerForClient(attachPresenceToPlayer(ownerState.ownerPlayer, normalizedRow))
+          : null,
+      });
+    } catch (err: any) {
+      return res.status(500).json({ error: err?.message || 'Gagal login dengan username' });
+    }
+  });
+
+  // Web Browser Login Mode 2: Login Baru (manual nama, username unik, foto profil manual, tanpa email)
+  app.post('/api/auth/web-register', async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const sb = getSupabase();
+    try {
+      const rawName = String(req.body?.name || req.body?.full_name || '').trim().slice(0, 20);
+      if (!rawName) {
+        return res.status(400).json({ error: 'Nama tampilan tidak boleh kosong' });
+      }
+      const cleanedUsername = sanitizeHandleInput(req.body?.username);
+      if (cleanedUsername.length < 3) {
+        return res.status(400).json({
+          error: 'Username minimal 3 karakter (hanya huruf, angka, atau garis bawah _)',
+        });
+      }
+      if (RESERVED_USERNAMES.has(cleanedUsername)) {
+        return res.status(400).json({ error: 'Username tersebut direservasi sistem dan tidak tersedia' });
+      }
+
+      const rawBio = typeof req.body?.bio === 'string' ? req.body.bio.trim().slice(0, 300) : '';
+      let cleanAvatar: string | null = null;
+      if (req.body?.avatar_url) {
+        cleanAvatar = sanitizeUrl(req.body.avatar_url);
+        if (!cleanAvatar) {
+          return res.status(400).json({ error: 'Format foto profil tidak valid' });
+        }
+      }
+
+      const db = getSqliteDb();
+      const takenPlayer = db
+        .prepare('SELECT id FROM players WHERE LOWER(username) = LOWER(?) LIMIT 1')
+        .get(cleanedUsername) as { id?: string } | undefined;
+      const takenAsset = db
+        .prepare('SELECT id FROM username_assets WHERE LOWER(username) = LOWER(?) LIMIT 1')
+        .get(cleanedUsername) as { id?: string } | undefined;
+      if (takenPlayer || takenAsset) {
+        return res.status(409).json({
+          error: `Username @${cleanedUsername} sudah digunakan atau terdaftar di Username Store. Pilih username lain!`,
+        });
+      }
+
+      const nowIso = new Date().toISOString();
+      const newPlayerId = crypto.randomUUID();
+
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        db.prepare(
+          `INSERT INTO players (id, telegram_id, auth_source, name, full_name, username, avatar_url, bio, coins, balance, role, is_owner, is_banned, border_id, has_followed_owner, created_at, updated_at)
+           VALUES (?, NULL, 'web', ?, ?, ?, ?, ?, 500, 500, 'user', 0, 0, NULL, 0, ?, ?)`
+        ).run(newPlayerId, rawName, rawName, cleanedUsername, cleanAvatar, rawBio, nowIso, nowIso);
+
+        db.prepare(
+          `INSERT INTO username_assets (id, username, owner_id, is_listed, price_coins, price_idr, is_primary_active, original_creator_id, created_at)
+           VALUES (?, ?, ?, 0, 0, 0, 1, ?, ?)`
+        ).run(crypto.randomUUID(), cleanedUsername, newPlayerId, newPlayerId, nowIso);
+        db.exec('COMMIT');
+      } catch (txErr) {
+        try {
+          db.exec('ROLLBACK');
+        } catch {
+          // ignore
+        }
+        throw txErr;
+      }
+
+      const createdRow = db.prepare('SELECT * FROM players WHERE id = ? LIMIT 1').get(newPlayerId) as any;
+      const normalizedRow = normalizePlayer(createdRow);
+      void syncProfilesTable(sb, normalizedRow);
+      await ensurePresenceCaches(sb);
+      touchPlayerLastSeen(sb, normalizedRow.id);
+
+      const webPlayerContext = { ...normalizedRow, _authMode: 'web' as const };
+      const [enriched, ownerState, playersRes] = await Promise.all([
+        enrichPlayerStats(sb, webPlayerContext, normalizedRow.id),
+        resolveOwnerAndFollowStatus(sb, webPlayerContext),
+        sb
+          .from('players')
+          .select('id, telegram_id, auth_source, name, username, avatar_url, is_owner, role, border_id, coins, balance, created_at')
+          .eq('is_banned', false)
+          .order('is_owner', { ascending: false })
+          .order('created_at', { ascending: true })
+          .limit(50),
+      ]);
+
+      const sessionToken = signSessionToken(normalizedRow.id, false, 'web');
+      setSessionCookie(req, res, sessionToken);
+      broadcastToAll('player:updated', { player: compactPlayerForClient(normalizedRow) });
+
+      return res.status(201).json({
+        player: compactPlayerForClient(
+          attachPresenceToPlayer(
+            {
+              ...enriched,
+              auth_mode: 'web',
+              follows_owner: ownerState.followsOwner,
+              joined_channel: true,
+              channel_check_reason: 'WEB_BROWSER_MODE',
+              channel_check_error: null,
+            },
+            normalizedRow
+          ),
+          { includePrivate: true }
+        ),
+        sessionToken,
+        players: (playersRes.data || [])
+          .filter((p) => isValidRealTelegramPlayerRow(p))
+          .map((p) => compactPlayerForClient(attachPresenceToPlayer(normalizePlayer(p), normalizedRow))),
+        ownerPlayer: ownerState.ownerPlayer
+          ? compactPlayerForClient(attachPresenceToPlayer(ownerState.ownerPlayer, normalizedRow))
+          : null,
+      });
+    } catch (err: any) {
+      return res.status(500).json({ error: err?.message || 'Gagal mendaftarkan akun baru' });
+    }
+  });
+
+  app.post('/api/auth/logout', (req: Request, res: Response) => {
+    clearSessionCookie(req, res);
+    return res.json({ ok: true });
+  });
+
+  const MIN_USERNAME_PRICE_IDR = 1000;
+  const MAX_USERNAME_PRICE_IDR = 1_000_000_000;
+  const formatIdrPlain = (amount: number) => `Rp ${Math.floor(Number(amount) || 0).toLocaleString('id-ID')}`;
+
+  // Fragment-style Username Availability Check & Store Marketplaces (Rupiah / Uang)
+  app.get('/api/usernames/check', async (req: Request, res: Response) => {
+    const sb = getSupabase();
+    try {
+      const me = await resolveViewerOrGuest(sb, req).catch(() => null);
+      const viewerIsOwner = Boolean(me && isUnlimitedOwner(me));
+      const cleaned = sanitizeHandleInput(req.query.username);
+      if (cleaned.length < 3) {
+        return res.json({
+          username: cleaned,
+          valid: false,
+          available: false,
+          ownerBypass: viewerIsOwner,
+          alreadyOwnedByMe: false,
+          listedPriceIdr: null,
+          assetId: null,
+          reason: 'Minimal 3 karakter (huruf, angka, atau _)',
+        });
+      }
+      if (!viewerIsOwner && RESERVED_USERNAMES.has(cleaned)) {
+        return res.json({
+          username: cleaned,
+          valid: false,
+          available: false,
+          ownerBypass: false,
+          alreadyOwnedByMe: false,
+          listedPriceIdr: null,
+          assetId: null,
+          reason: 'Username direservasi sistem',
+        });
+      }
+      const db = getSqliteDb();
+      const myAssetRow =
+        me?.id && !me.is_guest
+          ? (db
+              .prepare('SELECT id, owner_id, is_listed, price_idr FROM username_assets WHERE LOWER(username) = LOWER(?) AND owner_id = ? LIMIT 1')
+              .get(cleaned, me.id) as any)
+          : undefined;
+      if (myAssetRow) {
+        const isListed = Number(myAssetRow.is_listed || 0) === 1;
+        return res.json({
+          username: cleaned,
+          valid: true,
+          available: true,
+          ownerBypass: viewerIsOwner,
+          alreadyOwnedByMe: true,
+          listedPriceIdr: isListed ? Number(myAssetRow.price_idr || 0) : null,
+          assetId: String(myAssetRow.id),
+          reason: isListed
+            ? `Sudah ada di koleksimu (sedang dijual · ${formatIdrPlain(Number(myAssetRow.price_idr || 0))})`
+            : 'Sudah ada di koleksi username kamu',
+        });
+      }
+
+      const otherAssetRow = db
+        .prepare('SELECT id, owner_id, is_listed, price_idr FROM username_assets WHERE LOWER(username) = LOWER(?) AND owner_id != ? LIMIT 1')
+        .get(cleaned, me?.id || '') as { id?: string; owner_id?: string; is_listed?: number; price_idr?: number } | undefined;
+      const otherPlayerRow = db
+        .prepare('SELECT id FROM players WHERE LOWER(username) = LOWER(?) AND id != ? LIMIT 1')
+        .get(cleaned, me?.id || '') as { id?: string } | undefined;
+
+      if (viewerIsOwner) {
+        return res.json({
+          username: cleaned,
+          valid: true,
+          available: true,
+          ownerBypass: true,
+          alreadyOwnedByMe: false,
+          listedPriceIdr:
+            otherAssetRow && Number(otherAssetRow.is_listed || 0) === 1
+              ? Number(otherAssetRow.price_idr || 0)
+              : null,
+          assetId:
+            otherAssetRow && Number(otherAssetRow.is_listed || 0) === 1
+              ? String(otherAssetRow.id)
+              : null,
+          reason:
+            otherAssetRow || otherPlayerRow
+              ? 'Mode Owner: bisa langsung ditambah & dipakai meski sudah digunakan akun lain!'
+              : 'Username tersedia dan siap ditambahkan!',
+        });
+      }
+
+      if (otherAssetRow) {
+        const isListed = Number(otherAssetRow.is_listed || 0) === 1;
+        return res.json({
+          username: cleaned,
+          valid: true,
+          available: false,
+          ownerBypass: false,
+          alreadyOwnedByMe: false,
+          listedPriceIdr: isListed ? Number(otherAssetRow.price_idr || 0) : null,
+          assetId: isListed ? String(otherAssetRow.id) : null,
+          reason: isListed
+            ? `Sedang dijual di Store (${formatIdrPlain(Number(otherAssetRow.price_idr || 0))})`
+            : 'Username sudah dimiliki akun lain',
+        });
+      }
+      if (otherPlayerRow) {
+        return res.json({
+          username: cleaned,
+          valid: true,
+          available: false,
+          ownerBypass: false,
+          alreadyOwnedByMe: false,
+          listedPriceIdr: null,
+          assetId: null,
+          reason: 'Username sudah dipakai pengguna lain',
+        });
+      }
+      return res.json({
+        username: cleaned,
+        valid: true,
+        available: true,
+        ownerBypass: false,
+        alreadyOwnedByMe: false,
+        listedPriceIdr: null,
+        assetId: null,
+        reason: 'Username tersedia dan bisa ditambahkan!',
+      });
+    } catch (err: any) {
+      return res.status(500).json({ error: err?.message || 'Gagal cek username' });
+    }
+  });
+
+  app.get('/api/usernames/market', async (req: Request, res: Response) => {
+    const sb = getSupabase();
+    try {
+      const me = await resolveViewerOrGuest(sb, req);
+      const db = getSqliteDb();
+      syncActivePlayerUsernamesToAssets(db);
+      await ensurePresenceCaches(sb);
+
+      const listedRows = db
+        .prepare(
+          `SELECT ua.*, p.id AS s_id, p.telegram_id AS s_telegram_id, p.auth_source AS s_auth_source,
+                  p.name AS s_name, p.full_name AS s_full_name, p.username AS s_username,
+                  p.avatar_url AS s_avatar_url, p.is_owner AS s_is_owner, p.role AS s_role,
+                  p.border_id AS s_border_id, p.is_banned AS s_is_banned, p.created_at AS s_created_at
+           FROM username_assets ua
+           LEFT JOIN players p ON p.id = ua.owner_id
+           WHERE ua.is_listed = 1
+           ORDER BY ua.listed_at DESC, ua.price_idr ASC
+           LIMIT 120`
+        )
+        .all() as any[];
+
+      const listings = listedRows
+        .filter((r) => !Number(r.s_is_banned || 0))
+        .map((r) => {
+          const sellerRaw = r.s_id
+            ? {
+                id: r.s_id,
+                telegram_id: r.s_telegram_id,
+                auth_source: r.s_auth_source || (r.s_telegram_id ? 'telegram' : 'web'),
+                name: r.s_name || r.s_full_name || r.s_username || 'Member',
+                full_name: r.s_full_name || r.s_name || r.s_username || 'Member',
+                username: r.s_username || 'member',
+                avatar_url: r.s_avatar_url || null,
+                is_owner: Number(r.s_is_owner || 0) === 1,
+                role: r.s_role || (Number(r.s_is_owner || 0) === 1 ? 'owner' : 'user'),
+                border_id: r.s_border_id || null,
+                created_at: r.s_created_at || r.created_at,
+              }
+            : null;
+          const resolvedPriceIdr = Number(r.price_idr || 0) > 0 ? Number(r.price_idr) : Math.max(MIN_USERNAME_PRICE_IDR, Number(r.price_coins || 0) * 100);
+          return {
+            id: String(r.id),
+            username: String(r.username),
+            owner_id: String(r.owner_id),
+            is_listed: true,
+            price_idr: resolvedPriceIdr,
+            price_coins: Number(r.price_coins || 0),
+            is_primary_active: Number(r.is_primary_active || 0) === 1,
+            listed_at: r.listed_at || r.created_at,
+            last_sold_at: r.last_sold_at || null,
+            last_sold_price: r.last_sold_price ? Number(r.last_sold_price) : null,
+            created_at: r.created_at,
+            seller: sellerRaw
+              ? compactPlayerForClient(attachPresenceToPlayer(normalizePlayer(sellerRaw), me))
+              : null,
+          };
+        });
+
+      const myRows =
+        me?.id && !me.is_guest
+          ? (db
+              .prepare(
+                `SELECT * FROM username_assets
+                 WHERE owner_id = ?
+                 ORDER BY is_primary_active DESC, is_listed DESC, created_at ASC`
+              )
+              .all(me.id) as any[])
+          : [];
+
+      const myUsernames = myRows.map((r) => ({
+        id: String(r.id),
+        username: String(r.username),
+        owner_id: String(r.owner_id),
+        is_listed: Number(r.is_listed || 0) === 1,
+        price_idr: Number(r.price_idr || 0),
+        price_coins: Number(r.price_coins || 0),
+        is_primary_active: Number(r.is_primary_active || 0) === 1,
+        listed_at: r.listed_at || null,
+        last_sold_at: r.last_sold_at || null,
+        last_sold_price: r.last_sold_price ? Number(r.last_sold_price) : null,
+        created_at: r.created_at,
+      }));
+
+      return res.json({
+        listings,
+        myUsernames,
+        systemInfo: {
+          mode: 'direct_p2p_idr',
+          currency: 'IDR',
+          minPriceIdr: MIN_USERNAME_PRICE_IDR,
+          maxPriceIdr: MAX_USERNAME_PRICE_IDR,
+          platformFeePercent: 0,
+        },
+      });
+    } catch (err: any) {
+      return res.status(500).json({ error: err?.message || 'Gagal memuat marketplace username' });
+    }
+  });
+
+  // Add collectible username directly (from Edit Profil - Telegram style multi-username)
+  app.post('/api/usernames/add', async (req: Request, res: Response) => {
+    const sb = getSupabase();
+    try {
+      const me = await ensureOwnerAndResolvePlayer(sb, req);
+      if ((me as any).is_guest) {
+        return res.status(401).json({ error: 'Silakan login terlebih dahulu' });
+      }
+      const gate = await requireOwnerAndChannelGate(sb, me);
+      if (!gate.ok) {
+        return res.status(403).json({
+          error: 'OWNER_GATE_REQUIRED',
+          follows_owner: gate.follows_owner,
+          joined_channel: gate.joined_channel,
+          message: gate.message,
+        });
+      }
+
+      const cleaned = sanitizeHandleInput(req.body?.username);
+      if (cleaned.length < 3) {
+        return res.status(400).json({ error: 'Username minimal 3 karakter (huruf, angka, atau _)' });
+      }
+      const viewerIsOwner = isUnlimitedOwner(me);
+      if (!viewerIsOwner && RESERVED_USERNAMES.has(cleaned)) {
+        return res.status(400).json({ error: 'Username tersebut direservasi sistem dan tidak bisa digunakan' });
+      }
+
+      const db = getSqliteDb();
+      syncActivePlayerUsernamesToAssets(db);
+      const nowIso = new Date().toISOString();
+      const shouldEquip = Boolean(req.body?.equip);
+
+      // Check if user already owns it
+      const myExisting = db
+        .prepare('SELECT * FROM username_assets WHERE LOWER(username) = LOWER(?) AND owner_id = ? LIMIT 1')
+        .get(cleaned, me.id) as any;
+
+      if (!myExisting) {
+        if (!viewerIsOwner) {
+          const otherAsset = db
+            .prepare('SELECT id FROM username_assets WHERE LOWER(username) = LOWER(?) AND owner_id != ? LIMIT 1')
+            .get(cleaned, me.id) as { id?: string } | undefined;
+          const otherPlayer = db
+            .prepare('SELECT id FROM players WHERE LOWER(username) = LOWER(?) AND id != ? LIMIT 1')
+            .get(cleaned, me.id) as { id?: string } | undefined;
+          if (otherAsset || otherPlayer) {
+            return res.status(409).json({
+              error: `Username @${cleaned} sudah dipakai atau dimiliki akun lain`,
+            });
+          }
+          const myCount = db
+            .prepare('SELECT COUNT(*) AS cnt FROM username_assets WHERE owner_id = ?')
+            .get(me.id) as { cnt?: number } | undefined;
+          if (Number(myCount?.cnt || 0) >= 20) {
+            return res.status(400).json({ error: 'Maksimal 20 username koleksi per akun' });
+          }
+        }
+      }
+
+      let assetRow: any;
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        if (myExisting) {
+          assetRow = myExisting;
+        } else {
+          const newId = crypto.randomUUID();
+          db.prepare(
+            `INSERT INTO username_assets (id, username, owner_id, is_listed, price_coins, price_idr, is_primary_active, original_creator_id, created_at)
+             VALUES (?, ?, ?, 0, 0, 0, ?, ?, ?)`
+          ).run(newId, cleaned, me.id, shouldEquip ? 1 : 0, me.id, nowIso);
+          assetRow = db.prepare('SELECT * FROM username_assets WHERE id = ? LIMIT 1').get(newId) as any;
+        }
+
+        if (shouldEquip && assetRow) {
+          db.prepare('UPDATE username_assets SET is_primary_active = 0 WHERE owner_id = ?').run(me.id);
+          db.prepare('UPDATE username_assets SET is_primary_active = 1, is_listed = 0, listed_at = NULL WHERE id = ?').run(
+            assetRow.id
+          );
+          db.prepare('UPDATE players SET username = ?, updated_at = ? WHERE id = ?').run(
+            assetRow.username,
+            nowIso,
+            me.id
+          );
+          assetRow = db.prepare('SELECT * FROM username_assets WHERE id = ? LIMIT 1').get(assetRow.id) as any;
+        }
+        db.exec('COMMIT');
+      } catch (txErr) {
+        try {
+          db.exec('ROLLBACK');
+        } catch {
+          // ignore
+        }
+        throw txErr;
+      }
+
+      let updatedPlayerPayload: any = undefined;
+      if (shouldEquip) {
+        invalidatePlayerAuthCache(me.id);
+        invalidateFeedCache();
+        invalidateStoriesCache();
+        const updatedRow = db.prepare('SELECT * FROM players WHERE id = ? LIMIT 1').get(me.id) as any;
+        const normalized = normalizePlayer(updatedRow);
+        void syncProfilesTable(sb, normalized);
+        await ensurePresenceCaches(sb);
+        const [enriched, ownerState] = await Promise.all([
+          enrichPlayerStats(sb, { ...normalized, _authMode: me._authMode }, me.id),
+          resolveOwnerAndFollowStatus(sb, { ...normalized, _authMode: me._authMode }),
+        ]);
+        updatedPlayerPayload = compactPlayerForClient(
+          attachPresenceToPlayer(
+            {
+              ...enriched,
+              auth_mode: me._authMode === 'web' ? 'web' : 'telegram',
+              follows_owner: ownerState.followsOwner,
+              joined_channel: ownerState.joinedChannel,
+            },
+            normalized
+          ),
+          { includePrivate: true }
+        );
+        broadcastToAll('player:updated', { player: compactPlayerForClient(updatedPlayerPayload) });
+      }
+
+      checkpointSqliteDb('TRUNCATE');
+      broadcastToAll('username_market:updated', { action: 'added', username: cleaned });
+      return res.status(myExisting ? 200 : 201).json({
+        ok: true,
+        asset: {
+          ...assetRow,
+          price_idr: Number(assetRow.price_idr || 0),
+          is_listed: Number(assetRow.is_listed || 0) === 1,
+          is_primary_active: Number(assetRow.is_primary_active || 0) === 1,
+        },
+        ...(updatedPlayerPayload ? { player: updatedPlayerPayload } : {}),
+      });
+    } catch (err: any) {
+      return res.status(err?.status || 500).json({ error: err?.message || 'Gagal menambahkan username' });
+    }
+  });
+
+  app.delete('/api/usernames/:id', async (req: Request, res: Response) => {
+    const sb = getSupabase();
+    try {
+      const me = await ensureOwnerAndResolvePlayer(sb, req);
+      if ((me as any).is_guest) {
+        return res.status(401).json({ error: 'Silakan login terlebih dahulu' });
+      }
+      const assetId = String(req.params.id || '').trim();
+      if (!isUuid(assetId)) return res.status(400).json({ error: 'ID username tidak valid' });
+
+      const db = getSqliteDb();
+      const asset = db.prepare('SELECT * FROM username_assets WHERE id = ? LIMIT 1').get(assetId) as any;
+      if (!asset) return res.status(404).json({ error: 'Username tidak ditemukan' });
+      if (String(asset.owner_id) !== String(me.id)) {
+        return res.status(403).json({ error: 'Username tersebut bukan milik kamu' });
+      }
+      if (
+        Number(asset.is_primary_active || 0) === 1 ||
+        String(me.username || '').toLowerCase() === String(asset.username || '').toLowerCase()
+      ) {
+        return res.status(400).json({
+          error: 'Username yang sedang aktif dipakai tidak bisa dihapus. Pindah ke username lain dulu.',
+        });
+      }
+
+      db.prepare('DELETE FROM username_assets WHERE id = ?').run(assetId);
+      checkpointSqliteDb('TRUNCATE');
+      broadcastToAll('username_market:updated', { action: 'removed', username: asset.username });
+      return res.json({ ok: true });
+    } catch (err: any) {
+      return res.status(err?.status || 500).json({ error: err?.message || 'Gagal menghapus username' });
+    }
+  });
+
+  app.post('/api/usernames/list', async (req: Request, res: Response) => {
+    const sb = getSupabase();
+    try {
+      const me = await ensureOwnerAndResolvePlayer(sb, req);
+      if ((me as any).is_guest) {
+        return res.status(401).json({ error: 'Silakan login terlebih dahulu' });
+      }
+      const gate = await requireOwnerAndChannelGate(sb, me);
+      if (!gate.ok) {
+        return res.status(403).json({
+          error: 'OWNER_GATE_REQUIRED',
+          follows_owner: gate.follows_owner,
+          joined_channel: gate.joined_channel,
+          message: gate.message,
+        });
+      }
+
+      const cleaned = sanitizeHandleInput(req.body?.username);
+      if (cleaned.length < 3) {
+        return res.status(400).json({ error: 'Username minimal 3 karakter (huruf, angka, atau _)' });
+      }
+      const viewerIsOwner = isUnlimitedOwner(me);
+      if (!viewerIsOwner && RESERVED_USERNAMES.has(cleaned)) {
+        return res.status(400).json({ error: 'Username tersebut direservasi sistem dan tidak bisa dijual' });
+      }
+      const priceIdr = Math.floor(Number(req.body?.price_idr));
+      if (!Number.isFinite(priceIdr) || priceIdr < MIN_USERNAME_PRICE_IDR || priceIdr > MAX_USERNAME_PRICE_IDR) {
+        return res.status(400).json({
+          error: `Harga username harus antara ${formatIdrPlain(MIN_USERNAME_PRICE_IDR)} sampai ${formatIdrPlain(MAX_USERNAME_PRICE_IDR)}`,
+        });
+      }
+
+      const db = getSqliteDb();
+      syncActivePlayerUsernamesToAssets(db);
+      const nowIso = new Date().toISOString();
+
+      const myExistingAsset = db
+        .prepare('SELECT * FROM username_assets WHERE LOWER(username) = LOWER(?) AND owner_id = ? LIMIT 1')
+        .get(cleaned, me.id) as any;
+
+      if (myExistingAsset) {
+        db.prepare(
+          'UPDATE username_assets SET is_listed = 1, price_idr = ?, listed_at = ? WHERE id = ?'
+        ).run(priceIdr, nowIso, myExistingAsset.id);
+        checkpointSqliteDb('TRUNCATE');
+        broadcastToAll('username_market:updated', { action: 'listed', username: cleaned });
+        const updatedAsset = db.prepare('SELECT * FROM username_assets WHERE id = ?').get(myExistingAsset.id) as any;
+        return res.json({
+          ok: true,
+          asset: {
+            ...updatedAsset,
+            price_idr: Number(updatedAsset.price_idr || 0),
+            is_listed: true,
+            is_primary_active: Number(updatedAsset.is_primary_active || 0) === 1,
+          },
+        });
+      }
+
+      if (!viewerIsOwner) {
+        const otherAsset = db
+          .prepare('SELECT id FROM username_assets WHERE LOWER(username) = LOWER(?) AND owner_id != ? LIMIT 1')
+          .get(cleaned, me.id) as { id?: string } | undefined;
+        if (otherAsset) {
+          return res.status(409).json({ error: `Username @${cleaned} sudah dimiliki pengguna lain` });
+        }
+        const existingPlayerOwner = db
+          .prepare('SELECT id FROM players WHERE LOWER(username) = LOWER(?) AND id != ? LIMIT 1')
+          .get(cleaned, me.id) as { id?: string } | undefined;
+        if (existingPlayerOwner) {
+          return res.status(409).json({ error: `Username @${cleaned} sudah dipakai pengguna lain` });
+        }
+        const listedCountRow = db
+          .prepare('SELECT COUNT(*) AS cnt FROM username_assets WHERE owner_id = ? AND is_listed = 1')
+          .get(me.id) as { cnt?: number } | undefined;
+        if (Number(listedCountRow?.cnt || 0) >= 20) {
+          return res.status(400).json({ error: 'Maksimal 20 username aktif yang dijual bersamaan' });
+        }
+      }
+
+      const assetId = crypto.randomUUID();
+      const isPrimaryActive = String(me.username || '').toLowerCase() === cleaned ? 1 : 0;
+      db.prepare(
+        `INSERT INTO username_assets (id, username, owner_id, is_listed, price_coins, price_idr, is_primary_active, original_creator_id, listed_at, created_at)
+         VALUES (?, ?, ?, 1, 0, ?, ?, ?, ?, ?)`
+      ).run(assetId, cleaned, me.id, priceIdr, isPrimaryActive, me.id, nowIso, nowIso);
+
+      checkpointSqliteDb('TRUNCATE');
+      broadcastToAll('username_market:updated', { action: 'listed', username: cleaned });
+      const createdAsset = db.prepare('SELECT * FROM username_assets WHERE id = ?').get(assetId) as any;
+      return res.status(201).json({
+        ok: true,
+        asset: {
+          ...createdAsset,
+          price_idr: Number(createdAsset.price_idr || 0),
+          is_listed: true,
+          is_primary_active: Number(createdAsset.is_primary_active || 0) === 1,
+        },
+      });
+    } catch (err: any) {
+      return res.status(err?.status || 500).json({ error: err?.message || 'Gagal menjual username' });
+    }
+  });
+
+  app.patch('/api/usernames/:id', async (req: Request, res: Response) => {
+    const sb = getSupabase();
+    try {
+      const me = await ensureOwnerAndResolvePlayer(sb, req);
+      if ((me as any).is_guest) {
+        return res.status(401).json({ error: 'Silakan login terlebih dahulu' });
+      }
+      const assetId = String(req.params.id || '').trim();
+      if (!isUuid(assetId)) return res.status(400).json({ error: 'ID username tidak valid' });
+
+      const db = getSqliteDb();
+      const asset = db.prepare('SELECT * FROM username_assets WHERE id = ? LIMIT 1').get(assetId) as any;
+      if (!asset) return res.status(404).json({ error: 'Username tidak ditemukan' });
+      const isAssetOwner = String(asset.owner_id) === String(me.id);
+      const isModerationUnlist = req.body?.is_listed === false && req.body?.price_idr === undefined && isUnlimitedOwner(me);
+      if (!isAssetOwner && !isModerationUnlist) {
+        return res.status(403).json({ error: 'Hanya pemilik username yang dapat mengubah listing ini' });
+      }
+
+      let nextListed = Number(asset.is_listed || 0) === 1;
+      let nextPriceIdr = Number(asset.price_idr || 0);
+      if (typeof req.body?.is_listed === 'boolean') {
+        nextListed = req.body.is_listed;
+      }
+      if (req.body?.price_idr !== undefined) {
+        const parsed = Math.floor(Number(req.body.price_idr));
+        if (!Number.isFinite(parsed) || parsed < MIN_USERNAME_PRICE_IDR || parsed > MAX_USERNAME_PRICE_IDR) {
+          return res.status(400).json({
+            error: `Harga username harus antara ${formatIdrPlain(MIN_USERNAME_PRICE_IDR)} sampai ${formatIdrPlain(MAX_USERNAME_PRICE_IDR)}`,
+          });
+        }
+        nextPriceIdr = parsed;
+      }
+      if (nextListed && nextPriceIdr < MIN_USERNAME_PRICE_IDR) {
+        return res.status(400).json({
+          error: `Harga username minimal ${formatIdrPlain(MIN_USERNAME_PRICE_IDR)} untuk dijual`,
+        });
+      }
+
+      const nowIso = new Date().toISOString();
+      db.prepare('UPDATE username_assets SET is_listed = ?, price_idr = ?, listed_at = ? WHERE id = ?').run(
+        nextListed ? 1 : 0,
+        nextPriceIdr,
+        nextListed ? asset.listed_at || nowIso : null,
+        assetId
+      );
+
+      checkpointSqliteDb('TRUNCATE');
+      broadcastToAll('username_market:updated', { action: 'updated', username: asset.username });
+      const updated = db.prepare('SELECT * FROM username_assets WHERE id = ?').get(assetId) as any;
+      return res.json({
+        ok: true,
+        asset: {
+          ...updated,
+          price_idr: Number(updated.price_idr || 0),
+          is_listed: Number(updated.is_listed || 0) === 1,
+          is_primary_active: Number(updated.is_primary_active || 0) === 1,
+        },
+      });
+    } catch (err: any) {
+      return res.status(err?.status || 500).json({ error: err?.message || 'Gagal memperbarui username' });
+    }
+  });
+
+  // Send / Transfer Username to a Friend (automatically equips onto recipient's profile!)
+  app.post('/api/usernames/transfer', async (req: Request, res: Response) => {
+    const sb = getSupabase();
+    try {
+      const me = await ensureOwnerAndResolvePlayer(sb, req);
+      if ((me as any).is_guest) {
+        return res.status(401).json({ error: 'Silakan login terlebih dahulu' });
+      }
+      const assetId = String(req.body?.asset_id || '').trim();
+      const sourceHandle = sanitizeHandleInput(req.body?.username);
+      const targetHandle = sanitizeHandleInput(req.body?.to_username);
+      if ((!isUuid(assetId) && sourceHandle.length < 3) || targetHandle.length < 3) {
+        return res.status(400).json({ error: 'Pilih username dan masukkan @username penerima yang valid' });
+      }
+
+      const db = getSqliteDb();
+      syncActivePlayerUsernamesToAssets(db);
+      const viewerIsOwner = isUnlimitedOwner(me);
+      const nowIso = new Date().toISOString();
+      let txOut: {
+        username: string;
+        sellerRow: any;
+        buyerRow: any;
+        sellerReassignedTo: string | null;
+        priceIdr: number;
+      };
+
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        let asset = isUuid(assetId)
+          ? (db.prepare('SELECT * FROM username_assets WHERE id = ? LIMIT 1').get(assetId) as any)
+          : (db
+              .prepare('SELECT * FROM username_assets WHERE LOWER(username) = LOWER(?) AND owner_id = ? LIMIT 1')
+              .get(sourceHandle, me.id) as any);
+
+        // If Owner specifies a handle not yet in username_assets, allow minting & sending straight to friend
+        if (!asset && viewerIsOwner && sourceHandle.length >= 3 && !RESERVED_USERNAMES.has(sourceHandle)) {
+          const createdId = crypto.randomUUID();
+          db.prepare(
+            `INSERT INTO username_assets (id, username, owner_id, is_listed, price_coins, price_idr, is_primary_active, original_creator_id, created_at)
+             VALUES (?, ?, ?, 0, 0, 0, 0, ?, ?)`
+          ).run(createdId, sourceHandle, me.id, me.id, nowIso);
+          asset = db.prepare('SELECT * FROM username_assets WHERE id = ? LIMIT 1').get(createdId) as any;
+        }
+
+        if (!asset) {
+          db.exec('ROLLBACK');
+          return res.status(404).json({ error: 'Username tidak ditemukan' });
+        }
+        if (String(asset.owner_id) !== String(me.id)) {
+          db.exec('ROLLBACK');
+          return res.status(403).json({ error: 'Hanya pemilik username yang dapat mengirim username ini' });
+        }
+
+        let buyerRow = db
+          .prepare('SELECT * FROM players WHERE LOWER(username) = LOWER(?) ORDER BY is_owner ASC, created_at ASC LIMIT 1')
+          .get(targetHandle) as any;
+        if (!buyerRow) {
+          const targetAsset = db
+            .prepare('SELECT owner_id FROM username_assets WHERE LOWER(username) = LOWER(?) ORDER BY created_at ASC LIMIT 1')
+            .get(targetHandle) as { owner_id?: string } | undefined;
+          if (targetAsset?.owner_id) {
+            buyerRow = db.prepare('SELECT * FROM players WHERE id = ? LIMIT 1').get(targetAsset.owner_id) as any;
+          }
+        }
+        if (!buyerRow) {
+          db.exec('ROLLBACK');
+          return res.status(404).json({ error: `Akun penerima @${targetHandle} tidak ditemukan` });
+        }
+        if (String(buyerRow.id) === String(me.id)) {
+          db.exec('ROLLBACK');
+          return res.status(400).json({ error: 'Tidak perlu mengirim username ke akun sendiri' });
+        }
+
+        const alreadyOwnedByBuyer = db
+          .prepare('SELECT id FROM username_assets WHERE LOWER(username) = LOWER(?) AND owner_id = ? LIMIT 1')
+          .get(asset.username, buyerRow.id) as { id?: string } | undefined;
+        if (alreadyOwnedByBuyer) {
+          db.exec('ROLLBACK');
+          return res.status(409).json({
+            error: `@${buyerRow.username || targetHandle} sudah memiliki username @${asset.username}`,
+          });
+        }
+
+        // Preserve recipient's previous primary username inside username_assets before equipping the new one
+        const buyerPrevClean = sanitizeHandleInput(buyerRow.username);
+        if (buyerPrevClean.length >= 3) {
+          db.prepare(
+            `INSERT OR IGNORE INTO username_assets (
+              id, username, owner_id, is_listed, price_coins, price_idr, is_primary_active, original_creator_id, created_at
+            ) VALUES (?, ?, ?, 0, 0, 0, 0, ?, ?)`
+          ).run(crypto.randomUUID(), buyerPrevClean, buyerRow.id, buyerRow.id, buyerRow.created_at || nowIso);
+        }
+
+        // Deactivate any previous primary handle on recipient, then transfer + auto-equip on recipient's profile!
+        db.prepare('UPDATE username_assets SET is_primary_active = 0 WHERE owner_id = ?').run(buyerRow.id);
+
+        const priceIdr = Number(asset.price_idr || 0);
+        db.prepare(
+          `UPDATE username_assets
+           SET owner_id = ?, is_listed = 0, is_primary_active = 1, listed_at = NULL, last_sold_at = ?, last_sold_price = ?
+           WHERE id = ?`
+        ).run(buyerRow.id, nowIso, priceIdr > 0 ? priceIdr : null, asset.id);
+
+        db.prepare('UPDATE players SET username = ?, updated_at = ? WHERE id = ?').run(
+          asset.username,
+          nowIso,
+          buyerRow.id
+        );
+
+        const sellerRow = db.prepare('SELECT * FROM players WHERE id = ? LIMIT 1').get(me.id) as any;
+        let sellerReassignedTo: string | null = null;
+        if (sellerRow && String(sellerRow.username || '').toLowerCase() === String(asset.username || '').toLowerCase()) {
+          const altAsset = db
+            .prepare(
+              `SELECT * FROM username_assets
+               WHERE owner_id = ? AND id != ?
+               ORDER BY is_listed ASC, created_at ASC
+               LIMIT 1`
+            )
+            .get(sellerRow.id, asset.id) as any;
+          if (altAsset?.username) {
+            sellerReassignedTo = String(altAsset.username);
+            db.prepare('UPDATE username_assets SET is_primary_active = 1, is_listed = 0, listed_at = NULL WHERE id = ?').run(
+              altAsset.id
+            );
+          } else {
+            const baseFallback = `member_${String(sellerRow.id).replace(/-/g, '').slice(0, 6)}`;
+            let candidate = baseFallback;
+            let suffix = 1;
+            while (
+              db.prepare('SELECT id FROM players WHERE LOWER(username) = LOWER(?) LIMIT 1').get(candidate) ||
+              db.prepare('SELECT id FROM username_assets WHERE LOWER(username) = LOWER(?) LIMIT 1').get(candidate)
+            ) {
+              candidate = `${baseFallback}_${suffix++}`;
+            }
+            sellerReassignedTo = candidate;
+            db.prepare(
+              `INSERT INTO username_assets (id, username, owner_id, is_listed, price_coins, price_idr, is_primary_active, original_creator_id, created_at)
+               VALUES (?, ?, ?, 0, 0, 0, 1, ?, ?)`
+            ).run(crypto.randomUUID(), sellerReassignedTo, sellerRow.id, sellerRow.id, nowIso);
+          }
+          db.prepare('UPDATE players SET username = ?, updated_at = ? WHERE id = ?').run(
+            sellerReassignedTo,
+            nowIso,
+            sellerRow.id
+          );
+        }
+
+        db.prepare(
+          `INSERT INTO transactions (id, sender_id, receiver_id, from_player_id, to_player_id, amount, tx_type, type, note, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, 'username_transfer', 'username_transfer', ?, ?)`
+        ).run(
+          crypto.randomUUID(),
+          me.id,
+          buyerRow.id,
+          me.id,
+          buyerRow.id,
+          priceIdr,
+          `Transfer username @${asset.username} ke @${buyerRow.username || targetHandle} (langsung terpasang di profil)`,
+          nowIso
+        );
+
+        const freshSeller = db.prepare('SELECT * FROM players WHERE id = ? LIMIT 1').get(me.id) as any;
+        const freshBuyer = db.prepare('SELECT * FROM players WHERE id = ? LIMIT 1').get(buyerRow.id) as any;
+        txOut = {
+          username: String(asset.username),
+          sellerRow: freshSeller,
+          buyerRow: freshBuyer,
+          sellerReassignedTo,
+          priceIdr,
+        };
+        db.exec('COMMIT');
+      } catch (txErr) {
+        try {
+          db.exec('ROLLBACK');
+        } catch {
+          // ignore
+        }
+        throw txErr;
+      }
+
+      invalidatePlayerAuthCache(txOut.sellerRow.id);
+      invalidatePlayerAuthCache(txOut.buyerRow.id);
+      invalidateFeedCache();
+      invalidateStoriesCache();
+      const sellerNorm = normalizePlayer(txOut.sellerRow);
+      const buyerNorm = normalizePlayer(txOut.buyerRow);
+      void syncProfilesTable(sb, sellerNorm);
+      void syncProfilesTable(sb, buyerNorm);
+
+      await ensurePresenceCaches(sb);
+      const [sellerEnriched, buyerEnriched] = await Promise.all([
+        enrichPlayerStats(sb, sellerNorm, me.id),
+        enrichPlayerStats(sb, buyerNorm, buyerNorm.id),
+      ]);
+
+      const buyerNotif = await insertNotificationSafe(sb, {
+        toPlayerId: buyerNorm.id,
+        fromPlayerId: sellerNorm.id,
+        type: 'transfer',
+        title: `Kamu Menerima Username @${txOut.username}!`,
+        message: `@${sellerNorm.username} mengirim username @${txOut.username} dan langsung terpasang aktif di profilmu!`,
+      }).catch(() => null);
+
+      if (buyerNotif) {
+        broadcastToPlayer(buyerNorm.id, 'notification:new', {
+          ...buyerNotif,
+          from_player: compactPlayerForClient(sellerEnriched),
+        });
+      }
+      checkpointSqliteDb('TRUNCATE');
+      const compactSeller = compactPlayerForClient(attachPresenceToPlayer(sellerEnriched, me));
+      const compactBuyerPublic = compactPlayerForClient(attachPresenceToPlayer(buyerEnriched, me));
+      const compactBuyerPrivate = compactPlayerForClient(
+        attachPresenceToPlayer(buyerEnriched, buyerNorm),
+        { includePrivate: true }
+      );
+      broadcastToAll('player:updated', { player: compactSeller });
+      broadcastToAll('player:updated', { player: compactBuyerPublic });
+      broadcastToPlayer(buyerNorm.id, 'player:updated', { player: compactBuyerPrivate });
+      broadcastToAll('username_market:updated', { action: 'transferred', username: txOut.username });
+
+      return res.json({
+        ok: true,
+        username: txOut.username,
+        toPlayer: compactBuyerPublic,
+        sellerPlayer: compactPlayerForClient(
+          attachPresenceToPlayer(sellerEnriched, sellerNorm),
+          { includePrivate: true }
+        ),
+        sellerReassignedTo: txOut.sellerReassignedTo,
+        autoEquipped: true,
+      });
+    } catch (err: any) {
+      return res.status(err?.status || 500).json({ error: err?.message || 'Gagal mengirim username' });
+    }
+  });
+
+  app.post('/api/usernames/buy', (_req: Request, res: Response) => {
+    return res.status(400).json({
+      error:
+        'Pembelian username menggunakan Uang (Rp) langsung ke akun penjual lewat chat (bukan Coin). Hubungi penjual untuk pembayaran lalu penjual mengirim username ke akunmu.',
+    });
+  });
+
+  app.post('/api/usernames/equip', async (req: Request, res: Response) => {
+    const sb = getSupabase();
+    try {
+      const me = await ensureOwnerAndResolvePlayer(sb, req);
+      if ((me as any).is_guest) {
+        return res.status(401).json({ error: 'Silakan login terlebih dahulu' });
+      }
+      const assetId = String(req.body?.asset_id || '').trim();
+      const targetHandle = sanitizeHandleInput(req.body?.username);
+      if (!assetId && !targetHandle) {
+        return res.status(400).json({ error: 'Pilih username yang ingin dipakai' });
+      }
+
+      const db = getSqliteDb();
+      const viewerIsOwner = isUnlimitedOwner(me);
+      syncActivePlayerUsernamesToAssets(db);
+      let asset = assetId
+        ? (db.prepare('SELECT * FROM username_assets WHERE id = ? LIMIT 1').get(assetId) as any)
+        : (db
+            .prepare('SELECT * FROM username_assets WHERE LOWER(username) = LOWER(?) AND owner_id = ? LIMIT 1')
+            .get(targetHandle, me.id) as any);
+
+      // Owner Faiz can directly equip any typed username even if already used/owned by another account
+      if (!asset && viewerIsOwner && targetHandle.length >= 3) {
+        const newId = crypto.randomUUID();
+        const nowIso = new Date().toISOString();
+        db.prepare(
+          `INSERT INTO username_assets (id, username, owner_id, is_listed, price_coins, price_idr, is_primary_active, original_creator_id, created_at)
+           VALUES (?, ?, ?, 0, 0, 0, 0, ?, ?)`
+        ).run(newId, targetHandle, me.id, me.id, nowIso);
+        asset = db.prepare('SELECT * FROM username_assets WHERE id = ? LIMIT 1').get(newId) as any;
+      }
+
+      if (!asset) return res.status(404).json({ error: 'Username tidak ditemukan' });
+      if (String(asset.owner_id) !== String(me.id)) {
+        return res.status(403).json({ error: 'Username tersebut bukan milik kamu' });
+      }
+
+      if (!viewerIsOwner) {
+        const conflict = db
+          .prepare('SELECT id FROM players WHERE LOWER(username) = LOWER(?) AND id != ? AND is_owner = 0 LIMIT 1')
+          .get(asset.username, me.id) as { id?: string } | undefined;
+        if (conflict) {
+          return res.status(409).json({ error: 'Username sedang dipakai akun lain' });
+        }
+      }
+
+      const nowIso = new Date().toISOString();
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        db.prepare('UPDATE username_assets SET is_primary_active = 0 WHERE owner_id = ?').run(me.id);
+        db.prepare('UPDATE username_assets SET is_primary_active = 1, is_listed = 0, listed_at = NULL WHERE id = ?').run(
+          asset.id
+        );
+        db.prepare('UPDATE players SET username = ?, updated_at = ? WHERE id = ?').run(
+          asset.username,
+          nowIso,
+          me.id
+        );
+        db.exec('COMMIT');
+      } catch (txErr) {
+        try {
+          db.exec('ROLLBACK');
+        } catch {
+          // ignore
+        }
+        throw txErr;
+      }
+
+      checkpointSqliteDb('TRUNCATE');
+      invalidatePlayerAuthCache(me.id);
+      invalidateFeedCache();
+      invalidateStoriesCache();
+
+      const updatedRow = db.prepare('SELECT * FROM players WHERE id = ? LIMIT 1').get(me.id) as any;
+      const normalized = normalizePlayer(updatedRow);
+      void syncProfilesTable(sb, normalized);
+      await ensurePresenceCaches(sb);
+      const [enriched, ownerState] = await Promise.all([
+        enrichPlayerStats(sb, { ...normalized, _authMode: me._authMode }, me.id),
+        resolveOwnerAndFollowStatus(sb, { ...normalized, _authMode: me._authMode }),
+      ]);
+      const fullPlayer = compactPlayerForClient(
+        attachPresenceToPlayer(
+          {
+            ...enriched,
+            auth_mode: me._authMode === 'web' ? 'web' : 'telegram',
+            follows_owner: ownerState.followsOwner,
+            joined_channel: ownerState.joinedChannel,
+          },
+          normalized
+        ),
+        { includePrivate: true }
+      );
+
+      broadcastToAll('player:updated', { player: compactPlayerForClient(fullPlayer) });
+      broadcastToAll('username_market:updated', { action: 'equipped', username: asset.username });
+      return res.json({ ok: true, player: fullPlayer, username: asset.username });
+    } catch (err: any) {
+      return res.status(err?.status || 500).json({ error: err?.message || 'Gagal mengganti username aktif' });
+    }
+  });
+
+  // Safe self-healing endpoint for Web-registered users if a Cloud Run container updates/resets
+  app.post('/api/auth/restore-web-account', async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const sb = getSupabase();
+    try {
+      const rawName = String(req.body?.name || req.body?.full_name || '').trim().slice(0, 20);
+      const cleanedUsername = sanitizeHandleInput(req.body?.username);
+      if (!rawName || cleanedUsername.length < 3 || RESERVED_USERNAMES.has(cleanedUsername)) {
+        return res.status(400).json({ error: 'Data pemulihan akun tidak valid' });
+      }
+      const rawBio = typeof req.body?.bio === 'string' ? req.body.bio.trim().slice(0, 300) : '';
+      const cleanAvatar = req.body?.avatar_url ? sanitizeUrl(req.body.avatar_url) : null;
+      const requestedId = isUuid(req.body?.id) ? String(req.body.id) : crypto.randomUUID();
+      const extraUsernames = Array.isArray(req.body?.usernames) ? req.body.usernames : [];
+      const db = getSqliteDb();
+
+      const existingById = db.prepare('SELECT * FROM players WHERE id = ? LIMIT 1').get(requestedId) as any;
+      const existingByUsername = db
+        .prepare('SELECT * FROM players WHERE LOWER(username) = LOWER(?) LIMIT 1')
+        .get(cleanedUsername) as any;
+
+      // Never overwrite an existing account (e.g. Owner or another real user)
+      if (existingById || existingByUsername) {
+        const matched = existingById || existingByUsername;
+        if (Number(matched.telegram_id || 0) > 0 || matched.is_owner) {
+          return res.status(409).json({ error: 'Akun Telegram sudah ada, silakan login dengan username Telegram.' });
+        }
+        const normalizedExisting = normalizePlayer(matched);
+        const sessionToken = signSessionToken(normalizedExisting.id, false, 'web');
+        setSessionCookie(req, res, sessionToken);
+        const [enriched, ownerState, playersRes] = await Promise.all([
+          enrichPlayerStats(sb, { ...normalizedExisting, _authMode: 'web' }, normalizedExisting.id),
+          resolveOwnerAndFollowStatus(sb, { ...normalizedExisting, _authMode: 'web' }),
+          sb
+            .from('players')
+            .select('id, telegram_id, auth_source, name, username, avatar_url, is_owner, role, border_id, coins, balance, created_at')
+            .eq('is_banned', false)
+            .order('is_owner', { ascending: false })
+            .order('created_at', { ascending: true })
+            .limit(50),
+        ]);
+        return res.json({
+          restored: false,
+          player: compactPlayerForClient(
+            attachPresenceToPlayer(
+              {
+                ...enriched,
+                auth_mode: 'web',
+                follows_owner: ownerState.followsOwner,
+                joined_channel: true,
+              },
+              normalizedExisting
+            ),
+            { includePrivate: true }
+          ),
+          sessionToken,
+          players: (playersRes.data || [])
+            .filter((p) => isValidRealTelegramPlayerRow(p))
+            .map((p) => compactPlayerForClient(attachPresenceToPlayer(normalizePlayer(p), normalizedExisting))),
+          ownerPlayer: ownerState.ownerPlayer
+            ? compactPlayerForClient(attachPresenceToPlayer(ownerState.ownerPlayer, normalizedExisting))
+            : null,
+        });
+      }
+
+      const nowIso = new Date().toISOString();
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        db.prepare(
+          `INSERT INTO players (id, telegram_id, auth_source, name, full_name, username, avatar_url, bio, coins, balance, role, is_owner, is_banned, border_id, has_followed_owner, created_at, updated_at)
+           VALUES (?, NULL, 'web', ?, ?, ?, ?, ?, 500, 500, 'user', 0, 0, NULL, ?, ?, ?)`
+        ).run(
+          requestedId,
+          rawName,
+          rawName,
+          cleanedUsername,
+          cleanAvatar,
+          rawBio,
+          req.body?.follows_owner ? 1 : 0,
+          nowIso,
+          nowIso
+        );
+
+        db.prepare(
+          `INSERT OR IGNORE INTO username_assets (id, username, owner_id, is_listed, price_coins, price_idr, is_primary_active, original_creator_id, created_at)
+           VALUES (?, ?, ?, 0, 0, 0, 1, ?, ?)`
+        ).run(crypto.randomUUID(), cleanedUsername, requestedId, requestedId, nowIso);
+
+        for (const item of extraUsernames.slice(0, 40)) {
+          const handle = sanitizeHandleInput(typeof item === 'string' ? item : item?.username);
+          if (handle.length < 3 || RESERVED_USERNAMES.has(handle) || handle === cleanedUsername) continue;
+          const clash = db
+            .prepare('SELECT id FROM username_assets WHERE LOWER(username) = LOWER(?) LIMIT 1')
+            .get(handle) as { id?: string } | undefined;
+          if (clash?.id) continue;
+          db.prepare(
+            `INSERT OR IGNORE INTO username_assets (id, username, owner_id, is_listed, price_coins, price_idr, is_primary_active, original_creator_id, created_at)
+             VALUES (?, ?, ?, 0, 0, 0, 0, ?, ?)`
+          ).run(crypto.randomUUID(), handle, requestedId, requestedId, nowIso);
+        }
+        db.exec('COMMIT');
+      } catch (txErr) {
+        try {
+          db.exec('ROLLBACK');
+        } catch {
+          // ignore
+        }
+        throw txErr;
+      }
+
+      const createdRow = db.prepare('SELECT * FROM players WHERE id = ? LIMIT 1').get(requestedId) as any;
+      const normalizedRow = normalizePlayer(createdRow);
+      void syncProfilesTable(sb, normalizedRow);
+      await ensurePresenceCaches(sb);
+      touchPlayerLastSeen(sb, normalizedRow.id);
+
+      const webPlayerContext = { ...normalizedRow, _authMode: 'web' as const };
+      const [enriched, ownerState, playersRes] = await Promise.all([
+        enrichPlayerStats(sb, webPlayerContext, normalizedRow.id),
+        resolveOwnerAndFollowStatus(sb, webPlayerContext),
+        sb
+          .from('players')
+          .select('id, telegram_id, auth_source, name, username, avatar_url, is_owner, role, border_id, coins, balance, created_at')
+          .eq('is_banned', false)
+          .order('is_owner', { ascending: false })
+          .order('created_at', { ascending: true })
+          .limit(50),
+      ]);
+
+      const sessionToken = signSessionToken(normalizedRow.id, false, 'web');
+      setSessionCookie(req, res, sessionToken);
+      broadcastToAll('player:updated', { player: compactPlayerForClient(normalizedRow) });
+
+      return res.status(201).json({
+        restored: true,
+        player: compactPlayerForClient(
+          attachPresenceToPlayer(
+            {
+              ...enriched,
+              auth_mode: 'web',
+              follows_owner: ownerState.followsOwner,
+              joined_channel: true,
+            },
+            normalizedRow
+          ),
+          { includePrivate: true }
+        ),
+        sessionToken,
+        players: (playersRes.data || [])
+          .filter((p) => isValidRealTelegramPlayerRow(p))
+          .map((p) => compactPlayerForClient(attachPresenceToPlayer(normalizePlayer(p), normalizedRow))),
+        ownerPlayer: ownerState.ownerPlayer
+          ? compactPlayerForClient(attachPresenceToPlayer(ownerState.ownerPlayer, normalizedRow))
+          : null,
+      });
+    } catch (err: any) {
+      return res.status(500).json({ error: err?.message || 'Gagal memulihkan akun web' });
     }
   });
 
@@ -5734,31 +7406,31 @@ export async function createApp(): Promise<express.Express> {
   app.get('/api/auth/me', async (req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
     const sb = getSupabase();
-    if (!sb) {
-      return res.status(503).json({
-        error: 'SUPABASE_NOT_CONFIGURED',
-        message: 'Tambahkan SUPABASE_URL dan SUPABASE_ANON_KEY di Settings -> Secrets.',
-      });
-    }
     try {
       const player = await ensureOwnerAndResolvePlayer(sb, req);
+      const authMode: 'web' | 'telegram' =
+        player._authMode === 'web' || (player.auth_source === 'web' && !player.telegram_id)
+          ? 'web'
+          : 'telegram';
       await ensurePresenceCaches(sb);
       const [enriched, ownerState, playersRes] = await Promise.all([
         enrichPlayerStats(sb, player, player.id),
         resolveOwnerAndFollowStatus(sb, player),
         sb
           .from('players')
-          .select('id, telegram_id, name, username, avatar_url, is_owner, role, border_id, coins, balance')
+          .select('id, telegram_id, auth_source, name, username, avatar_url, is_owner, role, border_id, coins, balance, created_at')
           .eq('is_banned', false)
           .order('is_owner', { ascending: false })
           .order('created_at', { ascending: true })
           .limit(50),
       ]);
+      const sessionToken = signSessionToken(player.id, enriched.has_telegram_username, authMode);
       return res.json({
         player: compactPlayerForClient(
           attachPresenceToPlayer(
             {
               ...enriched,
+              auth_mode: authMode,
               follows_owner: ownerState.followsOwner,
               joined_channel: ownerState.joinedChannel,
               channel_check_reason: ownerState.channelCheckReason,
@@ -5768,7 +7440,7 @@ export async function createApp(): Promise<express.Express> {
           ),
           { includePrivate: true }
         ),
-        sessionToken: signSessionToken(player.id, enriched.has_telegram_username),
+        sessionToken,
         players: (playersRes.data || [])
           .filter((p) => isValidRealTelegramPlayerRow(p))
           .map((p) => compactPlayerForClient(attachPresenceToPlayer(normalizePlayer(p), player))),
@@ -5804,13 +7476,14 @@ export async function createApp(): Promise<express.Express> {
     }
   });
 
-  // Update own profile: full_name (max 20 chars), avatar_url, bio, show_online_status, and username ONLY when Telegram account has no username
+  // Update own profile: full_name (max 20 chars), avatar_url, bio, show_online_status, and username when Web user or Telegram account has no username
   app.patch('/api/players/me', async (req: Request, res: Response) => {
     const sb = getSupabase();
     if (!sb) return res.status(503).json({ error: 'SUPABASE_NOT_CONFIGURED' });
     try {
       const me = await ensureOwnerAndResolvePlayer(sb, req);
       const updates: Record<string, any> = {};
+      let nextUsernameToSyncAsset: string | null = null;
 
       if (typeof req.body?.show_online_status === 'boolean') {
         await persistPresencePrivacy(sb, me.id, req.body.show_online_status);
@@ -5832,43 +7505,46 @@ export async function createApp(): Promise<express.Express> {
       }
 
       if (typeof req.body?.username === 'string') {
+        const viewerIsOwner = isUnlimitedOwner(me);
+        const isWebAccount = me.auth_source === 'web' || !me.telegram_id;
         const cachedHasTg = telegramHasUsernameCache.get(String(me.id));
-        const hasTgUsername = me.is_owner
-          ? true
-          : cachedHasTg !== undefined
-            ? cachedHasTg
-            : !/^tg_\d+/.test(String(me.username || ''));
+        const hasTgUsername = viewerIsOwner
+          ? false
+          : isWebAccount
+            ? false
+            : cachedHasTg !== undefined
+              ? cachedHasTg
+              : !/^tg_\d+/.test(String(me.username || ''));
         if (hasTgUsername) {
           return res.status(400).json({
-            error: 'Username mengikuti akun Telegram kamu dan tidak dapat diubah',
+            error: 'Username mengikuti akun Telegram kamu. Tambahkan atau ganti lewat daftar username koleksi di Edit Profil.',
           });
         }
-        const cleanedUsername = req.body.username
-          .trim()
-          .replace(/^@/, '')
-          .replace(/[^a-zA-Z0-9_]/g, '')
-          .toLowerCase()
-          .slice(0, 20);
+        const cleanedUsername = sanitizeHandleInput(req.body.username);
         if (cleanedUsername.length < 3) {
           return res.status(400).json({
             error: 'Username minimal 3 karakter (huruf, angka, atau _)',
           });
         }
-        if (!me.is_owner && (cleanedUsername === 'afz' || cleanedUsername === 'istamina')) {
+        if (!viewerIsOwner && RESERVED_USERNAMES.has(cleanedUsername)) {
           return res.status(400).json({
-            error: 'Username tersebut khusus Owner dan tidak dapat digunakan',
+            error: 'Username tersebut direservasi sistem dan tidak dapat digunakan',
           });
         }
-        const { data: existingUsername } = await sb
-          .from('players')
-          .select('id')
-          .ilike('username', cleanedUsername)
-          .neq('id', me.id)
-          .maybeSingle();
-        if (existingUsername) {
-          return res.status(400).json({ error: 'Username sudah dipakai pengguna lain' });
+        if (!viewerIsOwner) {
+          const db = getSqliteDb();
+          const takenPlayer = db
+            .prepare('SELECT id FROM players WHERE LOWER(username) = LOWER(?) AND id != ? AND is_owner = 0 LIMIT 1')
+            .get(cleanedUsername, me.id) as { id?: string } | undefined;
+          const takenAsset = db
+            .prepare('SELECT id, owner_id FROM username_assets WHERE LOWER(username) = LOWER(?) AND owner_id != ? LIMIT 1')
+            .get(cleanedUsername, me.id) as { id?: string; owner_id?: string } | undefined;
+          if (takenPlayer || takenAsset) {
+            return res.status(400).json({ error: 'Username sudah dipakai atau terdaftar di Store Username' });
+          }
         }
         updates.username = cleanedUsername;
+        nextUsernameToSyncAsset = cleanedUsername;
       }
 
       if (typeof req.body?.bio === 'string') {
@@ -5903,6 +7579,7 @@ export async function createApp(): Promise<express.Express> {
             attachPresenceToPlayer(
               {
                 ...enriched,
+                auth_mode: me._authMode === 'web' ? 'web' : 'telegram',
                 follows_owner: ownerState.followsOwner,
                 joined_channel: ownerState.joinedChannel,
                 channel_check_reason: ownerState.channelCheckReason,
@@ -5922,6 +7599,27 @@ export async function createApp(): Promise<express.Express> {
         .select('*')
         .single();
       if (error) throw error;
+
+      if (nextUsernameToSyncAsset) {
+        const db = getSqliteDb();
+        const nowIso = new Date().toISOString();
+        db.prepare('UPDATE username_assets SET is_primary_active = 0 WHERE owner_id = ?').run(me.id);
+        const existingAsset = db
+          .prepare('SELECT id FROM username_assets WHERE LOWER(username) = LOWER(?) AND owner_id = ? LIMIT 1')
+          .get(nextUsernameToSyncAsset, me.id) as { id?: string } | undefined;
+        if (existingAsset?.id) {
+          db.prepare('UPDATE username_assets SET is_primary_active = 1, is_listed = 0, listed_at = NULL WHERE id = ?').run(
+            existingAsset.id
+          );
+        } else {
+          db.prepare(
+            `INSERT INTO username_assets (id, username, owner_id, is_listed, price_coins, price_idr, is_primary_active, original_creator_id, created_at)
+             VALUES (?, ?, ?, 0, 0, 0, 1, ?, ?)`
+          ).run(crypto.randomUUID(), nextUsernameToSyncAsset, me.id, me.id, nowIso);
+        }
+        checkpointSqliteDb('TRUNCATE');
+      }
+
       invalidatePlayerAuthCache(me.id);
       invalidateFeedCache();
       invalidateStoriesCache();
@@ -5932,14 +7630,16 @@ export async function createApp(): Promise<express.Express> {
       void syncProfilesTable(sb, updated);
       await ensurePresenceCaches(sb);
 
+      const updatedCtx = { ...updated, _authMode: me._authMode };
       const [enriched, ownerState] = await Promise.all([
-        enrichPlayerStats(sb, updated, me.id),
-        resolveOwnerAndFollowStatus(sb, updated),
+        enrichPlayerStats(sb, updatedCtx, me.id),
+        resolveOwnerAndFollowStatus(sb, updatedCtx),
       ]);
       const fullUpdatedPlayer = compactPlayerForClient(
         attachPresenceToPlayer(
           {
             ...enriched,
+            auth_mode: me._authMode === 'web' ? 'web' : 'telegram',
             follows_owner: ownerState.followsOwner,
             joined_channel: ownerState.joinedChannel,
             channel_check_reason: ownerState.channelCheckReason,
@@ -7417,7 +9117,7 @@ export async function createApp(): Promise<express.Express> {
     }
   });
 
-  // Search / list players (Owner always included)
+  // Search / list players (Owner always included + collectible username lookup)
   app.get('/api/players', async (req: Request, res: Response) => {
     const sb = getSupabase();
     if (!sb) return res.status(503).json({ error: 'SUPABASE_NOT_CONFIGURED' });
@@ -7425,7 +9125,8 @@ export async function createApp(): Promise<express.Express> {
       await cleanupLegacyDuplicateOwnerAccount(sb);
       const me = await resolveViewerOrGuest(sb, req);
       await ensurePresenceCaches(sb);
-      const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+      const rawQ = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+      const q = rawQ.replace(/^@+/, '');
       let query = sb
         .from('players')
         .select('*')
@@ -7459,10 +9160,35 @@ export async function createApp(): Promise<express.Express> {
       ]);
 
       if (error) throw error;
+      const mergedRows = [...(rows || [])];
+      if (q) {
+        try {
+          const sqliteDb = getSqliteDb();
+          const matchedOwners = sqliteDb
+            .prepare(
+              `SELECT DISTINCT p.*
+               FROM username_assets ua
+               JOIN players p ON p.id = ua.owner_id
+               WHERE LOWER(ua.username) LIKE LOWER(?) AND COALESCE(p.is_banned, 0) = 0
+               LIMIT 25`
+            )
+            .all(`%${q.replace(/[%_]/g, '')}%`) as any[];
+          const seenIds = new Set(mergedRows.map((r) => String(r.id)));
+          for (const mo of matchedOwners) {
+            if (mo?.id && !seenIds.has(String(mo.id))) {
+              seenIds.add(String(mo.id));
+              mergedRows.push(mo);
+            }
+          }
+        } catch {
+          // ignore fallback error
+        }
+      }
+
       const followingSet = new Set((followsRes.data || []).map((f) => f.following_id));
       const followersOfMeSet = new Set((followersOfMeRes.data || []).map((f) => f.follower_id));
 
-      const players = (rows || [])
+      const players = mergedRows
         .filter((p) => isValidRealTelegramPlayerRow(p) && !blocks.blockedMe.has(p.id))
         .map((p) =>
           compactPlayerForClient(
@@ -7473,6 +9199,7 @@ export async function createApp(): Promise<express.Express> {
                 follows_me: followersOfMeSet.has(p.id),
                 is_blocked_by_me: blocks.blockedByMe.has(p.id),
                 has_blocked_me: false,
+                collectible_usernames: getOwnedCollectibleUsernames(p.id, p.username),
               },
               me
             )
@@ -7503,14 +9230,14 @@ export async function createApp(): Promise<express.Express> {
     }
   });
 
-  // Lightweight cached list of all registered usernames for @mention recognition
+  // Lightweight cached list of all registered & collectible usernames for @mention recognition
   let cachedUsernamesList: { ts: number; usernames: string[] } | null = null;
   app.get('/api/players/usernames', async (_req: Request, res: Response) => {
     const sb = getSupabase();
     if (!sb) return res.status(503).json({ error: 'SUPABASE_NOT_CONFIGURED' });
     try {
       const now = Date.now();
-      if (cachedUsernamesList && now - cachedUsernamesList.ts < 15000) {
+      if (cachedUsernamesList && now - cachedUsernamesList.ts < 8000) {
         return res.json({ usernames: cachedUsernamesList.usernames });
       }
       const { data: rows, error } = await sb
@@ -7532,6 +9259,28 @@ export async function createApp(): Promise<express.Express> {
           usernames.push(uname);
         }
       }
+      try {
+        const sqliteDb = getSqliteDb();
+        const assetRows = sqliteDb
+          .prepare(
+            `SELECT ua.username
+             FROM username_assets ua
+             JOIN players p ON p.id = ua.owner_id
+             WHERE COALESCE(p.is_banned, 0) = 0`
+          )
+          .all() as Array<{ username?: string }>;
+        for (const a of assetRows) {
+          const uname = String(a.username || '').trim();
+          if (!uname || uname === '-') continue;
+          const lower = uname.toLowerCase();
+          if (!seen.has(lower)) {
+            seen.add(lower);
+            usernames.push(uname);
+          }
+        }
+      } catch {
+        // ignore fallback
+      }
       cachedUsernamesList = { ts: now, usernames };
       return res.json({ usernames });
     } catch (err: any) {
@@ -7539,7 +9288,7 @@ export async function createApp(): Promise<express.Express> {
     }
   });
 
-  // Get player profile by username or id
+  // Get player profile by username, collectible handle, or id
   app.get('/api/players/:identifier', async (req: Request, res: Response) => {
     const sb = getSupabase();
     if (!sb) return res.status(503).json({ error: 'SUPABASE_NOT_CONFIGURED' });
@@ -7547,13 +9296,48 @@ export async function createApp(): Promise<express.Express> {
       await cleanupLegacyDuplicateOwnerAccount(sb);
       const me = await resolveViewerOrGuest(sb, req);
       await ensurePresenceCaches(sb);
-      const identifier = req.params.identifier;
-      const query = isUuid(identifier)
-        ? sb.from('players').select('*').eq('id', identifier).maybeSingle()
-        : sb.from('players').select('*').ilike('username', identifier).maybeSingle();
-      const { data: target, error } = await query;
-      if (error) throw error;
-      if (!target || !isValidRealTelegramPlayerRow(target)) {
+      const rawIdentifier = String(req.params.identifier || '').trim();
+      const identifier = isUuid(rawIdentifier) ? rawIdentifier : String(rawIdentifier).replace(/^@+/, '');
+      let target: any = null;
+      if (isUuid(identifier)) {
+        const { data, error } = await sb.from('players').select('*').eq('id', identifier).maybeSingle();
+        if (error) throw error;
+        target = data && isValidRealTelegramPlayerRow(data) ? data : null;
+      } else {
+        const { data: candidates, error } = await sb
+          .from('players')
+          .select('*')
+          .ilike('username', identifier)
+          .limit(6);
+        if (error) throw error;
+        const validRows = (Array.isArray(candidates) ? candidates : []).filter((r) =>
+          isValidRealTelegramPlayerRow(r)
+        );
+        target = validRows.find((r) => !isUnlimitedOwner(r)) || validRows[0] || null;
+
+        // Resolve collectible secondary handle (Telegram Fragment style)
+        if (!target && identifier) {
+          try {
+            const sqliteDb = getSqliteDb();
+            const assetMatch = sqliteDb
+              .prepare(
+                `SELECT p.*
+                 FROM username_assets ua
+                 JOIN players p ON p.id = ua.owner_id
+                 WHERE LOWER(ua.username) = LOWER(?) AND COALESCE(p.is_banned, 0) = 0
+                 ORDER BY ua.is_primary_active DESC, ua.created_at ASC
+                 LIMIT 1`
+              )
+              .get(identifier) as any;
+            if (assetMatch && isValidRealTelegramPlayerRow(assetMatch)) {
+              target = assetMatch;
+            }
+          } catch {
+            // ignore fallback
+          }
+        }
+      }
+      if (!target) {
         return res.status(404).json({ error: 'Pengguna tidak ditemukan' });
       }
       const enriched = await enrichPlayerStats(sb, target, me?.id || null);
@@ -7673,10 +9457,14 @@ export async function createApp(): Promise<express.Express> {
         broadcastToPlayer(targetId, 'notification:new', { ...notif, from_player: me });
       }
 
-      gateStatusCache.delete(me.id);
+      const isWebSession =
+        me?._authMode === 'web' || (me?.auth_source === 'web' && !me?.telegram_id);
+      const cacheKey = `${me.id}:${isWebSession ? 'web' : 'tg'}`;
+      gateStatusCache.delete(`${me.id}:web`);
+      gateStatusCache.delete(`${me.id}:tg`);
       const ownerState = await resolveOwnerAndFollowStatus(sb, me);
       if (ownerState.followsOwner && ownerState.joinedChannel) {
-        gateStatusCache.set(me.id, { ts: Date.now(), ok: true });
+        gateStatusCache.set(cacheKey, { ts: Date.now(), ok: true });
       }
       broadcastToAll('player:updated', { id: targetId });
       return res.json({
@@ -7702,7 +9490,8 @@ export async function createApp(): Promise<express.Express> {
         .eq('follower_id', me.id)
         .eq('following_id', targetId);
       if (error) throw error;
-      gateStatusCache.delete(me.id);
+      gateStatusCache.delete(`${me.id}:web`);
+      gateStatusCache.delete(`${me.id}:tg`);
       const ownerState = await resolveOwnerAndFollowStatus(sb, me);
       broadcastToAll('player:updated', { id: targetId });
       return res.json({
@@ -7721,10 +9510,14 @@ export async function createApp(): Promise<express.Express> {
     if (!sb) return res.status(503).json({ error: 'SUPABASE_NOT_CONFIGURED' });
     try {
       const me = await ensureOwnerAndResolvePlayer(sb, req);
-      gateStatusCache.delete(me.id);
+      const isWebSession =
+        me?._authMode === 'web' || (me?.auth_source === 'web' && !me?.telegram_id);
+      const cacheKey = `${me.id}:${isWebSession ? 'web' : 'tg'}`;
+      gateStatusCache.delete(`${me.id}:web`);
+      gateStatusCache.delete(`${me.id}:tg`);
       const ownerState = await resolveOwnerAndFollowStatus(sb, me, { forceChannelRefresh: true });
       if (ownerState.followsOwner && ownerState.joinedChannel) {
-        gateStatusCache.set(me.id, { ts: Date.now(), ok: true });
+        gateStatusCache.set(cacheKey, { ts: Date.now(), ok: true });
       }
       return res.json({
         ok: true,
@@ -7753,17 +9546,21 @@ export async function createApp(): Promise<express.Express> {
     if (!sb) return res.status(503).json({ error: 'SUPABASE_NOT_CONFIGURED' });
     try {
       const me = await ensureOwnerAndResolvePlayer(sb, req);
+      const isWebSession =
+        me?._authMode === 'web' || (me?.auth_source === 'web' && !me?.telegram_id);
+      const cacheKey = `${me.id}:${isWebSession ? 'web' : 'tg'}`;
       const fresh = req.query.fresh === '1';
       if (fresh) {
-        gateStatusCache.delete(me.id);
+        gateStatusCache.delete(`${me.id}:web`);
+        gateStatusCache.delete(`${me.id}:tg`);
       }
       const ownerState = await resolveOwnerAndFollowStatus(sb, me, {
         forceChannelRefresh: fresh,
       });
       if (ownerState.followsOwner && ownerState.joinedChannel) {
-        gateStatusCache.set(me.id, { ts: Date.now(), ok: true });
+        gateStatusCache.set(cacheKey, { ts: Date.now(), ok: true });
       } else {
-        gateStatusCache.delete(me.id);
+        gateStatusCache.delete(cacheKey);
       }
       return res.json({
         ok: Boolean(ownerState.followsOwner && ownerState.joinedChannel),
@@ -14332,87 +16129,6 @@ async function startServer() {
       });
     }
   });
-  if (sbRealtime) {
-    try {
-      sbRealtime
-        .channel('nz-server-db-realtime')
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'broadcasts' }, () => {
-          broadcastToAll('owner_panel:updated', { reason: 'supabase_realtime_broadcast' });
-        })
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'giveaways' }, () => {
-          broadcastToAll('owner_panel:updated', { reason: 'supabase_realtime_giveaway' });
-        })
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'giveaway_claims' }, () => {
-          broadcastToAll('owner_panel:updated', { reason: 'supabase_realtime_claim' });
-        })
-        .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages' }, async (payload: any) => {
-          try {
-            const row = payload?.new;
-            if (!row?.id || !sbRealtime) return;
-            const [hydrated] = await hydrateMessages(sbRealtime, [row], String(row.sender_id || ''));
-            if (!hydrated) return;
-            if (row.group_id) {
-              const { data: mRows } = await sbRealtime
-                .from('group_members')
-                .select('player_id')
-                .eq('group_id', row.group_id);
-              for (const m of mRows || []) {
-                if (m?.player_id) broadcastToPlayer(String(m.player_id), 'message:new', hydrated);
-              }
-            } else {
-              if (row.receiver_id) broadcastToPlayer(String(row.receiver_id), 'message:new', hydrated);
-              if (row.sender_id) broadcastToPlayer(String(row.sender_id), 'message:new', hydrated);
-            }
-          } catch {
-            // ignore realtime forward error
-          }
-        })
-        .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'messages' }, async (payload: any) => {
-          try {
-            const row = payload?.new;
-            if (!row?.id || !sbRealtime) return;
-            if (row.is_deleted_for_all) {
-              if (row.group_id) {
-                const { data: mRows } = await sbRealtime
-                  .from('group_members')
-                  .select('player_id')
-                  .eq('group_id', row.group_id);
-                for (const m of mRows || []) {
-                  if (m?.player_id) broadcastToPlayer(String(m.player_id), 'message:deleted', { id: row.id });
-                }
-              } else {
-                if (row.receiver_id) broadcastToPlayer(String(row.receiver_id), 'message:deleted', { id: row.id });
-                if (row.sender_id) broadcastToPlayer(String(row.sender_id), 'message:deleted', { id: row.id });
-              }
-              return;
-            }
-            const [hydrated] = await hydrateMessages(sbRealtime, [row], String(row.sender_id || ''));
-            if (!hydrated) return;
-            if (row.group_id) {
-              const { data: mRows } = await sbRealtime
-                .from('group_members')
-                .select('player_id')
-                .eq('group_id', row.group_id);
-              for (const m of mRows || []) {
-                if (m?.player_id) broadcastToPlayer(String(m.player_id), 'message:updated', hydrated);
-              }
-            } else {
-              if (row.receiver_id) broadcastToPlayer(String(row.receiver_id), 'message:updated', hydrated);
-              if (row.sender_id) broadcastToPlayer(String(row.sender_id), 'message:updated', hydrated);
-            }
-          } catch {
-            // ignore realtime forward error
-          }
-        })
-        .subscribe((status, err) => {
-          if (err) {
-            console.warn('[sbRealtime] subscription warning:', status, err?.message || err);
-          }
-        });
-    } catch {
-      // Non-fatal if Realtime replication isn't enabled on server client
-    }
-  }
 
   let activeListenPort = PORT;
   let retriedFallbackPort = false;
@@ -14438,6 +16154,11 @@ async function startServer() {
   });
 
   const gracefulShutdown = () => {
+    try {
+      checkpointSqliteDb('TRUNCATE');
+    } catch {
+      // ignore
+    }
     try {
       wss.close();
     } catch {

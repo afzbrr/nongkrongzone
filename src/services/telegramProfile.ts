@@ -316,9 +316,20 @@ export function syncTelegramUserWithLocalProfile(
     ? stored?.avatar_url ?? null
     : tgPhotoUrl ?? serverAvatar;
 
-  const resolvedUsername = hasTelegramUsername
-    ? rawTgUsername
-    : serverPlayer?.username || (isSameStoredTgUser ? stored?.username : '') || `tg_${tgId}`;
+  const serverUsername =
+    serverPlayer &&
+    typeof serverPlayer.username === 'string' &&
+    serverPlayer.username.trim() &&
+    serverPlayer.username.trim() !== '-' &&
+    !/^tg_\d+$/.test(serverPlayer.username.trim())
+      ? serverPlayer.username.trim()
+      : '';
+
+  const resolvedUsername =
+    serverUsername ||
+    (hasTelegramUsername ? rawTgUsername : '') ||
+    (isSameStoredTgUser ? stored?.username : '') ||
+    `tg_${tgId}`;
 
   const needsServerSync = Boolean(
     serverPlayer &&

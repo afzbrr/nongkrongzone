@@ -1,0 +1,77 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null && request.auth.uid != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    match /test/connection {
+      allow get: if true;
+      allow list, write: if false;
+    }
+
+    match /appHealth/{docId} {
+      allow get: if true;
+      allow list, write: if false;
+    }
+
+    match /playersPublic/{userId} {
+      allow read: if isSignedIn();
+      allow create: if isOwner(userId)
+        && request.resource.data.keys().hasAll(['ownerUid', 'username', 'displayName', 'createdAt', 'updatedAt'])
+        && request.resource.data.keys().hasOnly(['ownerUid', 'username', 'displayName', 'createdAt', 'updatedAt'])
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.username is string
+        && request.resource.data.username.size() >= 3
+        && request.resource.data.username.size() <= 32
+        && request.resource.data.displayName is string
+        && request.resource.data.displayName.size() >= 1
+        && request.resource.data.displayName.size() <= 40
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+      allow update: if isOwner(userId)
+        && request.resource.data.keys().hasOnly(['ownerUid', 'username', 'displayName', 'createdAt', 'updatedAt'])
+        && request.resource.data.ownerUid == resource.data.ownerUid
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if isOwner(userId);
+    }
+
+    match /usernameMarket/{listingId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn()
+        && request.resource.data.keys().hasAll(['username', 'sellerUid', 'priceIdr', 'isListed', 'createdAt', 'updatedAt'])
+        && request.resource.data.keys().hasOnly(['username', 'sellerUid', 'priceIdr', 'isListed', 'createdAt', 'updatedAt'])
+        && request.resource.data.sellerUid == request.auth.uid
+        && request.resource.data.username is string
+        && request.resource.data.username.size() >= 3
+        && request.resource.data.username.size() <= 30
+        && request.resource.data.username.matches('^[a-z0-9_]{3,30}$')
+        && request.resource.data.priceIdr is int
+        && request.resource.data.priceIdr >= 1000
+        && request.resource.data.priceIdr <= 1000000000
+        && request.resource.data.isListed is bool
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+      allow update: if isOwner(resource.data.sellerUid)
+        && request.resource.data.keys().hasOnly(['username', 'sellerUid', 'priceIdr', 'isListed', 'createdAt', 'updatedAt'])
+        && request.resource.data.sellerUid == resource.data.sellerUid
+        && request.resource.data.username == resource.data.username
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.priceIdr is int
+        && request.resource.data.priceIdr >= 1000
+        && request.resource.data.priceIdr <= 1000000000
+        && request.resource.data.isListed is bool
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if isOwner(resource.data.sellerUid);
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

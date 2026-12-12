@@ -1,0 +1,34 @@
+{
+  "projectId": "gen-lang-client-0326668277",
+  "firestoreDatabaseId": "ai-studio-nongkrongzone-e13ad9a6-2e76-4d3c-b77b-a54b451270f9",
+  "collections": {
+    "appHealth": {
+      "description": "Public server & database readiness check document.",
+      "fields": {
+        "status": "string",
+        "updatedAt": "timestamp"
+      }
+    },
+    "playersPublic": {
+      "description": "Public profile snapshot keyed by Firebase Auth UID when synced.",
+      "fields": {
+        "ownerUid": "string",
+        "username": "string",
+        "displayName": "string",
+        "createdAt": "timestamp",
+        "updatedAt": "timestamp"
+      }
+    },
+    "usernameMarket": {
+      "description": "Collectible Fragment-style username marketplace directory priced in Rupiah (IDR).",
+      "fields": {
+        "username": "string",
+        "sellerUid": "string",
+        "priceIdr": "number",
+        "isListed": "boolean",
+        "createdAt": "timestamp",
+        "updatedAt": "timestamp"
+      }
+    }
+  }
+}

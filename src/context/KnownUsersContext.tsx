@@ -59,6 +59,11 @@ export const KnownUsersProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       for (const p of players) {
         if (!p || p.is_guest || p.is_banned) continue;
         if (p.username) list.push(p.username);
+        if (Array.isArray(p.collectible_usernames)) {
+          for (const cu of p.collectible_usernames) {
+            if (cu) list.push(cu);
+          }
+        }
       }
       if (list.length > 0) registerUsernames(list);
     },

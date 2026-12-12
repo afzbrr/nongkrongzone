@@ -1,6 +1,8 @@
 export interface Player {
   id: string;
   telegram_id: number | null;
+  auth_source?: 'telegram' | 'web' | string;
+  auth_mode?: 'telegram' | 'web';
   name: string;
   full_name?: string;
   username: string;
@@ -32,6 +34,7 @@ export interface Player {
   show_online_status?: boolean;
   online_status_hidden?: boolean;
   profile_song?: ProfileSong | null;
+  collectible_usernames?: string[];
 }
 
 export interface ProfileSong {
@@ -451,5 +454,20 @@ export interface StickerItem {
   created_by: string | null;
   created_by_username?: string | null;
   created_at: string;
+}
+
+export interface UsernameAssetListing {
+  id: string;
+  username: string;
+  owner_id: string;
+  is_listed: boolean;
+  price_idr: number;
+  price_coins?: number;
+  is_primary_active: boolean;
+  listed_at?: string | null;
+  last_sold_at?: string | null;
+  last_sold_price?: number | null;
+  created_at: string;
+  seller?: Player | null;
 }
 

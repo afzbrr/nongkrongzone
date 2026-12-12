@@ -83,9 +83,19 @@ const TransferCoinModal = lazy(() =>
 const OwnerPanelModal = lazy(() =>
   import('./components/OwnerPanelModal').then((m) => ({ default: m.OwnerPanelModal }))
 );
+const WebAuthScreen = lazy(() =>
+  import('./components/WebAuthScreen').then((m) => ({ default: m.WebAuthScreen }))
+);
+import { testFirebaseConnection } from './lib/firebase';
 
 type Tab = 'feed' | 'nobar' | 'game' | 'explore' | 'store' | 'profile';
-type BootState = 'ready' | 'unconfigured' | 'telegram_required' | 'static_host' | 'error';
+type BootState =
+  | 'ready'
+  | 'unconfigured'
+  | 'telegram_required'
+  | 'web_auth'
+  | 'static_host'
+  | 'error';
 
 const PLACEHOLDER_BOOT_PLAYER: Player = {
   id: '',
@@ -130,43 +140,15 @@ function readInitialAppSnapshot() {
 
     if (tgId) {
       cacheKey = `nz_home_cache_v1_tg_${tgId}`;
-      try {
-        const rawHint = localStorage.getItem('nz_tg_session_hint_v1');
-        if (rawHint) {
-          const hint = JSON.parse(rawHint);
-          if (
-            hint &&
-            Number(hint.tgId) === tgId &&
-            typeof hint.playerId === 'string' &&
-            typeof hint.sessionToken === 'string'
-          ) {
-            setActivePlayerId(hint.playerId);
-            setActiveSessionToken(hint.sessionToken);
-            hadHint = true;
-            if (hint.playerSnapshot && player) {
-              const mergedPlayer: Player = {
-                ...player,
-                ...hint.playerSnapshot,
-                id: hint.playerId,
-              };
-              player = mergedPlayer;
-              if (
-                mergedPlayer.is_owner ||
-                mergedPlayer.telegram_id === 6189849073 ||
-                (mergedPlayer.follows_owner === true && mergedPlayer.joined_channel === true)
-              ) {
-                cachedAuthVerified = true;
-              }
-            }
-          }
-        }
-      } catch {
-        // ignore storage errors
-      }
     } else if (allowOwnerPreview) {
       cacheKey = 'nz_home_cache_v1_owner_preview';
     } else {
       cacheKey = 'nz_home_cache_v1_guest';
+    }
+    try {
+      localStorage.removeItem('nz_tg_session_hint_v1');
+    } catch {
+      // ignore storage errors
     }
 
     if (cacheKey) {
@@ -219,7 +201,7 @@ export default function App() {
   const [ownerPlayer, setOwnerPlayer] = useState<Player | null>(null);
   const [allPlayers, setAllPlayers] = useState<Player[]>([]);
   const [activeTab, setActiveTab] = useState<Tab>('feed');
-  const [storeSubTab, setStoreSubTab] = useState<'border' | 'gift' | 'coin'>('border');
+  const [storeSubTab, setStoreSubTab] = useState<'border' | 'gift' | 'coin' | 'username'>('border');
   const [viewingUsername, setViewingUsername] = useState<string | null>(null);
   const [isTelegramMiniApp, setIsTelegramMiniApp] = useState(initialSnap.inTelegram);
   const isTelegramMiniAppRef = useRef(initialSnap.inTelegram);
@@ -231,7 +213,7 @@ export default function App() {
   const [loadingFeed, setLoadingFeed] = useState<boolean>(initialSnap.initialPosts.length === 0);
   const [storyGroups, setStoryGroups] = useState<StoryGroup[]>(initialSnap.initialStories);
   const [storyViewerIndex, setStoryViewerIndex] = useState<number | null>(null);
-  const { registerPlayers, refreshUsernames } = useKnownUsers();
+  const { registerPlayers, registerUsernames, refreshUsernames } = useKnownUsers();
 
   useEffect(() => {
     const batch: Array<Partial<Player> | null | undefined> = [
@@ -386,7 +368,6 @@ export default function App() {
   const [wsEvent, setWsEvent] = useState<{ event: string; payload: any; seq: number } | null>(null);
   const wsSeqRef = useRef(0);
   const wsRef = useRef<WebSocket | null>(null);
-  const globalSyncChannelRef = useRef<any>(null);
 
   const sendWsEvent = useCallback((event: string, payload: unknown) => {
     try {
@@ -400,19 +381,8 @@ export default function App() {
   }, []);
 
   const broadcastOwnerPanelUpdate = useCallback(() => {
-    try {
-      const ch = globalSyncChannelRef.current;
-      if (ch) {
-        ch.send({
-          type: 'broadcast',
-          event: 'owner_panel_updated',
-          payload: { ts: Date.now() },
-        }).catch(() => {});
-      }
-    } catch {
-      // Ignore realtime broadcast errors
-    }
-  }, []);
+    sendWsEvent('owner_panel:updated', { ts: Date.now() });
+  }, [sendWsEvent]);
 
   const loadOwnerPanelState = useCallback(async () => {
     const fetchOnce = async () => {
@@ -680,6 +650,91 @@ export default function App() {
     setBootState('telegram_required');
   }, []);
 
+  const enterWebAuth = useCallback(() => {
+    resolvedByServerRef.current = true;
+    autoRetryCountRef.current = 0;
+    isTelegramMiniAppRef.current = false;
+    setIsTelegramMiniApp(false);
+    setActivePlayerId(null);
+    setActiveSessionToken(null);
+    setNoOwnerFallback(true);
+    setGuestMode(false);
+    setOwnerPlayer(null);
+    setCurrentUser(null);
+    setSessionAuthVerified(false);
+    setAllPlayers([]);
+    setPosts([]);
+    setInitialFeedReady(true);
+    setViewingUsername(null);
+    setChatOpen(false);
+    setNotifOpen(false);
+    setCreateMode(null);
+    setCommentsPost(null);
+    setFocusedPost(null);
+    setStoryViewerIndex(null);
+    setTransferOpen(false);
+    setOwnerPanelOpen(false);
+    setBootState('web_auth');
+  }, []);
+
+  const handleWebAuthSuccess = useCallback(
+    (meRes: {
+      player: Player;
+      sessionToken?: string;
+      players: Player[];
+      ownerPlayer?: Player | null;
+    }) => {
+      resolvedByServerRef.current = true;
+      autoRetryCountRef.current = 0;
+      isTelegramMiniAppRef.current = false;
+      setIsTelegramMiniApp(false);
+      setGuestMode(false);
+      setNoOwnerFallback(true);
+      setActivePlayerId(meRes.player.id);
+      if (meRes.sessionToken) {
+        setActiveSessionToken(meRes.sessionToken);
+      }
+      const resolvedPlayer: Player = {
+        ...meRes.player,
+        auth_mode: 'web',
+        joined_channel: true,
+        is_guest: false,
+      };
+      const resolvedOwner =
+        meRes.ownerPlayer ||
+        (meRes.players || []).find((p) => p.is_owner || p.telegram_id === 6189849073) ||
+        null;
+      setOwnerPlayer(resolvedOwner);
+      setCurrentUser(resolvedPlayer);
+      setAllPlayers(meRes.players || [resolvedPlayer]);
+      setSessionAuthVerified(true);
+      setBootState('ready');
+      setActiveTab('feed');
+
+      if (resolvedPlayer.is_owner || resolvedPlayer.follows_owner === true) {
+        Promise.allSettled([loadFeedAndStories(true, true), loadNotificationsAndChats()]).catch(() => {});
+      } else {
+        setInitialFeedReady(true);
+        void loadOwnerPanelState();
+      }
+    },
+    [loadFeedAndStories, loadNotificationsAndChats, loadOwnerPanelState]
+  );
+
+  const handleLogout = useCallback(() => {
+    api.logout().catch(() => {});
+    try {
+      localStorage.removeItem('nz_tg_session_hint_v1');
+    } catch {
+      // ignore storage errors
+    }
+    if (isTelegramMiniAppRef.current) {
+      enterTelegramRequired(true);
+    } else {
+      enterWebAuth();
+    }
+  }, [enterTelegramRequired, enterWebAuth]);
+
   const bootstrap = useCallback(
     async (backgroundRefresh = false) => {
       if (backgroundRefresh && bootstrapInFlightRef.current) return;
@@ -764,20 +819,6 @@ export default function App() {
                   }
                 }
               }
-              const rawHint = localStorage.getItem('nz_tg_session_hint_v1');
-              if (rawHint) {
-                const hint = JSON.parse(rawHint);
-                if (
-                  hint &&
-                  Number(hint.tgId) === Number(tgUser.id) &&
-                  typeof hint.playerId === 'string' &&
-                  typeof hint.sessionToken === 'string'
-                ) {
-                  setActivePlayerId(hint.playerId);
-                  setActiveSessionToken(hint.sessionToken);
-                  hadSessionHintRef.current = true;
-                }
-              }
             } catch {
               // ignore storage errors
             }
@@ -827,23 +868,35 @@ export default function App() {
             await new Promise((r) => setTimeout(r, 350));
             meRes = await tryLoginOnce();
           }
-        } else if (allowOwnerPreview) {
-          homeCacheKeyRef.current = 'nz_home_cache_v1_owner_preview';
+        } else if (!inTelegram) {
+          homeCacheKeyRef.current = allowOwnerPreview
+            ? 'nz_home_cache_v1_owner_preview'
+            : 'nz_home_cache_v1_web';
           try {
+            // Try restoring an authenticated web session cookie (or Studio owner preview)
             meRes = await api.getMe();
-          } catch (previewErr: any) {
+          } catch (webErr: any) {
             if (
-              previewErr?.code === 'SUPABASE_NOT_CONFIGURED' ||
-              previewErr?.isSpaFallbackHtml
+              webErr?.code === 'SUPABASE_NOT_CONFIGURED' ||
+              webErr?.isSpaFallbackHtml
             ) {
-              throw previewErr;
+              throw webErr;
             }
-            enterGuestPreview();
+            if (
+              webErr?.code === 'TELEGRAM_AUTH_REQUIRED' ||
+              webErr?.status === 401 ||
+              webErr?.status === 400
+            ) {
+              enterWebAuth();
+              return;
+            }
+            if (isPreviewHost) {
+              enterGuestPreview();
+              return;
+            }
+            enterWebAuth();
             return;
           }
-        } else if (!inTelegram || isPreviewHost) {
-          enterGuestPreview();
-          return;
         } else {
           enterTelegramRequired(inTelegram);
           return;
@@ -859,8 +912,11 @@ export default function App() {
         const tgHasUser = tgUser?.id
           ? Boolean(typeof tgUser?.username === 'string' && tgUser.username.trim())
           : undefined;
+        const resolvedAuthMode: 'telegram' | 'web' =
+          meRes.player.auth_mode === 'web' || !inTelegram ? 'web' : 'telegram';
         let resolvedPlayer: Player = {
           ...meRes.player,
+          auth_mode: resolvedAuthMode,
           has_telegram_username: meRes.player.has_telegram_username ?? tgHasUser ?? true,
         };
 
@@ -885,30 +941,6 @@ export default function App() {
           }
         }
 
-        if (resolvedPlayer.telegram_id && meRes.sessionToken) {
-          try {
-            localStorage.setItem(
-              'nz_tg_session_hint_v1',
-              JSON.stringify({
-                tgId: resolvedPlayer.telegram_id,
-                playerId: resolvedPlayer.id,
-                sessionToken: meRes.sessionToken,
-                playerSnapshot: {
-                  is_owner: resolvedPlayer.is_owner,
-                  role: resolvedPlayer.role,
-                  coins: resolvedPlayer.coins,
-                  balance: resolvedPlayer.balance,
-                  border_id: resolvedPlayer.border_id,
-                  follows_owner: resolvedPlayer.follows_owner,
-                  joined_channel: resolvedPlayer.joined_channel,
-                },
-              })
-            );
-          } catch {
-            // ignore storage errors
-          }
-        }
-
         const resolvedOwner =
           meRes.ownerPlayer ||
           (meRes.players || []).find((p) => p.is_owner || p.telegram_id === 6189849073) ||
@@ -919,10 +951,12 @@ export default function App() {
         setSessionAuthVerified(true);
         setBootState('ready');
 
-        if (
+        const gatePassed =
           resolvedPlayer.is_owner ||
-          (resolvedPlayer.follows_owner === true && resolvedPlayer.joined_channel === true)
-        ) {
+          (resolvedPlayer.follows_owner === true &&
+            (resolvedAuthMode === 'web' || resolvedPlayer.joined_channel === true));
+
+        if (gatePassed) {
           if (eagerFeedPromise && hadSessionHintRef.current) {
             void eagerFeedPromise;
             void loadNotificationsAndChats();
@@ -953,7 +987,8 @@ export default function App() {
               setBootState('unconfigured');
               return;
             }
-            enterTelegramRequired(insideTg);
+            if (insideTg) enterTelegramRequired(true);
+            else enterWebAuth();
             return;
           } catch (healthErr: any) {
             if (healthErr?.isSpaFallbackHtml) {
@@ -961,7 +996,8 @@ export default function App() {
               setBootState('static_host');
               return;
             }
-            enterTelegramRequired(insideTg);
+            if (insideTg) enterTelegramRequired(true);
+            else enterWebAuth();
             return;
           }
         } else if (
@@ -969,7 +1005,8 @@ export default function App() {
           err?.status === 401 ||
           err?.status === 400
         ) {
-          enterTelegramRequired(insideTg);
+          if (insideTg) enterTelegramRequired(true);
+          else enterWebAuth();
         } else if (!backgroundRefresh) {
           resolvedByServerRef.current = true;
           setCurrentUser(null);
@@ -982,7 +1019,7 @@ export default function App() {
         bootstrapInFlightRef.current = false;
       }
     },
-    [enterGuestPreview, enterTelegramRequired, extractTelegramAuth, loadFeedAndStories, loadNotificationsAndChats, loadOwnerPanelState]
+    [enterGuestPreview, enterTelegramRequired, enterWebAuth, extractTelegramAuth, loadFeedAndStories, loadNotificationsAndChats, loadOwnerPanelState]
   );
 
   // Map any direct/refreshed SPA path via JS state & normalize URL to "/" without page reload
@@ -1010,6 +1047,7 @@ export default function App() {
   useEffect(() => {
     document.title = 'NONGKRONG ZONE - Tempat Nongkrong Anak Muda';
     initTelegramWebAppSafe();
+    void testFirebaseConnection();
   }, []);
 
   useEffect(() => {
@@ -1046,10 +1084,11 @@ export default function App() {
 
     const checkGateAndKickIfInvalid = () => {
       if (currentUser.is_guest || isOwnerViewer) return;
+      const isWebUser = Boolean(!isTelegramMiniAppRef.current || currentUser.auth_mode === 'web');
       api
         .getGateStatus(true)
         .then((gate) => {
-          if (!gate.follows_owner || !gate.joined_channel) {
+          if (!gate.follows_owner || (!isWebUser && !gate.joined_channel)) {
             setViewingUsername(null);
             setChatOpen(false);
             setNotifOpen(false);
@@ -1172,9 +1211,13 @@ export default function App() {
 
     const patchAuthorAcrossFeed = (updatedPlayer: Player) => {
       if (!updatedPlayer?.id) return;
+      registerPlayers([updatedPlayer]);
+      if (Array.isArray(updatedPlayer.collectible_usernames) && updatedPlayer.collectible_usernames.length > 0) {
+        registerUsernames(updatedPlayer.collectible_usernames);
+      }
       setCurrentUser((prev) => {
         if (!prev || prev.id !== updatedPlayer.id) return prev;
-        return {
+        const merged: Player = {
           ...prev,
           ...updatedPlayer,
           profile_song:
@@ -1182,6 +1225,13 @@ export default function App() {
               ? updatedPlayer.profile_song
               : prev.profile_song,
         };
+        if (updatedPlayer.username && updatedPlayer.username !== prev.username) {
+          persistProfileEditsLocally({
+            player: merged,
+            username: updatedPlayer.username,
+          });
+        }
+        return merged;
       });
       setAllPlayers((prev) => {
         const exists = prev.some((p) => p.id === updatedPlayer.id);
@@ -1489,243 +1539,6 @@ export default function App() {
     };
   }, [currentUser?.id, currentUser?.is_guest, loadFeedAndStories, loadNotificationsAndChats, loadOwnerPanelState, showTransferToast]);
 
-  // Direct Supabase Realtime subscription (live broadcasts, giveaways, posts, profiles, stories, likes, comments, chat across ALL devices)
-  useEffect(() => {
-    if (!currentUser?.id || isStaticSpaHost()) return;
-    let cancelled = false;
-    let activeChannel: any = null;
-    let globalSyncChannel: any = null;
-    let activeClient: any = null;
-    let feedDebounceTimer: ReturnType<typeof setTimeout> | null = null;
-
-    const scheduleFeedSync = () => {
-      setActivitySyncVersion((v) => v + 1);
-      if (feedDebounceTimer) clearTimeout(feedDebounceTimer);
-      feedDebounceTimer = setTimeout(() => {
-        loadFeedAndStories(true);
-      }, 300);
-    };
-
-    api
-      .getRealtimeConfig()
-      .then(async (cfg) => {
-        if (cancelled || !cfg.enabled || !cfg.url || !cfg.anonKey) return;
-        const { createClient } = await import('@supabase/supabase-js');
-        if (cancelled) return;
-        const sbClient = createClient(cfg.url, cfg.anonKey, {
-          auth: { persistSession: false, autoRefreshToken: false },
-        });
-        activeClient = sbClient;
-        const globalChannel = sbClient
-          .channel('nz-global-sync', { config: { broadcast: { self: false } } })
-          .on('broadcast', { event: 'owner_panel_updated' }, () => {
-            loadOwnerPanelState();
-          });
-        globalChannel.subscribe();
-        globalSyncChannel = globalChannel;
-        globalSyncChannelRef.current = globalChannel;
-
-        const channel = sbClient
-          .channel(`nz-live-${currentUser.id}`)
-          .on(
-            'postgres_changes',
-            { event: '*', schema: 'public', table: 'broadcasts' },
-            () => {
-              loadOwnerPanelState();
-            }
-          )
-          .on(
-            'postgres_changes',
-            { event: '*', schema: 'public', table: 'giveaways' },
-            () => {
-              loadOwnerPanelState();
-            }
-          )
-          .on(
-            'postgres_changes',
-            { event: '*', schema: 'public', table: 'giveaway_claims' },
-            () => {
-              loadOwnerPanelState();
-            }
-          )
-          .on(
-            'postgres_changes',
-            { event: '*', schema: 'public', table: 'posts' },
-            () => {
-              scheduleFeedSync();
-            }
-          )
-          .on(
-            'postgres_changes',
-            { event: '*', schema: 'public', table: 'stories' },
-            () => {
-              scheduleFeedSync();
-            }
-          )
-          .on(
-            'postgres_changes',
-            { event: '*', schema: 'public', table: 'post_likes' },
-            () => {
-              scheduleFeedSync();
-            }
-          )
-          .on(
-            'postgres_changes',
-            { event: '*', schema: 'public', table: 'post_comments' },
-            () => {
-              scheduleFeedSync();
-            }
-          )
-          .on(
-            'postgres_changes',
-            { event: '*', schema: 'public', table: 'follows' },
-            () => {
-              setActivitySyncVersion((v) => v + 1);
-            }
-          )
-          .on(
-            'postgres_changes',
-            { event: '*', schema: 'public', table: 'players' },
-            (payload: any) => {
-              const row = payload?.new;
-              if (row && row.id === currentUser.id) {
-                const nextCoins = Number(row.balance ?? row.coins);
-                setCurrentUser((prev) =>
-                  prev
-                    ? {
-                        ...prev,
-                        ...(row.border_id !== undefined ? { border_id: row.border_id } : {}),
-                        ...(!prev.is_owner && Number.isFinite(nextCoins)
-                          ? { coins: nextCoins, balance: nextCoins }
-                          : {}),
-                      }
-                    : prev
-                );
-              }
-              scheduleFeedSync();
-            }
-          );
-
-        if (!currentUser.is_guest) {
-          channel
-            .on(
-              'postgres_changes',
-              {
-                event: 'INSERT',
-                schema: 'public',
-                table: 'notifications',
-                filter: `user_id=eq.${currentUser.id}`,
-              },
-              (payload: any) => {
-                const row = payload?.new;
-                if (
-                  row &&
-                  ![
-                    'post_view',
-                    'post_pin',
-                    'chat_pin',
-                    'chat_hidden',
-                    'chat_appearance',
-                    'border_drop_meta',
-                    'gift_drop_meta',
-                    'gift_bag',
-                    'gift_pin',
-                    'gift_order',
-                    'post_meta',
-                    'story_meta',
-                    'player_song',
-                    'catalog_item_state',
-                    'msg_react',
-                    'presence_seen',
-                    'presence_privacy',
-                    'border_owned',
-                    'sticker_global',
-                    'sticker_user',
-                    'sticker_saved',
-                    'comment_meta',
-                  ].includes(String(row.type || '')) &&
-                  !seenWsNotifIdsRef.current.has(row.id)
-                ) {
-                  loadNotificationsAndChats();
-                }
-              }
-            )
-            .on(
-              'postgres_changes',
-              {
-                event: 'INSERT',
-                schema: 'public',
-                table: 'notifications',
-                filter: 'type=eq.chat_appearance',
-              },
-              (payload: any) => {
-                const row = payload?.new;
-                if (!row || row.type !== 'chat_appearance' || typeof row.title !== 'string') return;
-                const roomKey = String(row.title);
-                if (roomKey.startsWith('dm:')) {
-                  const parts = roomKey.slice(3).split(':');
-                  if (!parts.includes(currentUser.id)) return;
-                } else if (!roomKey.startsWith('group:')) {
-                  return;
-                }
-                try {
-                  const parsed = typeof row.message === 'string' ? JSON.parse(row.message) : null;
-                  if (!parsed) return;
-                  wsSeqRef.current += 1;
-                  const wsDetail = {
-                    event: 'chat:appearance',
-                    payload: {
-                      roomKey,
-                      appearance: {
-                        chatThemeId: null,
-                        wallpaperId: parsed.wallpaperId ?? null,
-                        customWallpaperUrl: parsed.customWallpaperUrl ?? null,
-                        wallpaperDim: typeof parsed.wallpaperDim === 'boolean' ? parsed.wallpaperDim : true,
-                      },
-                    },
-                    seq: wsSeqRef.current,
-                  };
-                  setWsEvent(wsDetail);
-                  window.dispatchEvent(new CustomEvent('nz-ws-event', { detail: wsDetail }));
-                } catch {
-                  // ignore malformed appearance payload
-                }
-              }
-            )
-            .on(
-              'postgres_changes',
-              { event: 'INSERT', schema: 'public', table: 'messages' },
-              (payload: any) => {
-                const row = payload?.new;
-                if (row && (row.receiver_id === currentUser.id || row.group_id)) {
-                  loadNotificationsAndChats();
-                  wsSeqRef.current += 1;
-                  setWsEvent({ event: 'message:new', payload: row, seq: wsSeqRef.current });
-                }
-              }
-            );
-        }
-
-        channel.subscribe();
-        activeChannel = channel;
-      })
-      .catch(() => {
-        // Polling still keeps data fresh if Realtime config is unavailable
-      });
-
-    return () => {
-      cancelled = true;
-      if (feedDebounceTimer) clearTimeout(feedDebounceTimer);
-      globalSyncChannelRef.current = null;
-      if (activeClient && activeChannel) {
-        activeClient.removeChannel(activeChannel);
-      }
-      if (activeClient && globalSyncChannel) {
-        activeClient.removeChannel(globalSyncChannel);
-      }
-    };
-  }, [currentUser?.id, currentUser?.is_guest, loadFeedAndStories, loadNotificationsAndChats, loadOwnerPanelState]);
-
   const handleOpenProfile = (username: string) => {
     if (currentUser && username.toLowerCase() === currentUser.username.toLowerCase()) {
       setViewingUsername(null);
@@ -1753,6 +1566,8 @@ export default function App() {
   const handleCurrentUserUpdated = (updated: Player) => {
     const merged: Player = {
       ...updated,
+      auth_mode: updated.auth_mode ?? currentUser?.auth_mode,
+      auth_source: updated.auth_source ?? currentUser?.auth_source,
       has_telegram_username: updated.has_telegram_username ?? currentUser?.has_telegram_username,
       follows_owner: updated.follows_owner ?? currentUser?.follows_owner,
       joined_channel: updated.joined_channel ?? currentUser?.joined_channel,
@@ -1782,12 +1597,16 @@ export default function App() {
       }
       return;
     }
+    if (currentUser?.is_guest) {
+      enterWebAuth();
+      return;
+    }
     showTransferToast({
       id: `tg-only-${Date.now()}`,
       kind: 'sent',
-      text: 'Buka NONGKRONG ZONE lewat Bot Telegram untuk fitur ini.',
+      text: 'Masuk terlebih dahulu untuk menggunakan fitur ini.',
     });
-  }, [bootstrap, currentUser?.is_guest, extractTelegramAuth, isTelegramMiniApp, showTransferToast]);
+  }, [bootstrap, currentUser?.is_guest, enterWebAuth, extractTelegramAuth, isTelegramMiniApp, showTransferToast]);
 
   const handleToggleLike = async (post: Post) => {
     if (currentUser?.is_guest) {
@@ -1961,6 +1780,18 @@ export default function App() {
     );
   }
 
+  // WEB BROWSER LOGIN / REGISTRATION (NON-EMAIL)
+  if (bootState === 'web_auth') {
+    return (
+      <Suspense fallback={null}>
+        <WebAuthScreen
+          onAuthSuccess={handleWebAuthSuccess}
+          onBrowseGuest={enterGuestPreview}
+        />
+      </Suspense>
+    );
+  }
+
   // TELEGRAM LOGIN REQUIRED OR STATIC HOST NOTICE
   if (bootState === 'telegram_required' || bootState === 'static_host') {
     const isStatic = bootState === 'static_host';
@@ -2106,12 +1937,14 @@ export default function App() {
         currentUser.telegram_id === 6189849073)
   );
 
+  const isWebAuthUser = Boolean(!isTelegramMiniApp || currentUser.auth_mode === 'web');
+
   const mustFollowOwner = Boolean(
     sessionAuthVerified &&
       currentUser &&
       !currentUser.is_guest &&
       !isCurrentUserOwner &&
-      (currentUser.follows_owner !== true || currentUser.joined_channel !== true)
+      (currentUser.follows_owner !== true || (!isWebAuthUser && currentUser.joined_channel !== true))
   );
 
   return (
@@ -2121,6 +1954,7 @@ export default function App() {
         <FollowOwnerGate
           currentUser={currentUser}
           ownerPlayer={ownerPlayer}
+          isWebBrowser={isWebAuthUser}
           onFollowedOwner={(resolvedOwner) => {
             setOwnerPlayer(resolvedOwner);
             setCurrentUser((prev) =>
@@ -2362,7 +2196,7 @@ export default function App() {
                 </div>
               </div>
 
-              {/* Chrome-only Notice Banner (ALWAYS hidden inside Telegram Mini App) */}
+              {/* Browser Guest Banner (allows direct login on Web) */}
               {!isTelegramMiniApp && currentUser.is_guest && !chromeBannerDismissed && (
                 <div
                   className="mx-3 mt-1.5 mb-1 px-3.5 py-2.5 rounded-xl border flex items-center justify-between gap-2.5"
@@ -2375,18 +2209,28 @@ export default function App() {
                   <div className="flex items-center gap-2 min-w-0">
                     <Send className="w-4 h-4 shrink-0" style={{ color: 'var(--nz-accent-text)' }} strokeWidth={2} />
                     <p className="text-[12px] font-medium leading-snug">
-                      Mode Preview (Guest) — Buka NONGKRONG ZONE lewat Bot Telegram untuk login &amp; fitur lengkap.
+                      Mode Tamu — Masuk dengan akun Telegram atau buat akun web untuk fitur lengkap.
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setChromeBannerDismissed(true)}
-                    className="p-1 shrink-0 hover:opacity-80"
-                    style={{ color: 'var(--nz-text-muted)' }}
-                    aria-label="Tutup banner"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={enterWebAuth}
+                      className="h-7 px-3 rounded-full text-[11px] font-bold"
+                      style={{ background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }}
+                    >
+                      Masuk
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setChromeBannerDismissed(true)}
+                      className="p-1 shrink-0 hover:opacity-80"
+                      style={{ color: 'var(--nz-text-muted)' }}
+                      aria-label="Tutup banner"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 </div>
               )}
 
@@ -2625,6 +2469,15 @@ export default function App() {
                   setChatInitialDraft(prefillText || null);
                   setChatOpen(true);
                 }}
+                onOpenChatWithPeer={(peer, prefillText) => {
+                  if (currentUser?.is_guest) {
+                    requireTelegramToast();
+                    return;
+                  }
+                  setChatInitialPeer(peer);
+                  setChatInitialDraft(prefillText || null);
+                  setChatOpen(true);
+                }}
                 onGiftCelebration={({ gift, sender, recipientName, note }) => {
                   setActiveGiftCelebration({
                     id: `gift-store-${Date.now()}`,
@@ -2678,6 +2531,7 @@ export default function App() {
                   loadOwnerPanelState();
                   setOwnerPanelOpen(true);
                 }}
+                onLogout={handleLogout}
                 onRequireTelegram={requireTelegramToast}
                 onPostCreatedOrReposted={(newPost) => {
                   if (newPost?.original_post_id) {

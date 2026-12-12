@@ -4,11 +4,13 @@ import {
   ArrowLeft,
   ArrowRight,
   ArrowUp,
+  AtSign,
   Ban,
   Check,
   ChevronLeft,
   ChevronRight,
   Coins,
+  Copy,
   Crown,
   Disc3,
   Edit3,
@@ -17,7 +19,8 @@ import {
   Gift,
   ImagePlus,
   LayoutGrid,
-  Lock,
+  Loader2,
+  LogOut,
   MessageCircle,
   Move,
   Music2,
@@ -25,6 +28,7 @@ import {
   Pause,
   Pin,
   Play,
+  Plus,
   Repeat2,
   RotateCcw,
   Send,
@@ -35,10 +39,12 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import type { GiftItem, GiftRecord, Player, Post, ProfileSong } from '../types';
+import type { GiftItem, GiftRecord, Player, Post, ProfileSong, UsernameAssetListing } from '../types';
 import { api, uploadMediaFile } from '../services/api';
 import { GIFT_BY_ID, GIFT_CATALOG } from '../data/storeCatalog';
+import { syncPlayerPublicToFirestore } from '../lib/firebase';
 import { compressImageFileToDataUrl, persistProfileEditsLocally } from '../services/telegramProfile';
+import { removeBackupUsername, syncAndRecoverMyUsernames } from '../utils/usernameBackup';
 import { useBorders } from '../context/BordersContext';
 import { useKnownUsers } from '../context/KnownUsersContext';
 import { THEMES, useTheme } from '../context/ThemeContext';
@@ -54,6 +60,7 @@ import { CoinDisplay, OwnerBadge } from './PlayerBadges';
 import { PostCard } from './PostCard';
 import { RichCaption } from './RichCaption';
 import { SendGiftModal } from './SendGiftModal';
+import { SendUsernameModal } from './SendUsernameModal';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const profileCache = new Map<string, Player>();
@@ -83,7 +90,7 @@ interface ProfileViewProps {
   onCurrentUserUpdated: (updated: Player) => void;
   onOwnerUnfollowed?: () => void;
   onOpenComments: (post: Post) => void;
-  onOpenStore?: (subTab?: 'border' | 'gift' | 'coin') => void;
+  onOpenStore?: (subTab?: 'border' | 'gift' | 'coin' | 'username') => void;
   onGiftCelebration?: (data: {
     gift: GiftItem;
     sender: Player;
@@ -92,6 +99,7 @@ interface ProfileViewProps {
   }) => void;
   onOpenTransferCoin?: (initialRecipient?: Player | null) => void;
   onOpenOwnerPanel?: () => void;
+  onLogout?: () => void;
   onRequireTelegram?: () => void;
   onPostCreatedOrReposted?: (post: Post) => void;
   onPostDeleted?: (postId: string) => void;
@@ -117,6 +125,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   onGiftCelebration,
   onOpenTransferCoin,
   onOpenOwnerPanel,
+  onLogout,
   onRequireTelegram,
   onPostCreatedOrReposted,
   onPostDeleted,
@@ -175,6 +184,24 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [editNotice, setEditNotice] = useState<string | null>(null);
   const [savingEdit, setSavingEdit] = useState(false);
+  const [myUsernames, setMyUsernames] = useState<UsernameAssetListing[]>([]);
+  const [loadingMyUsernames, setLoadingMyUsernames] = useState(false);
+  const [newHandleInput, setNewHandleInput] = useState('');
+  const [addingHandleBusy, setAddingHandleBusy] = useState(false);
+  const [handleCheck, setHandleCheck] = useState<{
+    checking: boolean;
+    available: boolean;
+    reason: string;
+  } | null>(null);
+  const [switchingAssetId, setSwitchingAssetId] = useState<string | null>(null);
+  const [deletingAssetId, setDeletingAssetId] = useState<string | null>(null);
+  const [fragmentInspectHandle, setFragmentInspectHandle] = useState<string | null>(null);
+  const [fragmentCopiedHandle, setFragmentCopiedHandle] = useState<string | null>(null);
+  const [fragmentToast, setFragmentToast] = useState<string | null>(null);
+  const [sendUsernameModalOpen, setSendUsernameModalOpen] = useState(false);
+  const [sendUsernameInitialHandle, setSendUsernameInitialHandle] = useState<string | null>(null);
+  const [sendUsernameToSelfFlow, setSendUsernameToSelfFlow] = useState(false);
+  const [equippingFragmentHandle, setEquippingFragmentHandle] = useState(false);
 
   const [blockedModalOpen, setBlockedModalOpen] = useState(false);
   const [blockedList, setBlockedList] = useState<Player[]>([]);
@@ -907,6 +934,206 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     }
   };
 
+  const loadMyUsernamesForEdit = async () => {
+    if (currentUser.is_guest) return;
+    setLoadingMyUsernames(true);
+    try {
+      const res = await api.getUsernameMarket();
+      const rawMine = Array.isArray(res.myUsernames) ? res.myUsernames : [];
+      const syncedMine = await syncAndRecoverMyUsernames(currentUser.id, rawMine);
+      setMyUsernames(syncedMine);
+    } catch {
+      // ignore transient error
+    } finally {
+      setLoadingMyUsernames(false);
+    }
+  };
+
+  useEffect(() => {
+    if (editOpen && !currentUser.is_guest) {
+      void loadMyUsernamesForEdit();
+    } else if (!editOpen) {
+      setNewHandleInput('');
+      setHandleCheck(null);
+    }
+  }, [editOpen, currentUser.is_guest]);
+
+  useEffect(() => {
+    if (!editOpen || currentUser.is_guest) return;
+    const clean = newHandleInput
+      .trim()
+      .replace(/^@+/, '')
+      .replace(/[^a-zA-Z0-9_]/g, '')
+      .toLowerCase();
+    if (!clean) {
+      setHandleCheck(null);
+      return;
+    }
+    if (clean.length < 3) {
+      setHandleCheck({
+        checking: false,
+        available: false,
+        reason: 'Minimal 3 karakter (huruf, angka, atau _)',
+      });
+      return;
+    }
+    let cancelled = false;
+    setHandleCheck({ checking: true, available: false, reason: 'Mengecek ketersediaan...' });
+    const timer = window.setTimeout(async () => {
+      try {
+        const res = await api.checkUsernameAvailability(clean);
+        if (cancelled) return;
+        setHandleCheck({
+          checking: false,
+          available: res.available,
+          reason: res.reason,
+        });
+      } catch {
+        if (!cancelled) setHandleCheck(null);
+      }
+    }, 260);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [editOpen, newHandleInput, currentUser.is_guest]);
+
+  const handleAddCollectibleUsername = async (equipToo: boolean) => {
+    if (currentUser.is_guest || addingHandleBusy) return;
+    const clean = newHandleInput
+      .trim()
+      .replace(/^@+/, '')
+      .replace(/[^a-zA-Z0-9_]/g, '')
+      .toLowerCase()
+      .slice(0, 30);
+    if (clean.length < 3) {
+      setEditNotice('Username baru minimal 3 karakter (huruf, angka, atau _)');
+      return;
+    }
+    setAddingHandleBusy(true);
+    setEditNotice(null);
+    try {
+      const res = await api.addUsername({ username: clean, equip: equipToo });
+      setNewHandleInput('');
+      setHandleCheck(null);
+      if (equipToo && res.player) {
+        const updatedPlayer: Player = {
+          ...res.player,
+          has_telegram_username: res.player.has_telegram_username ?? displayProfile?.has_telegram_username,
+        };
+        setEditUsername(updatedPlayer.username);
+        setProfile(updatedPlayer);
+        onCurrentUserUpdated(updatedPlayer);
+        persistProfileEditsLocally({
+          player: updatedPlayer,
+          username: updatedPlayer.username,
+        });
+        void syncPlayerPublicToFirestore({
+          username: updatedPlayer.username,
+          displayName: updatedPlayer.name,
+        });
+      }
+      await loadMyUsernamesForEdit();
+      setEditNotice(
+        equipToo
+          ? `Username @${res.asset?.username || clean} ditambahkan & langsung aktif dipakai!`
+          : `Username @${res.asset?.username || clean} ditambahkan ke koleksimu!`
+      );
+    } catch (err: any) {
+      setEditNotice(err?.message || 'Gagal menambahkan username');
+    } finally {
+      setAddingHandleBusy(false);
+    }
+  };
+
+  const handleEquipCollectibleUsername = async (asset: UsernameAssetListing) => {
+    if (currentUser.is_guest || switchingAssetId) return;
+    setSwitchingAssetId(asset.id);
+    setEditNotice(null);
+    try {
+      const res = await api.equipUsername({ asset_id: asset.id });
+      const updatedPlayer: Player = {
+        ...currentUser,
+        ...res.player,
+        username: res.username,
+      };
+      setEditUsername(res.username);
+      setProfile(updatedPlayer);
+      onCurrentUserUpdated(updatedPlayer);
+      persistProfileEditsLocally({
+        player: updatedPlayer,
+        username: res.username,
+      });
+      void syncPlayerPublicToFirestore({
+        username: updatedPlayer.username,
+        displayName: updatedPlayer.name,
+      });
+      await loadMyUsernamesForEdit();
+      setEditNotice(`Username aktif diganti ke @${res.username}`);
+    } catch (err: any) {
+      setEditNotice(err?.message || 'Gagal mengganti username');
+    } finally {
+      setSwitchingAssetId(null);
+    }
+  };
+
+  const handleDeleteCollectibleUsername = async (asset: UsernameAssetListing) => {
+    if (currentUser.is_guest || deletingAssetId) return;
+    setDeletingAssetId(asset.id);
+    setEditNotice(null);
+    try {
+      await api.deleteUsername(asset.id);
+      removeBackupUsername(currentUser.id, asset.username);
+      await loadMyUsernamesForEdit();
+      void loadProfileData(true);
+      setEditNotice(`@${asset.username} dihapus dari daftar`);
+    } catch (err: any) {
+      setEditNotice(err?.message || 'Gagal menghapus username');
+    } finally {
+      setDeletingAssetId(null);
+    }
+  };
+
+  const showFragmentToast = (msg: string) => {
+    setFragmentToast(msg);
+    window.setTimeout(() => {
+      setFragmentToast((prev) => (prev === msg ? null : prev));
+    }, 2800);
+  };
+
+  const handleEquipFragmentHandle = async (rawHandle: string) => {
+    if (!isMe || currentUser.is_guest || equippingFragmentHandle) return;
+    const clean = rawHandle.trim().replace(/^@+/, '');
+    if (!clean) return;
+    setEquippingFragmentHandle(true);
+    try {
+      const res = await api.equipUsername({ username: clean });
+      const updatedPlayer: Player = {
+        ...currentUser,
+        ...res.player,
+        username: res.username,
+      };
+      profileCache.set(cacheKey, updatedPlayer);
+      setProfile(updatedPlayer);
+      onCurrentUserUpdated(updatedPlayer);
+      persistProfileEditsLocally({
+        player: updatedPlayer,
+        username: res.username,
+      });
+      void syncPlayerPublicToFirestore({
+        username: updatedPlayer.username,
+        displayName: updatedPlayer.name,
+      });
+      setFragmentInspectHandle(null);
+      void loadProfileData(true);
+      showFragmentToast(`Username aktif diganti ke @${res.username}`);
+    } catch (err: any) {
+      showFragmentToast(err?.message || 'Gagal memasang username');
+    } finally {
+      setEquippingFragmentHandle(false);
+    }
+  };
+
   const handleSaveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleanedName = editName.trim().slice(0, 20);
@@ -937,16 +1164,21 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       return;
     }
 
-    const canEditUsername = displayProfile?.has_telegram_username === false;
+    const canEditPrimaryHandle =
+      displayProfile?.has_telegram_username === false ||
+      displayProfile?.auth_source === 'web' ||
+      Boolean(currentUser.is_owner);
     let cleanedUsername: string | undefined;
-    if (canEditUsername) {
-      cleanedUsername = editUsername
+    if (canEditPrimaryHandle && editUsername.trim()) {
+      const candidate = editUsername
         .trim()
-        .replace(/^@/, '')
+        .replace(/^@+/, '')
         .replace(/[^a-zA-Z0-9_]/g, '')
         .toLowerCase()
-        .slice(0, 20);
-      if (cleanedUsername.length < 3) {
+        .slice(0, 30);
+      if (candidate.length >= 3 && candidate !== (displayProfile?.username || '').toLowerCase()) {
+        cleanedUsername = candidate;
+      } else if (candidate.length > 0 && candidate.length < 3) {
         setEditNotice('Username minimal 3 karakter (huruf, angka, atau _)');
         return;
       }
@@ -975,6 +1207,10 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         markAvatarEdited:
           (editAvatar || null) !== (displayProfile?.telegram_avatar_url || null) &&
           (editAvatar || null) !== (displayProfile?.avatar_url || null),
+      });
+      void syncPlayerPublicToFirestore({
+        username: updatedPlayer.username,
+        displayName: updatedPlayer.name,
       });
       setProfile(updatedPlayer);
       onCurrentUserUpdated(updatedPlayer);
@@ -1230,6 +1466,67 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             />
           )}
 
+          {/* Telegram Fragment-Style Username Block (@utama + juga @a, @b, ... + QR) */}
+          {!isBlockedByTarget &&
+            !displayProfile.is_guest &&
+            displayProfile.username &&
+            displayProfile.username !== '-' && (() => {
+              const telegramBlue = theme.isLight ? '#0284C7' : '#5CA9F8';
+              const activeClean = displayProfile.username.trim().replace(/^@+/, '');
+              const sourceHandles =
+                Array.isArray(displayProfile.collectible_usernames) &&
+                displayProfile.collectible_usernames.length > 0
+                  ? displayProfile.collectible_usernames
+                  : isMe && myUsernames.length > 0
+                    ? [activeClean, ...myUsernames.map((u) => u.username)]
+                    : [activeClean];
+              const seenHandles = new Set<string>([activeClean.toLowerCase()]);
+              const extraHandles: string[] = [];
+              for (const rawH of sourceHandles) {
+                const h = String(rawH || '').trim().replace(/^@+/, '');
+                if (!h || h === '-' || /^tg_\d+$/.test(h)) continue;
+                const lower = h.toLowerCase();
+                if (seenHandles.has(lower)) continue;
+                seenHandles.add(lower);
+                extraHandles.push(h);
+              }
+
+              return (
+                <div className="mt-2.5 p-3 rounded-[18px] nz-card-soft">
+                  <div className="min-w-0">
+                    <button
+                      type="button"
+                      onClick={() => setFragmentInspectHandle(activeClean)}
+                      className="text-left text-[15px] font-semibold tracking-tight hover:underline focus:outline-none truncate max-w-full block"
+                      style={{ color: telegramBlue }}
+                    >
+                      @{activeClean}
+                    </button>
+                    {extraHandles.length > 0 && (
+                      <p className="mt-0.5 text-[12.5px] leading-[1.48] break-words">
+                        <span style={{ color: 'var(--nz-text-muted)' }}>juga </span>
+                        {extraHandles.map((handle, idx) => (
+                          <React.Fragment key={handle.toLowerCase()}>
+                            {idx > 0 && (
+                              <span style={{ color: 'var(--nz-text-muted)' }}>, </span>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => setFragmentInspectHandle(handle)}
+                              className="inline font-medium hover:underline cursor-pointer focus:outline-none"
+                              style={{ color: telegramBlue }}
+                            >
+                              @{handle}
+                            </button>
+                          </React.Fragment>
+                        ))}
+                      </p>
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
+
           {!isBlockedByTarget && displayProfile.profile_song?.song_url && (() => {
             const pSong = displayProfile.profile_song!;
             const songKey = `profile:${displayProfile.id}`;
@@ -1396,6 +1693,25 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 </button>
               )}
 
+              {!displayProfile.is_guest && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSendUsernameInitialHandle(null);
+                    setSendUsernameToSelfFlow(true);
+                    setSendUsernameModalOpen(true);
+                  }}
+                  className="h-9.5 px-4 rounded-full nz-btn-3d-soft text-[12px] font-bold flex items-center gap-1.5"
+                  style={{
+                    borderColor: 'rgba(56, 189, 248, 0.45)',
+                    color: '#38BDF8',
+                  }}
+                >
+                  <AtSign className="w-3.5 h-3.5" strokeWidth={2.1} />
+                  <span>Kirim Username</span>
+                </button>
+              )}
+
               {!displayProfile.is_guest && onOpenTransferCoin && (
                 <button
                   type="button"
@@ -1527,6 +1843,28 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   >
                     <Gift className="w-3.5 h-3.5" strokeWidth={2} />
                     <span>Kirim Gift</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (currentUser.is_guest) {
+                        onRequireTelegram?.();
+                        return;
+                      }
+                      setSendUsernameInitialHandle(null);
+                      setSendUsernameToSelfFlow(false);
+                      setSendUsernameModalOpen(true);
+                    }}
+                    className="h-9.5 px-4 rounded-full nz-btn-3d-soft text-[12px] font-bold flex items-center gap-1.5"
+                    style={{
+                      background: 'linear-gradient(180deg, rgba(56,189,248,0.20), rgba(56,189,248,0.10))',
+                      borderColor: 'rgba(56, 189, 248, 0.48)',
+                      color: '#38BDF8',
+                    }}
+                  >
+                    <AtSign className="w-3.5 h-3.5" strokeWidth={2.1} />
+                    <span>Kirim Username</span>
                   </button>
                 </>
               )}
@@ -2420,57 +2758,187 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               />
             </label>
 
-            {/* Username: editable jika Telegram tidak punya username, terkunci jika punya username Telegram atau mode Guest */}
-            {!displayProfile.is_guest && displayProfile.has_telegram_username === false ? (
-              <label className="flex flex-col gap-1 text-[12px]" style={{ color: 'var(--nz-text-muted)' }}>
-                <div className="flex items-center justify-between">
-                  <span>Username (Bisa Diubah)</span>
-                  <span className="tabular-nums text-[11px]">{editUsername.length}/20</span>
-                </div>
-                <div className="relative flex items-center">
-                  <span
-                    className="absolute left-3.5 text-[13px] font-semibold select-none"
-                    style={{ color: 'var(--nz-text-muted)' }}
-                  >
-                    @
+            {/* Telegram-style Multi-Username Manager (bisa tambahkan banyak username & pilih yang dipakai) */}
+            {!displayProfile.is_guest && (
+              <div className="flex flex-col gap-2 text-[12px]" style={{ color: 'var(--nz-text-muted)' }}>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold" style={{ color: 'var(--nz-text)' }}>
+                    Username (Bisa Tambah Banyak)
                   </span>
-                  <input
-                    type="text"
-                    value={editUsername}
-                    maxLength={20}
-                    onChange={(e) =>
-                      setEditUsername(
-                        e.target.value.replace(/^@/, '').replace(/[^a-zA-Z0-9_]/g, '').toLowerCase().slice(0, 20)
-                      )
-                    }
-                    placeholder="buat_username"
-                    className="w-full nz-card-soft rounded-[16px] pl-7.5 pr-3.5 py-2.5 text-[13px] focus:outline-none"
+                  {onOpenStore && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditOpen(false);
+                        onOpenStore('username');
+                      }}
+                      className="text-[11px] font-bold underline"
+                      style={{ color: 'var(--nz-accent-text)' }}
+                    >
+                      Jual di Store →
+                    </button>
+                  )}
+                </div>
+
+                {/* Owned Usernames List */}
+                <div className="flex flex-col gap-1.5">
+                  {loadingMyUsernames && myUsernames.length === 0 ? (
+                    <div className="px-3 py-2.5 rounded-[14px] nz-card-soft flex items-center gap-2 text-[11.5px]">
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <span>Memuat daftar username...</span>
+                    </div>
+                  ) : myUsernames.length > 0 ? (
+                    myUsernames.map((asset) => {
+                      const isActive =
+                        asset.is_primary_active ||
+                        asset.username.toLowerCase() === (displayProfile.username || '').toLowerCase();
+                      const busy = switchingAssetId === asset.id || deletingAssetId === asset.id;
+                      return (
+                        <div
+                          key={asset.id}
+                          className="px-3 py-2 rounded-[14px] nz-card-soft flex items-center justify-between gap-2"
+                        >
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <AtSign className="w-3.5 h-3.5 shrink-0 opacity-70" />
+                            <span
+                              className="text-[12.5px] font-bold truncate"
+                              style={{ color: 'var(--nz-text)' }}
+                            >
+                              {asset.username}
+                            </span>
+                            {isActive && (
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#30D158]/20 text-[#30D158] shrink-0">
+                                Aktif
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {!isActive && (
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => void handleEquipCollectibleUsername(asset)}
+                                className="px-2.5 h-7 rounded-full nz-btn-3d text-[11px] font-bold disabled:opacity-50"
+                                style={{ background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }}
+                              >
+                                {switchingAssetId === asset.id ? '...' : 'Pakai'}
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => {
+                                setSendUsernameInitialHandle(asset.username);
+                                setSendUsernameToSelfFlow(true);
+                                setSendUsernameModalOpen(true);
+                              }}
+                              className="px-2.5 h-7 rounded-full nz-btn-3d-soft text-[11px] font-bold text-[#38BDF8] disabled:opacity-50"
+                              title={`Kirim @${asset.username} ke teman`}
+                            >
+                              Kirim
+                            </button>
+                            {!isActive && (
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => void handleDeleteCollectibleUsername(asset)}
+                                className="w-7 h-7 rounded-full nz-btn-3d-soft flex items-center justify-center text-[#FF453A] disabled:opacity-50"
+                                aria-label={`Hapus @${asset.username}`}
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })
+                  ) : (
+                    <div className="px-3 py-2 rounded-[14px] nz-card-soft flex items-center gap-2">
+                      <AtSign className="w-3.5 h-3.5 shrink-0 opacity-70" />
+                      <span className="text-[12.5px] font-bold" style={{ color: 'var(--nz-text)' }}>
+                        {displayProfile.username || '-'}
+                      </span>
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#30D158]/20 text-[#30D158]">
+                        Aktif
+                      </span>
+                    </div>
+                  )}
+                </div>
+
+                {/* Add New Username Row */}
+                <div className="flex items-center gap-1.5">
+                  <div className="relative flex-1 flex items-center">
+                    <span
+                      className="absolute left-3 text-[13px] font-semibold select-none"
+                      style={{ color: 'var(--nz-text-muted)' }}
+                    >
+                      @
+                    </span>
+                    <input
+                      type="text"
+                      value={newHandleInput}
+                      maxLength={30}
+                      autoCapitalize="none"
+                      autoCorrect="off"
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          void handleAddCollectibleUsername(true);
+                        }
+                      }}
+                      onChange={(e) =>
+                        setNewHandleInput(
+                          e.target.value.replace(/^@+/, '').replace(/[^a-zA-Z0-9_]/g, '').toLowerCase().slice(0, 30)
+                        )
+                      }
+                      placeholder="ketik username baru..."
+                      className="w-full h-10 nz-card-soft rounded-[14px] pl-7 pr-3 text-[12.5px] font-semibold focus:outline-none"
+                      style={{ color: 'var(--nz-text)' }}
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    disabled={addingHandleBusy || newHandleInput.trim().length < 3}
+                    onClick={() => void handleAddCollectibleUsername(false)}
+                    className="h-10 px-3 rounded-[14px] nz-btn-3d-soft text-[11.5px] font-bold inline-flex items-center gap-1 shrink-0 disabled:opacity-45"
+                    style={{ color: 'var(--nz-text)' }}
+                    title="Tambah ke koleksi"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Tambah</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={addingHandleBusy || newHandleInput.trim().length < 3}
+                    onClick={() => void handleAddCollectibleUsername(true)}
+                    className="h-10 px-3 rounded-[14px] nz-btn-3d text-[11.5px] font-bold inline-flex items-center gap-1 shrink-0 disabled:opacity-45"
+                    style={{ background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }}
+                    title="Tambah & langsung pakai"
+                  >
+                    {addingHandleBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
+                    <span>Pakai</span>
+                  </button>
+                </div>
+
+                {handleCheck && (
+                  <p
+                    className="text-[11px] leading-snug"
                     style={{
-                      color: 'var(--nz-text)',
+                      color: handleCheck.checking
+                        ? 'var(--nz-text-muted)'
+                        : handleCheck.available
+                          ? '#30D158'
+                          : '#FF453A',
                     }}
-                  />
-                </div>
+                  >
+                    {handleCheck.reason}
+                  </p>
+                )}
+
                 <p className="text-[11px] leading-snug" style={{ color: 'var(--nz-text-muted)' }}>
-                  Akun Telegram kamu belum punya username. Kamu bebas pasang atau ubah username sendiri di sini (3–20 huruf, angka, atau _).
-                </p>
-              </label>
-            ) : (
-              <div className="flex flex-col gap-1 text-[12px]" style={{ color: 'var(--nz-text-muted)' }}>
-                <span>Username Telegram</span>
-                <div className="relative flex items-center">
-                  <input
-                    type="text"
-                    value={displayProfile.is_guest || displayProfile.username === '-' ? '-' : `@${displayProfile.username}`}
-                    disabled
-                    readOnly
-                    aria-label="Username Telegram (tidak dapat diubah)"
-                    className="w-full border rounded-[16px] pl-3.5 pr-9 py-2.5 text-[13px] bg-[#27272A]/40 text-[#9CA3AF] cursor-not-allowed opacity-80 select-none"
-                    style={{ borderColor: 'var(--nz-border)' }}
-                  />
-                  <Lock className="w-4 h-4 text-[#9CA3AF] absolute right-3 pointer-events-none" strokeWidth={1.75} />
-                </div>
-                <p className="text-[11px] leading-snug text-[#9CA3AF]">
-                  Username mengikuti akun Telegram, tidak bisa diubah
+                  {currentUser.is_owner
+                    ? 'Mode Owner: bebas tambah & pakai username apa pun meski sudah dipakai akun lain.'
+                    : 'Ketik username baru lalu tekan Tambah (untuk disimpan/dijual) atau Pakai (langsung aktif di profil).'}
                 </p>
               </div>
             )}
@@ -2857,6 +3325,25 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                       </span>
                     </div>
                     <ChevronRight className="w-4 h-4 shrink-0" style={{ color: 'var(--nz-text-muted)' }} />
+                  </button>
+                )}
+
+                {isMe && onLogout && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSettingsOpen(false);
+                      onLogout();
+                    }}
+                    className="w-full h-11.5 px-4 rounded-[18px] nz-card-soft flex items-center justify-between gap-2 hover:opacity-90 nz-press"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <LogOut className="w-4 h-4 shrink-0 text-[#FF453A]" strokeWidth={1.8} />
+                      <span className="text-[13px] font-semibold truncate text-[#FF453A]">
+                        {displayProfile.is_guest ? 'Masuk / Ganti Akun' : 'Keluar / Ganti Akun'}
+                      </span>
+                    </div>
+                    <ChevronRight className="w-4 h-4 shrink-0 text-[#FF453A]" />
                   </button>
                 )}
               </div>
@@ -3320,6 +3807,169 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           }
         }}
       />
+
+      {/* Telegram Fragment Username Detail Sheet */}
+      {fragmentInspectHandle && (() => {
+        const cleanHandle = fragmentInspectHandle.trim().replace(/^@+/, '');
+        const isCurrentlyActive =
+          cleanHandle.toLowerCase() === (displayProfile.username || '').trim().replace(/^@+/, '').toLowerCase();
+        const telegramBlue = theme.isLight ? '#0284C7' : '#5CA9F8';
+
+        return (
+          <div
+            className="fixed inset-0 z-[65] bg-black/75 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4"
+            onClick={() => setFragmentInspectHandle(null)}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-[390px] nz-surface-card rounded-t-[28px] sm:rounded-[28px] p-5 flex flex-col items-center text-center gap-3.5 nz-sheet-enter"
+            >
+              <div className="w-full flex items-center justify-between">
+                <span className="text-[11.5px] font-bold uppercase tracking-wide" style={{ color: 'var(--nz-text-muted)' }}>
+                  Username Koleksi
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setFragmentInspectHandle(null)}
+                  className="w-9 h-9 rounded-full nz-btn-3d-soft flex items-center justify-center"
+                  style={{ color: 'var(--nz-text-muted)' }}
+                  aria-label="Tutup"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div>
+                <div className="font-display text-[22px] font-extrabold tracking-tight" style={{ color: telegramBlue }}>
+                  @{cleanHandle}
+                </div>
+                <p className="text-[12px] mt-0.5" style={{ color: 'var(--nz-text-muted)' }}>
+                  {isCurrentlyActive
+                    ? `Username utama milik ${displayProfile.name}`
+                    : `Username koleksi milik ${displayProfile.name}`}
+                </p>
+              </div>
+
+              <div className="w-full flex flex-col gap-2 pt-1">
+                {isMe && !displayProfile.is_guest && !isCurrentlyActive && (
+                  <button
+                    type="button"
+                    disabled={equippingFragmentHandle}
+                    onClick={() => void handleEquipFragmentHandle(cleanHandle)}
+                    className="w-full h-11 rounded-full nz-btn-3d text-[13px] font-bold flex items-center justify-center gap-1.5 disabled:opacity-50"
+                    style={{ background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }}
+                  >
+                    {equippingFragmentHandle ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <Check className="w-4 h-4" />
+                    )}
+                    <span>Pakai di Profil Sekarang</span>
+                  </button>
+                )}
+
+                {isMe && !displayProfile.is_guest && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFragmentInspectHandle(null);
+                      setSendUsernameInitialHandle(cleanHandle);
+                      setSendUsernameToSelfFlow(true);
+                      setSendUsernameModalOpen(true);
+                    }}
+                    className="w-full h-11 rounded-full nz-btn-3d-soft text-[13px] font-bold flex items-center justify-center gap-1.5"
+                    style={{ color: telegramBlue }}
+                  >
+                    <Send className="w-4 h-4" />
+                    <span>Kirim Username ke Temen</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(`@${cleanHandle}`).catch(() => {});
+                    setFragmentCopiedHandle(cleanHandle);
+                    setTimeout(() => {
+                      setFragmentCopiedHandle((prev) => (prev === cleanHandle ? null : prev));
+                    }, 1800);
+                  }}
+                  className="w-full h-11 rounded-full nz-btn-3d-soft text-[13px] font-semibold flex items-center justify-center gap-1.5"
+                  style={{ color: 'var(--nz-text)' }}
+                >
+                  {fragmentCopiedHandle === cleanHandle ? (
+                    <>
+                      <Check className="w-4 h-4 text-[#30D158]" />
+                      <span className="text-[#30D158]">@{cleanHandle} Disalin!</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-4 h-4" />
+                      <span>Salin @{cleanHandle}</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* Send Username to Friend Modal */}
+      {sendUsernameModalOpen && (
+        <SendUsernameModal
+          currentUser={currentUser}
+          allPlayers={knownPlayers}
+          initialRecipient={sendUsernameToSelfFlow || isMe ? null : displayProfile}
+          initialUsername={sendUsernameInitialHandle}
+          onClose={() => {
+            setSendUsernameModalOpen(false);
+            setSendUsernameInitialHandle(null);
+          }}
+          onCurrentUserUpdated={(updated) => {
+            onCurrentUserUpdated(updated);
+            if (isMe) {
+              setProfile(updated);
+            }
+          }}
+          onUsernameSent={(res) => {
+            setSendUsernameModalOpen(false);
+            setSendUsernameInitialHandle(null);
+            if (res.toPlayer) {
+              registerPlayers([res.toPlayer]);
+            }
+            if (!isMe && res.toPlayer?.id === displayProfile.id) {
+              setProfile((prev) =>
+                prev
+                  ? {
+                      ...prev,
+                      username: res.toPlayer.username || res.username,
+                      collectible_usernames: res.toPlayer.collectible_usernames || prev.collectible_usernames,
+                    }
+                  : prev
+              );
+              profileCache.set(res.username.toLowerCase(), res.toPlayer);
+              onOpenProfile(res.toPlayer.username || res.username);
+            }
+            if (editOpen) {
+              void loadMyUsernamesForEdit();
+            }
+            void loadProfileData(true);
+            showFragmentToast(
+              `@${res.username} terkirim & langsung terpasang di profil @${res.toPlayer?.username || res.username}!`
+            );
+          }}
+        />
+      )}
+
+      {fragmentToast && (
+        <div
+          className="fixed bottom-20 left-1/2 -translate-x-1/2 z-[80] px-4 py-2.5 rounded-full nz-glass-bar border text-[12.5px] font-semibold shadow-lg text-center max-w-[90vw]"
+          style={{ borderColor: 'var(--nz-border)', color: 'var(--nz-text)' }}
+        >
+          {fragmentToast}
+        </div>
+      )}
     </div>
   );
 };

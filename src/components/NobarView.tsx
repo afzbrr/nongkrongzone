@@ -288,8 +288,6 @@ export const NobarView: React.FC<NobarViewProps> = ({
   const [isScrubbing, setIsScrubbing] = useState(false);
   const [scrubValue, setScrubValue] = useState(0);
 
-  const supabaseClientRef = useRef<any>(null);
-  const realtimeChannelRef = useRef<any>(null);
   const seenSupportIdsRef = useRef<Set<string>>(new Set());
   const presenceViewersRef = useRef<Player[]>([]);
   const lastHostTickPosRef = useRef<{ ts: number; pos: number } | null>(null);
@@ -397,14 +395,8 @@ export const NobarView: React.FC<NobarViewProps> = ({
     return Math.max(0, base + elapsedSec * rate);
   }, []);
 
-  const broadcastRoomRealtime = useCallback((event: string, payload: unknown) => {
-    const ch = realtimeChannelRef.current;
-    if (!ch) return;
-    try {
-      void ch.send({ type: 'broadcast', event, payload });
-    } catch {
-      // ignore realtime broadcast errors
-    }
+  const broadcastRoomRealtime = useCallback((_event: string, _payload: unknown) => {
+    // Handled via server WebSocket broadcasts
   }, []);
 
   const mergeViewersWithPresence = useCallback(
@@ -651,196 +643,6 @@ export const NobarView: React.FC<NobarViewProps> = ({
       sendWsEvent('nobar:unsubscribe', { room_id: activeRoomId });
     };
   }, [activeRoomId, sendWsEvent]);
-
-  // Direct Supabase Realtime Channel (Broadcast + Presence) per active Nobar room
-  useEffect(() => {
-    if (!activeRoomId) {
-      presenceViewersRef.current = [];
-      return;
-    }
-    let cancelled = false;
-    let roomChannel: any = null;
-
-    (async () => {
-      try {
-        const cfg = await api.getRealtimeConfig();
-        if (cancelled || !cfg.enabled || !cfg.url || !cfg.anonKey) return;
-        let sbClient = supabaseClientRef.current;
-        if (!sbClient) {
-          const { createClient } = await import('@supabase/supabase-js');
-          if (cancelled) return;
-          sbClient = createClient(cfg.url, cfg.anonKey, {
-            auth: { persistSession: false, autoRefreshToken: false },
-          });
-          supabaseClientRef.current = sbClient;
-        }
-
-        const ch = sbClient.channel(`nobar-room-${activeRoomId}`, {
-          config: {
-            broadcast: { self: false },
-            presence: { key: currentUser.id },
-          },
-        });
-        roomChannel = ch;
-        realtimeChannelRef.current = ch;
-
-        ch.on('broadcast', { event: 'nobar:sync' }, ({ payload }: { payload: any }) => {
-          if (cancelled || !payload?.room || payload.room.id !== activeRoomId) return;
-          updateClockOffset(payload.server_now_ms);
-          const syncedRoom = payload.room as NobarRoom;
-          lastSyncRoomRef.current = syncedRoom;
-          setActiveRoom((prev) => {
-            if (!prev) return syncedRoom;
-            const { viewers, viewer_count } = mergeViewersWithPresence(
-              syncedRoom.viewers || prev.viewers,
-              syncedRoom.viewer_count || prev.viewer_count
-            );
-            return { ...prev, ...syncedRoom, viewers, viewer_count };
-          });
-          const shouldForceSeek =
-            payload.action === 'seek' ||
-            payload.action === 'subscribe' ||
-            payload.action === 'change_video' ||
-            payload.actor_id !== currentUser.id;
-          applyRoomStateToPlayer(syncedRoom, shouldForceSeek);
-        })
-          .on('broadcast', { event: 'nobar:message:new' }, ({ payload }: { payload: any }) => {
-            if (cancelled || payload?.room_id !== activeRoomId || !payload?.message) return;
-            const incoming = payload.message as NobarChatMessage;
-            setMessages((prev) =>
-              prev.some((m) => m.id === incoming.id) ? prev : [...prev, incoming]
-            );
-          })
-          .on('broadcast', { event: 'nobar:message:updated' }, ({ payload }: { payload: any }) => {
-            if (cancelled || payload?.room_id !== activeRoomId || !payload?.message) return;
-            const updated = payload.message as NobarChatMessage;
-            setMessages((prev) => prev.map((m) => (m.id === updated.id ? updated : m)));
-          })
-          .on('broadcast', { event: 'nobar:message:deleted' }, ({ payload }: { payload: any }) => {
-            if (cancelled || payload?.room_id !== activeRoomId || !payload?.message_id) return;
-            setMessages((prev) => prev.filter((m) => m.id !== payload.message_id));
-          })
-          .on('broadcast', { event: 'nobar:typing' }, ({ payload }: { payload: any }) => {
-            if (cancelled || payload?.room_id !== activeRoomId) return;
-            const senderId = String(payload.sender_id || '');
-            if (!senderId || senderId === currentUser.id) return;
-            const senderName = String(payload.sender_name || 'Penonton');
-            const oldTimer = typingTimersRef.current.get(senderId);
-            if (oldTimer) clearTimeout(oldTimer);
-            if (payload.is_typing) {
-              setTypingUsers((prev) => {
-                const next = new Map(prev);
-                next.set(senderId, senderName);
-                return next;
-              });
-              const t = setTimeout(() => {
-                setTypingUsers((prev) => {
-                  const next = new Map(prev);
-                  next.delete(senderId);
-                  return next;
-                });
-              }, 3200);
-              typingTimersRef.current.set(senderId, t);
-            } else {
-              setTypingUsers((prev) => {
-                const next = new Map(prev);
-                next.delete(senderId);
-                return next;
-              });
-            }
-          })
-          .on('broadcast', { event: 'nobar:support_alert' }, ({ payload }: { payload: any }) => {
-            if (cancelled || payload?.room_id !== activeRoomId) return;
-            triggerSupportCelebration(payload as NobarSupportAlert);
-          })
-          .on('broadcast', { event: 'nobar:closed' }, ({ payload }: { payload: any }) => {
-            if (cancelled || payload?.room_id !== activeRoomId) return;
-            setRoomClosedNotice('Room Nobar ini telah ditutup oleh host.');
-            setTimeout(() => {
-              setActiveRoom(null);
-              setMessages([]);
-              loadLobbyRooms(false);
-            }, 1800);
-          })
-          .on('presence', { event: 'sync' }, () => {
-            if (cancelled) return;
-            const state = ch.presenceState() as Record<string, any[]>;
-            const list: Player[] = [];
-            for (const entries of Object.values(state || {})) {
-              const first = Array.isArray(entries) ? entries[0] : null;
-              if (first?.id) {
-                list.push({
-                  id: String(first.id),
-                  telegram_id: null,
-                  name: String(first.name || 'Penonton'),
-                  username: String(first.username || 'user'),
-                  avatar_url: first.avatar_url || null,
-                  bio: null,
-                  coins: 0,
-                  is_owner: Boolean(first.is_owner),
-                  is_banned: false,
-                  border_id: first.border_id || null,
-                  created_at: new Date().toISOString(),
-                });
-              }
-            }
-            presenceViewersRef.current = list;
-            setActiveRoom((prev) => {
-              if (!prev) return prev;
-              const { viewers, viewer_count } = mergeViewersWithPresence(prev.viewers, prev.viewer_count);
-              return { ...prev, viewers, viewer_count };
-            });
-          });
-
-        ch.subscribe(async (status: string) => {
-          if (status === 'SUBSCRIBED' && !cancelled) {
-            try {
-              await ch.track({
-                id: currentUser.id,
-                name: currentUser.name,
-                username: currentUser.username,
-                avatar_url: currentUser.avatar_url,
-                border_id: currentUser.border_id,
-                is_owner: currentUser.is_owner,
-              });
-            } catch {
-              // ignore presence track error
-            }
-          }
-        });
-      } catch {
-        // Non-fatal; WS + HTTP polling remain active
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-      presenceViewersRef.current = [];
-      if (realtimeChannelRef.current === roomChannel) {
-        realtimeChannelRef.current = null;
-      }
-      if (roomChannel && supabaseClientRef.current) {
-        try {
-          supabaseClientRef.current.removeChannel(roomChannel);
-        } catch {
-          // ignore
-        }
-      }
-    };
-  }, [
-    activeRoomId,
-    applyRoomStateToPlayer,
-    currentUser.avatar_url,
-    currentUser.border_id,
-    currentUser.id,
-    currentUser.is_owner,
-    currentUser.name,
-    currentUser.username,
-    loadLobbyRooms,
-    mergeViewersWithPresence,
-    triggerSupportCelebration,
-    updateClockOffset,
-  ]);
 
   // Guaranteed HTTP Fallback Sync Loop (every 2s) so chat, viewers, playback, & gifts ALWAYS sync across phones/instances
   useEffect(() => {
