@@ -6,6 +6,7 @@ export interface BackupUsernameEntry {
   is_listed: boolean;
   price_idr: number;
   is_primary_active: boolean;
+  sort_order?: number;
 }
 
 export interface AccountBackupSnapshot {
@@ -45,7 +46,7 @@ function normalizeHandle(raw: unknown): string {
     .replace(/[^a-zA-Z0-9_]/g, '')
     .toLowerCase()
     .slice(0, 30);
-  if (!cleaned || cleaned === '-' || cleaned === 'user' || cleaned === 'guest' || /^tg_\d+$/.test(cleaned)) {
+  if (!cleaned || cleaned === '-' || cleaned === 'guest' || /^tg_\d+$/.test(cleaned)) {
     return '';
   }
   return cleaned.length >= 3 ? cleaned : '';
@@ -90,11 +91,20 @@ function parseEntryArray(rawVal: unknown): BackupUsernameEntry[] {
       typeof item === 'object' && item !== null ? Math.max(0, Math.floor(Number(item.price_idr || 0))) : 0;
     const isPrimary =
       typeof item === 'object' && item !== null ? Boolean(item.is_primary_active) : false;
+    const sortOrderRaw =
+      typeof item === 'object' && item !== null && Number.isFinite(Number(item.sort_order))
+        ? Math.max(0, Math.floor(Number(item.sort_order)))
+        : 0;
     byHandle.set(clean, {
       username: clean,
       is_listed: isListed || Boolean(prev?.is_listed),
       price_idr: Math.max(priceIdr, prev?.price_idr || 0),
       is_primary_active: isPrimary || Boolean(prev?.is_primary_active),
+      ...(sortOrderRaw > 0
+        ? { sort_order: sortOrderRaw }
+        : prev?.sort_order
+          ? { sort_order: prev.sort_order }
+          : {}),
     });
   }
   return Array.from(byHandle.values());
@@ -103,6 +113,14 @@ function parseEntryArray(rawVal: unknown): BackupUsernameEntry[] {
 function openBackupIdb(): Promise<IDBDatabase | null> {
   if (typeof indexedDB === 'undefined') return Promise.resolve(null);
   return new Promise((resolve) => {
+    let settled = false;
+    const done = (db: IDBDatabase | null) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      resolve(db);
+    };
+    const timer = window.setTimeout(() => done(null), 900);
     try {
       const req = indexedDB.open(IDB_NAME, 1);
       req.onupgradeneeded = () => {
@@ -111,11 +129,11 @@ function openBackupIdb(): Promise<IDBDatabase | null> {
           db.createObjectStore(IDB_STORE);
         }
       };
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => resolve(null);
-      req.onblocked = () => resolve(null);
+      req.onsuccess = () => done(req.result);
+      req.onerror = () => done(null);
+      req.onblocked = () => done(null);
     } catch {
-      resolve(null);
+      done(null);
     }
   });
 }
@@ -124,19 +142,28 @@ async function idbGet<T = unknown>(key: string): Promise<T | null> {
   const db = await openBackupIdb();
   if (!db) return null;
   return new Promise((resolve) => {
-    try {
-      const tx = db.transaction(IDB_STORE, 'readonly');
-      const req = tx.objectStore(IDB_STORE).get(key);
-      req.onsuccess = () => resolve((req.result as T) ?? null);
-      req.onerror = () => resolve(null);
-    } catch {
-      resolve(null);
-    } finally {
+    let settled = false;
+    const done = (val: T | null) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
       try {
         db.close();
       } catch {
         // ignore
       }
+      resolve(val);
+    };
+    const timer = window.setTimeout(() => done(null), 900);
+    try {
+      const tx = db.transaction(IDB_STORE, 'readonly');
+      const req = tx.objectStore(IDB_STORE).get(key);
+      req.onsuccess = () => done((req.result as T) ?? null);
+      req.onerror = () => done(null);
+      tx.onabort = () => done(null);
+      tx.onerror = () => done(null);
+    } catch {
+      done(null);
     }
   });
 }
@@ -145,20 +172,27 @@ async function idbSet(key: string, value: unknown): Promise<void> {
   const db = await openBackupIdb();
   if (!db) return;
   await new Promise<void>((resolve) => {
-    try {
-      const tx = db.transaction(IDB_STORE, 'readwrite');
-      tx.objectStore(IDB_STORE).put(value, key);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => resolve();
-      tx.onabort = () => resolve();
-    } catch {
-      resolve();
-    } finally {
+    let settled = false;
+    const done = () => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
       try {
         db.close();
       } catch {
         // ignore
       }
+      resolve();
+    };
+    const timer = window.setTimeout(done, 900);
+    try {
+      const tx = db.transaction(IDB_STORE, 'readwrite');
+      tx.objectStore(IDB_STORE).put(value, key);
+      tx.oncomplete = done;
+      tx.onerror = done;
+      tx.onabort = done;
+    } catch {
+      done();
     }
   });
 }
@@ -304,7 +338,7 @@ export function saveBackupUsernames(
         deletedChanged = true;
       }
     }
-    if (deletedChanged) {
+    if (deletedChanged || incoming.length > 0) {
       writeDeletedTombstones(playerId, deleted, options);
     }
 
@@ -312,31 +346,33 @@ export function saveBackupUsernames(
     if (options?.replaceExplicitly) {
       finalEntries = incoming;
     } else {
-      // Non-destructive merge: keep any non-deleted backed-up handles too so transient/partial server lists NEVER erase backup
+      // Preserve incoming authoritative order first, then append any non-deleted local-only handles
       const existing = readBackupUsernames(playerId, options);
-      const map = new Map<string, BackupUsernameEntry>();
+      const existingMap = new Map<string, BackupUsernameEntry>();
       for (const e of existing) {
-        if (!deleted.has(e.username)) map.set(e.username, e);
+        if (!deleted.has(e.username)) existingMap.set(e.username, e);
       }
       const hasPrimaryIncoming = incoming.some((i) => i.is_primary_active);
+      const orderedMap = new Map<string, BackupUsernameEntry>();
       for (const item of incoming) {
-        const prev = map.get(item.username);
-        map.set(item.username, {
+        const prev = existingMap.get(item.username);
+        orderedMap.set(item.username, {
           username: item.username,
           is_listed: item.is_listed,
           price_idr: item.price_idr,
           is_primary_active: hasPrimaryIncoming ? item.is_primary_active : Boolean(prev?.is_primary_active),
+          ...(item.sort_order ? { sort_order: item.sort_order } : prev?.sort_order ? { sort_order: prev.sort_order } : {}),
         });
       }
-      if (hasPrimaryIncoming) {
-        const activeHandle = incoming.find((i) => i.is_primary_active)?.username;
-        for (const [k, v] of map.entries()) {
-          if (k !== activeHandle && v.is_primary_active) {
-            map.set(k, { ...v, is_primary_active: false });
-          }
+      for (const [k, v] of existingMap.entries()) {
+        if (!orderedMap.has(k) && !deleted.has(k)) {
+          orderedMap.set(k, {
+            ...v,
+            is_primary_active: hasPrimaryIncoming ? false : v.is_primary_active,
+          });
         }
       }
-      finalEntries = Array.from(map.values());
+      finalEntries = Array.from(orderedMap.values());
     }
 
     for (const cid of getCandidateIds(playerId, options)) {
@@ -350,7 +386,7 @@ export function saveBackupUsernames(
 
 export function markBackupUsernameAdded(
   playerId: string | undefined | null,
-  entry: { username: string; is_listed?: boolean; price_idr?: number; is_primary_active?: boolean },
+  entry: { username: string; is_listed?: boolean; price_idr?: number; is_primary_active?: boolean; sort_order?: number },
   options?: BackupScopeOptions
 ): void {
   if (!playerId) return;
@@ -374,8 +410,13 @@ export function markBackupUsernameAdded(
     price_idr: entry.price_idr !== undefined ? Math.max(0, Math.floor(entry.price_idr)) : prev?.price_idr || 0,
     is_primary_active:
       entry.is_primary_active !== undefined ? Boolean(entry.is_primary_active) : Boolean(prev?.is_primary_active),
+    ...(entry.sort_order
+      ? { sort_order: entry.sort_order }
+      : prev?.sort_order
+        ? { sort_order: prev.sort_order }
+        : {}),
   });
-  saveBackupUsernames(playerId, Array.from(map.values()), { ...options, replaceExplicitly: true });
+  saveBackupUsernames(playerId, Array.from(map.values()), options);
 }
 
 export function removeBackupUsername(
@@ -532,14 +573,18 @@ export async function syncAndRecoverMyUsernames(
     // Merge localStorage + IndexedDB + fallbackHandles (excluding explicit deletes)
     const deleted = readDeletedTombstones(playerId, options);
     const serverMap = new Map<string, UsernameAssetListing>();
+    let deletedUpdated = false;
     for (const item of currentList) {
       const clean = normalizeHandle(item.username);
       if (clean) {
         if (deleted.delete(clean)) {
-          writeDeletedTombstones(playerId, deleted, options);
+          deletedUpdated = true;
         }
         serverMap.set(clean, item);
       }
+    }
+    if (deletedUpdated) {
+      writeDeletedTombstones(playerId, deleted, options);
     }
 
     const mergedBackupMap = new Map<string, BackupUsernameEntry>();
@@ -551,6 +596,9 @@ export async function syncAndRecoverMyUsernames(
         is_listed: entry.is_listed || Boolean(prev?.is_listed),
         price_idr: Math.max(entry.price_idr, prev?.price_idr || 0),
         is_primary_active: entry.is_primary_active || Boolean(prev?.is_primary_active),
+        ...(entry.sort_order || prev?.sort_order
+          ? { sort_order: entry.sort_order || prev?.sort_order }
+          : {}),
       });
     }
 
@@ -560,12 +608,16 @@ export async function syncAndRecoverMyUsernames(
 
     if (missing.length > 0) {
       try {
-        const res = await api.bulkRestoreUsernames({
-          items: missing,
-          restorePrimary: Boolean(backedUpPrimary),
-          restoreListingState: true,
-        });
-        const freshList = Array.isArray(res.myUsernames) && res.myUsernames.length > 0 ? res.myUsernames : currentList;
+        const res = await Promise.race([
+          api.bulkRestoreUsernames({
+            items: missing,
+            restorePrimary: Boolean(backedUpPrimary),
+            restoreListingState: true,
+          }),
+          new Promise<null>((resolve) => setTimeout(() => resolve(null), 5500)),
+        ]);
+        const freshList =
+          res && Array.isArray(res.myUsernames) && res.myUsernames.length > 0 ? res.myUsernames : currentList;
         // Merge safely without wiping any handles that weren't explicitly deleted
         saveBackupUsernames(playerId, freshList, options);
         return freshList;

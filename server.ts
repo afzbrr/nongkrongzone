@@ -13,9 +13,11 @@ import { type SupabaseClient } from '@supabase/supabase-js';
 import {
   checkpointSqliteDb,
   createSqliteCompatClient,
+  getNextUsernameSortOrder,
   getSqliteDb,
   migrateFromSupabaseIfConfigured,
   syncActivePlayerUsernamesToAssets,
+  syncSinglePlayerUsernameToAssets,
   syncUploadsAndMediaTable,
 } from './src/db/sqliteCompat.ts';
 
@@ -1501,7 +1503,7 @@ function sanitizeHandleInput(raw: unknown): string {
     .replace(/^@+/, '')
     .replace(/[^a-zA-Z0-9_]/g, '')
     .toLowerCase()
-    .slice(0, 20);
+    .slice(0, 30);
 }
 
 function parseTelegramUserFromInitData(initData: string): any | undefined {
@@ -3032,7 +3034,7 @@ function getOwnedCollectibleUsernames(playerId: string, activeUsername?: string 
       .prepare(
         `SELECT username FROM username_assets
          WHERE owner_id = ?
-         ORDER BY is_primary_active DESC, is_listed ASC, created_at ASC`
+         ORDER BY sort_order ASC, created_at ASC, rowid ASC`
       )
       .all(playerId) as Array<{ username?: string }>;
     for (const r of rows) pushHandle(r.username);
@@ -5845,7 +5847,13 @@ export async function createApp(): Promise<express.Express> {
             if (caps.hasTelegramAvatarCol) bgUpdate.telegram_avatar_url = fetchedUrl;
             const { data: upd } = await sb.from('players').update(bgUpdate).eq('telegram_id', tgId).select('*').maybeSingle();
             if (upd) {
-              broadcastToAll('player:updated', { player: compactPlayerForClient(normalizePlayer(upd)) });
+              const normUpd = normalizePlayer(upd);
+              broadcastToAll('player:updated', {
+                player: compactPlayerForClient({
+                  ...normUpd,
+                  collectible_usernames: getOwnedCollectibleUsernames(normUpd.id, normUpd.username),
+                }),
+              });
             }
             return fetchedUrl;
           })
@@ -5932,20 +5940,30 @@ export async function createApp(): Promise<express.Express> {
       if (rawTgUsername) {
         try {
           const sqliteDb = getSqliteDb();
-          sqliteDb
-            .prepare(
-              `INSERT OR IGNORE INTO username_assets (
-                id, username, owner_id, is_listed, price_coins, price_idr, is_primary_active, original_creator_id, created_at
-              ) VALUES (?, ?, ?, 0, 0, 0, ?, ?, ?)`
-            )
-            .run(
-              crypto.randomUUID(),
-              rawTgUsername.toLowerCase(),
-              existing.id,
-              existingCleanUsername.toLowerCase() === rawTgUsername.toLowerCase() ? 1 : 0,
-              existing.id,
-              existing.created_at || new Date().toISOString()
-            );
+          const ownedElsewhere = sqliteDb
+            .prepare('SELECT id FROM username_assets WHERE LOWER(username) = LOWER(?) AND owner_id != ? LIMIT 1')
+            .get(rawTgUsername, existing.id) as { id?: string } | undefined;
+          const alreadyOwnedHere = sqliteDb
+            .prepare('SELECT id FROM username_assets WHERE LOWER(username) = LOWER(?) AND owner_id = ? LIMIT 1')
+            .get(rawTgUsername, existing.id) as { id?: string } | undefined;
+          if (!ownedElsewhere?.id && !alreadyOwnedHere?.id) {
+            const nextOrder = getNextUsernameSortOrder(sqliteDb, existing.id);
+            sqliteDb
+              .prepare(
+                `INSERT OR IGNORE INTO username_assets (
+                  id, username, owner_id, is_listed, price_coins, price_idr, is_primary_active, original_creator_id, sort_order, created_at
+                ) VALUES (?, ?, ?, 0, 0, 0, ?, ?, ?, ?)`
+              )
+              .run(
+                crypto.randomUUID(),
+                rawTgUsername.toLowerCase(),
+                existing.id,
+                existingCleanUsername.toLowerCase() === rawTgUsername.toLowerCase() ? 1 : 0,
+                existing.id,
+                nextOrder,
+                existing.created_at || new Date().toISOString()
+              );
+          }
         } catch {
           // ignore uniqueness collision with another account
         }
@@ -6288,7 +6306,12 @@ export async function createApp(): Promise<express.Express> {
 
       const sessionToken = signSessionToken(normalizedRow.id, false, 'web');
       setSessionCookie(req, res, sessionToken);
-      broadcastToAll('player:updated', { player: compactPlayerForClient(normalizedRow) });
+      broadcastToAll('player:updated', {
+        player: compactPlayerForClient({
+          ...normalizedRow,
+          collectible_usernames: getOwnedCollectibleUsernames(normalizedRow.id, normalizedRow.username),
+        }),
+      });
 
       return res.status(201).json({
         player: compactPlayerForClient(
@@ -6457,7 +6480,9 @@ export async function createApp(): Promise<express.Express> {
     try {
       const me = await resolveViewerOrGuest(sb, req);
       const db = getSqliteDb();
-      syncActivePlayerUsernamesToAssets(db);
+      if (me?.id && !me.is_guest) {
+        syncSinglePlayerUsernameToAssets(db, me);
+      }
       await ensurePresenceCaches(sb);
 
       const listedRows = db
@@ -6517,7 +6542,7 @@ export async function createApp(): Promise<express.Express> {
               .prepare(
                 `SELECT * FROM username_assets
                  WHERE owner_id = ?
-                 ORDER BY is_primary_active DESC, is_listed DESC, created_at ASC`
+                 ORDER BY sort_order ASC, created_at ASC, rowid ASC`
               )
               .all(me.id) as any[])
           : [];
@@ -6533,6 +6558,7 @@ export async function createApp(): Promise<express.Express> {
         listed_at: r.listed_at || null,
         last_sold_at: r.last_sold_at || null,
         last_sold_price: r.last_sold_price ? Number(r.last_sold_price) : null,
+        sort_order: Number(r.sort_order || 0),
         created_at: r.created_at,
       }));
 
@@ -6580,7 +6606,7 @@ export async function createApp(): Promise<express.Express> {
       }
 
       const db = getSqliteDb();
-      syncActivePlayerUsernamesToAssets(db);
+      syncSinglePlayerUsernameToAssets(db, me);
       const nowIso = new Date().toISOString();
       const shouldEquip = Boolean(req.body?.equip);
 
@@ -6618,10 +6644,11 @@ export async function createApp(): Promise<express.Express> {
           assetRow = myExisting;
         } else {
           const newId = crypto.randomUUID();
+          const nextOrder = getNextUsernameSortOrder(db, me.id);
           db.prepare(
-            `INSERT INTO username_assets (id, username, owner_id, is_listed, price_coins, price_idr, is_primary_active, original_creator_id, created_at)
-             VALUES (?, ?, ?, 0, 0, 0, ?, ?, ?)`
-          ).run(newId, cleaned, me.id, shouldEquip ? 1 : 0, me.id, nowIso);
+            `INSERT INTO username_assets (id, username, owner_id, is_listed, price_coins, price_idr, is_primary_active, original_creator_id, sort_order, created_at)
+             VALUES (?, ?, ?, 0, 0, 0, ?, ?, ?, ?)`
+          ).run(newId, cleaned, me.id, shouldEquip ? 1 : 0, me.id, nextOrder, nowIso);
           assetRow = db.prepare('SELECT * FROM username_assets WHERE id = ? LIMIT 1').get(newId) as any;
         }
 
@@ -6684,6 +6711,7 @@ export async function createApp(): Promise<express.Express> {
           price_idr: Number(assetRow.price_idr || 0),
           is_listed: Number(assetRow.is_listed || 0) === 1,
           is_primary_active: Number(assetRow.is_primary_active || 0) === 1,
+          sort_order: Number(assetRow.sort_order || 0),
         },
         ...(updatedPlayerPayload ? { player: updatedPlayerPayload } : {}),
       });
@@ -6755,7 +6783,7 @@ export async function createApp(): Promise<express.Express> {
       }
 
       const db = getSqliteDb();
-      syncActivePlayerUsernamesToAssets(db);
+      syncSinglePlayerUsernameToAssets(db, me);
       const nowIso = new Date().toISOString();
       let restoredCount = 0;
       let skippedCount = 0;
@@ -6763,6 +6791,7 @@ export async function createApp(): Promise<express.Express> {
 
       db.exec('BEGIN IMMEDIATE');
       try {
+        let nextSortOrder = getNextUsernameSortOrder(db, me.id);
         let currentOwnedCount = Number(
           (
             db.prepare('SELECT COUNT(*) AS cnt FROM username_assets WHERE owner_id = ?').get(me.id) as
@@ -6816,8 +6845,8 @@ export async function createApp(): Promise<express.Express> {
 
           db.prepare(
             `INSERT INTO username_assets (
-              id, username, owner_id, is_listed, price_coins, price_idr, is_primary_active, original_creator_id, listed_at, created_at
-            ) VALUES (?, ?, ?, ?, 0, ?, 0, ?, ?, ?)`
+              id, username, owner_id, is_listed, price_coins, price_idr, is_primary_active, original_creator_id, listed_at, sort_order, created_at
+            ) VALUES (?, ?, ?, ?, 0, ?, 0, ?, ?, ?, ?)`
           ).run(
             crypto.randomUUID(),
             item.username,
@@ -6826,6 +6855,7 @@ export async function createApp(): Promise<express.Express> {
             item.price_idr,
             me.id,
             item.is_listed ? nowIso : null,
+            nextSortOrder++,
             nowIso
           );
           currentOwnedCount++;
@@ -6874,7 +6904,7 @@ export async function createApp(): Promise<express.Express> {
         .prepare(
           `SELECT * FROM username_assets
            WHERE owner_id = ?
-           ORDER BY is_primary_active DESC, is_listed DESC, created_at ASC`
+           ORDER BY sort_order ASC, created_at ASC, rowid ASC`
         )
         .all(me.id) as any[];
 
@@ -6889,6 +6919,7 @@ export async function createApp(): Promise<express.Express> {
         listed_at: r.listed_at || null,
         last_sold_at: r.last_sold_at || null,
         last_sold_price: r.last_sold_price ? Number(r.last_sold_price) : null,
+        sort_order: Number(r.sort_order || 0),
         created_at: r.created_at,
       }));
 
@@ -6936,6 +6967,121 @@ export async function createApp(): Promise<express.Express> {
       });
     } catch (err: any) {
       return res.status(err?.status || 500).json({ error: err?.message || 'Gagal memulihkan daftar username' });
+    }
+  });
+
+  app.post('/api/usernames/reorder', async (req: Request, res: Response) => {
+    const sb = getSupabase();
+    try {
+      const me = await ensureOwnerAndResolvePlayer(sb, req);
+      if ((me as any).is_guest) {
+        return res.status(401).json({ error: 'Silakan login terlebih dahulu' });
+      }
+      const rawIds = Array.isArray(req.body?.ordered_ids) ? req.body.ordered_ids : [];
+      const rawUsernames = Array.isArray(req.body?.ordered_usernames) ? req.body.ordered_usernames : [];
+      const db = getSqliteDb();
+      syncSinglePlayerUsernameToAssets(db, me);
+
+      const currentRows = db
+        .prepare(
+          `SELECT * FROM username_assets
+           WHERE owner_id = ?
+           ORDER BY sort_order ASC, created_at ASC, rowid ASC`
+        )
+        .all(me.id) as any[];
+
+      const byId = new Map<string, any>(currentRows.map((r) => [String(r.id), r]));
+      const byName = new Map<string, any>(
+        currentRows.map((r) => [String(r.username || '').toLowerCase(), r])
+      );
+      const orderedRows: any[] = [];
+      const seenIds = new Set<string>();
+
+      for (const idRaw of rawIds) {
+        const row = byId.get(String(idRaw || '').trim());
+        if (row && !seenIds.has(String(row.id))) {
+          seenIds.add(String(row.id));
+          orderedRows.push(row);
+        }
+      }
+      for (const nameRaw of rawUsernames) {
+        const clean = sanitizeHandleInput(String(nameRaw || ''));
+        const row = byName.get(clean);
+        if (row && !seenIds.has(String(row.id))) {
+          seenIds.add(String(row.id));
+          orderedRows.push(row);
+        }
+      }
+      for (const row of currentRows) {
+        if (!seenIds.has(String(row.id))) {
+          seenIds.add(String(row.id));
+          orderedRows.push(row);
+        }
+      }
+
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        const upd = db.prepare('UPDATE username_assets SET sort_order = ? WHERE id = ? AND owner_id = ?');
+        orderedRows.forEach((r, idx) => {
+          upd.run(idx + 1, r.id, me.id);
+        });
+        db.exec('COMMIT');
+      } catch (txErr) {
+        try {
+          db.exec('ROLLBACK');
+        } catch {
+          // ignore
+        }
+        throw txErr;
+      }
+
+      const myRows = db
+        .prepare(
+          `SELECT * FROM username_assets
+           WHERE owner_id = ?
+           ORDER BY sort_order ASC, created_at ASC, rowid ASC`
+        )
+        .all(me.id) as any[];
+      const myUsernames = myRows.map((r) => ({
+        id: String(r.id),
+        username: String(r.username),
+        owner_id: String(r.owner_id),
+        is_listed: Number(r.is_listed || 0) === 1,
+        price_idr: Number(r.price_idr || 0),
+        price_coins: Number(r.price_coins || 0),
+        is_primary_active: Number(r.is_primary_active || 0) === 1,
+        listed_at: r.listed_at || null,
+        last_sold_at: r.last_sold_at || null,
+        last_sold_price: r.last_sold_price ? Number(r.last_sold_price) : null,
+        sort_order: Number(r.sort_order || 0),
+        created_at: r.created_at,
+      }));
+
+      checkpointSqliteDb('TRUNCATE');
+      invalidatePlayerAuthCache(me.id);
+      const updatedRow = db.prepare('SELECT * FROM players WHERE id = ? LIMIT 1').get(me.id) as any;
+      const normalized = normalizePlayer(updatedRow);
+      const [enriched, ownerState] = await Promise.all([
+        enrichPlayerStats(sb, { ...normalized, _authMode: me._authMode }, me.id),
+        resolveOwnerAndFollowStatus(sb, { ...normalized, _authMode: me._authMode }),
+      ]);
+      const fullPlayer = compactPlayerForClient(
+        attachPresenceToPlayer(
+          {
+            ...enriched,
+            auth_mode: me._authMode === 'web' ? 'web' : 'telegram',
+            follows_owner: ownerState.followsOwner,
+            joined_channel: ownerState.joinedChannel,
+          },
+          normalized
+        ),
+        { includePrivate: true }
+      );
+      broadcastToAll('player:updated', { player: compactPlayerForClient(fullPlayer) });
+      broadcastToAll('username_market:updated', { action: 'reordered', owner_id: me.id });
+      return res.json({ ok: true, myUsernames, player: fullPlayer });
+    } catch (err: any) {
+      return res.status(err?.status || 500).json({ error: err?.message || 'Gagal mengatur urutan username' });
     }
   });
 
@@ -7006,7 +7152,7 @@ export async function createApp(): Promise<express.Express> {
       }
 
       const db = getSqliteDb();
-      syncActivePlayerUsernamesToAssets(db);
+      syncSinglePlayerUsernameToAssets(db, me);
       const nowIso = new Date().toISOString();
 
       const myExistingAsset = db
@@ -7054,10 +7200,11 @@ export async function createApp(): Promise<express.Express> {
 
       const assetId = crypto.randomUUID();
       const isPrimaryActive = String(me.username || '').toLowerCase() === cleaned ? 1 : 0;
+      const nextOrder = getNextUsernameSortOrder(db, me.id);
       db.prepare(
-        `INSERT INTO username_assets (id, username, owner_id, is_listed, price_coins, price_idr, is_primary_active, original_creator_id, listed_at, created_at)
-         VALUES (?, ?, ?, 1, 0, ?, ?, ?, ?, ?)`
-      ).run(assetId, cleaned, me.id, priceIdr, isPrimaryActive, me.id, nowIso, nowIso);
+        `INSERT INTO username_assets (id, username, owner_id, is_listed, price_coins, price_idr, is_primary_active, original_creator_id, listed_at, sort_order, created_at)
+         VALUES (?, ?, ?, 1, 0, ?, ?, ?, ?, ?, ?)`
+      ).run(assetId, cleaned, me.id, priceIdr, isPrimaryActive, me.id, nowIso, nextOrder, nowIso);
 
       checkpointSqliteDb('TRUNCATE');
       broadcastToAll('username_market:updated', { action: 'listed', username: cleaned });
@@ -7069,6 +7216,7 @@ export async function createApp(): Promise<express.Express> {
           price_idr: Number(createdAsset.price_idr || 0),
           is_listed: true,
           is_primary_active: Number(createdAsset.is_primary_active || 0) === 1,
+          sort_order: Number(createdAsset.sort_order || 0),
         },
       });
     } catch (err: any) {
@@ -7150,13 +7298,14 @@ export async function createApp(): Promise<express.Express> {
       }
       const assetId = String(req.body?.asset_id || '').trim();
       const sourceHandle = sanitizeHandleInput(req.body?.username);
+      const targetPlayerId = String(req.body?.to_player_id || '').trim();
       const targetHandle = sanitizeHandleInput(req.body?.to_username);
-      if ((!isUuid(assetId) && sourceHandle.length < 3) || targetHandle.length < 3) {
+      if ((!isUuid(assetId) && sourceHandle.length < 3) || (!isUuid(targetPlayerId) && targetHandle.length < 3)) {
         return res.status(400).json({ error: 'Pilih username dan masukkan @username penerima yang valid' });
       }
 
       const db = getSqliteDb();
-      syncActivePlayerUsernamesToAssets(db);
+      syncSinglePlayerUsernameToAssets(db, me);
       const viewerIsOwner = isUnlimitedOwner(me);
       const nowIso = new Date().toISOString();
       let txOut: {
@@ -7175,13 +7324,35 @@ export async function createApp(): Promise<express.Express> {
               .prepare('SELECT * FROM username_assets WHERE LOWER(username) = LOWER(?) AND owner_id = ? LIMIT 1')
               .get(sourceHandle, me.id) as any);
 
-        // If Owner specifies a handle not yet in username_assets, allow minting & sending straight to friend
-        if (!asset && viewerIsOwner && sourceHandle.length >= 3 && !RESERVED_USERNAMES.has(sourceHandle)) {
+        // Allow minting & sending a brand new handle straight to friend in one atomic step
+        if (!asset && sourceHandle.length >= 3) {
+          if (!viewerIsOwner) {
+            if (RESERVED_USERNAMES.has(sourceHandle)) {
+              db.exec('ROLLBACK');
+              return res.status(400).json({ error: 'Username tersebut direservasi sistem dan tidak bisa dikirim' });
+            }
+            const otherAsset = db
+              .prepare('SELECT id FROM username_assets WHERE LOWER(username) = LOWER(?) AND owner_id != ? LIMIT 1')
+              .get(sourceHandle, me.id) as { id?: string } | undefined;
+            const otherPlayer = db
+              .prepare('SELECT id FROM players WHERE LOWER(username) = LOWER(?) AND id != ? LIMIT 1')
+              .get(sourceHandle, me.id) as { id?: string } | undefined;
+            if (otherAsset || otherPlayer) {
+              db.exec('ROLLBACK');
+              return res.status(409).json({
+                error: `Username @${sourceHandle} sudah dipakai atau dimiliki akun lain`,
+              });
+            }
+          } else if (RESERVED_USERNAMES.has(sourceHandle)) {
+            db.exec('ROLLBACK');
+            return res.status(400).json({ error: 'Username tersebut direservasi sistem' });
+          }
           const createdId = crypto.randomUUID();
+          const sellerNextOrder = getNextUsernameSortOrder(db, me.id);
           db.prepare(
-            `INSERT INTO username_assets (id, username, owner_id, is_listed, price_coins, price_idr, is_primary_active, original_creator_id, created_at)
-             VALUES (?, ?, ?, 0, 0, 0, 0, ?, ?)`
-          ).run(createdId, sourceHandle, me.id, me.id, nowIso);
+            `INSERT INTO username_assets (id, username, owner_id, is_listed, price_coins, price_idr, is_primary_active, original_creator_id, sort_order, created_at)
+             VALUES (?, ?, ?, 0, 0, 0, 0, ?, ?, ?)`
+          ).run(createdId, sourceHandle, me.id, me.id, sellerNextOrder, nowIso);
           asset = db.prepare('SELECT * FROM username_assets WHERE id = ? LIMIT 1').get(createdId) as any;
         }
 
@@ -7194,10 +7365,15 @@ export async function createApp(): Promise<express.Express> {
           return res.status(403).json({ error: 'Hanya pemilik username yang dapat mengirim username ini' });
         }
 
-        let buyerRow = db
-          .prepare('SELECT * FROM players WHERE LOWER(username) = LOWER(?) ORDER BY is_owner ASC, created_at ASC LIMIT 1')
-          .get(targetHandle) as any;
-        if (!buyerRow) {
+        let buyerRow = isUuid(targetPlayerId)
+          ? (db.prepare('SELECT * FROM players WHERE id = ? LIMIT 1').get(targetPlayerId) as any)
+          : null;
+        if (!buyerRow && targetHandle.length >= 3) {
+          buyerRow = db
+            .prepare('SELECT * FROM players WHERE LOWER(username) = LOWER(?) ORDER BY is_owner ASC, created_at ASC LIMIT 1')
+            .get(targetHandle) as any;
+        }
+        if (!buyerRow && targetHandle.length >= 3) {
           const targetAsset = db
             .prepare('SELECT owner_id FROM username_assets WHERE LOWER(username) = LOWER(?) ORDER BY created_at ASC LIMIT 1')
             .get(targetHandle) as { owner_id?: string } | undefined;
@@ -7207,7 +7383,7 @@ export async function createApp(): Promise<express.Express> {
         }
         if (!buyerRow) {
           db.exec('ROLLBACK');
-          return res.status(404).json({ error: `Akun penerima @${targetHandle} tidak ditemukan` });
+          return res.status(404).json({ error: `Akun penerima @${targetHandle || 'tujuan'} tidak ditemukan` });
         }
         if (String(buyerRow.id) === String(me.id)) {
           db.exec('ROLLBACK');
@@ -7227,22 +7403,36 @@ export async function createApp(): Promise<express.Express> {
         // Preserve recipient's previous primary username inside username_assets before equipping the new one
         const buyerPrevClean = sanitizeHandleInput(buyerRow.username);
         if (buyerPrevClean.length >= 3) {
-          db.prepare(
-            `INSERT OR IGNORE INTO username_assets (
-              id, username, owner_id, is_listed, price_coins, price_idr, is_primary_active, original_creator_id, created_at
-            ) VALUES (?, ?, ?, 0, 0, 0, 0, ?, ?)`
-          ).run(crypto.randomUUID(), buyerPrevClean, buyerRow.id, buyerRow.id, buyerRow.created_at || nowIso);
+          const buyerPrevExists = db
+            .prepare('SELECT id FROM username_assets WHERE LOWER(username) = LOWER(?) AND owner_id = ? LIMIT 1')
+            .get(buyerPrevClean, buyerRow.id) as { id?: string } | undefined;
+          if (!buyerPrevExists?.id) {
+            const buyerPrevOrder = getNextUsernameSortOrder(db, buyerRow.id);
+            db.prepare(
+              `INSERT OR IGNORE INTO username_assets (
+                id, username, owner_id, is_listed, price_coins, price_idr, is_primary_active, original_creator_id, sort_order, created_at
+              ) VALUES (?, ?, ?, 0, 0, 0, 0, ?, ?, ?)`
+            ).run(
+              crypto.randomUUID(),
+              buyerPrevClean,
+              buyerRow.id,
+              buyerRow.id,
+              buyerPrevOrder,
+              buyerRow.created_at || nowIso
+            );
+          }
         }
 
         // Deactivate any previous primary handle on recipient, then transfer + auto-equip on recipient's profile!
         db.prepare('UPDATE username_assets SET is_primary_active = 0 WHERE owner_id = ?').run(buyerRow.id);
 
         const priceIdr = Number(asset.price_idr || 0);
+        const buyerNextOrder = getNextUsernameSortOrder(db, buyerRow.id);
         db.prepare(
           `UPDATE username_assets
-           SET owner_id = ?, is_listed = 0, is_primary_active = 1, listed_at = NULL, last_sold_at = ?, last_sold_price = ?
+           SET owner_id = ?, is_listed = 0, is_primary_active = 1, listed_at = NULL, last_sold_at = ?, last_sold_price = ?, sort_order = ?
            WHERE id = ?`
-        ).run(buyerRow.id, nowIso, priceIdr > 0 ? priceIdr : null, asset.id);
+        ).run(buyerRow.id, nowIso, priceIdr > 0 ? priceIdr : null, buyerNextOrder, asset.id);
 
         db.prepare('UPDATE players SET username = ?, updated_at = ? WHERE id = ?').run(
           asset.username,
@@ -7257,7 +7447,7 @@ export async function createApp(): Promise<express.Express> {
             .prepare(
               `SELECT * FROM username_assets
                WHERE owner_id = ? AND id != ?
-               ORDER BY is_listed ASC, created_at ASC
+               ORDER BY sort_order ASC, created_at ASC, rowid ASC
                LIMIT 1`
             )
             .get(sellerRow.id, asset.id) as any;
@@ -7277,10 +7467,11 @@ export async function createApp(): Promise<express.Express> {
               candidate = `${baseFallback}_${suffix++}`;
             }
             sellerReassignedTo = candidate;
+            const sellerFallbackOrder = getNextUsernameSortOrder(db, sellerRow.id);
             db.prepare(
-              `INSERT INTO username_assets (id, username, owner_id, is_listed, price_coins, price_idr, is_primary_active, original_creator_id, created_at)
-               VALUES (?, ?, ?, 0, 0, 0, 1, ?, ?)`
-            ).run(crypto.randomUUID(), sellerReassignedTo, sellerRow.id, sellerRow.id, nowIso);
+              `INSERT INTO username_assets (id, username, owner_id, is_listed, price_coins, price_idr, is_primary_active, original_creator_id, sort_order, created_at)
+               VALUES (?, ?, ?, 0, 0, 0, 1, ?, ?, ?)`
+            ).run(crypto.randomUUID(), sellerReassignedTo, sellerRow.id, sellerRow.id, sellerFallbackOrder, nowIso);
           }
           db.prepare('UPDATE players SET username = ?, updated_at = ? WHERE id = ?').run(
             sellerReassignedTo,
@@ -7401,7 +7592,7 @@ export async function createApp(): Promise<express.Express> {
 
       const db = getSqliteDb();
       const viewerIsOwner = isUnlimitedOwner(me);
-      syncActivePlayerUsernamesToAssets(db);
+      syncSinglePlayerUsernameToAssets(db, me);
       let asset = assetId
         ? (db.prepare('SELECT * FROM username_assets WHERE id = ? LIMIT 1').get(assetId) as any)
         : (db
@@ -7412,10 +7603,11 @@ export async function createApp(): Promise<express.Express> {
       if (!asset && viewerIsOwner && targetHandle.length >= 3) {
         const newId = crypto.randomUUID();
         const nowIso = new Date().toISOString();
+        const nextOrder = getNextUsernameSortOrder(db, me.id);
         db.prepare(
-          `INSERT INTO username_assets (id, username, owner_id, is_listed, price_coins, price_idr, is_primary_active, original_creator_id, created_at)
-           VALUES (?, ?, ?, 0, 0, 0, 0, ?, ?)`
-        ).run(newId, targetHandle, me.id, me.id, nowIso);
+          `INSERT INTO username_assets (id, username, owner_id, is_listed, price_coins, price_idr, is_primary_active, original_creator_id, sort_order, created_at)
+           VALUES (?, ?, ?, 0, 0, 0, 0, ?, ?, ?)`
+        ).run(newId, targetHandle, me.id, me.id, nextOrder, nowIso);
         asset = db.prepare('SELECT * FROM username_assets WHERE id = ? LIMIT 1').get(newId) as any;
       }
 
@@ -7572,10 +7764,11 @@ export async function createApp(): Promise<express.Express> {
           nowIso
         );
 
+        let restoreOrder = 1;
         db.prepare(
-          `INSERT OR IGNORE INTO username_assets (id, username, owner_id, is_listed, price_coins, price_idr, is_primary_active, original_creator_id, created_at)
-           VALUES (?, ?, ?, 0, 0, 0, 1, ?, ?)`
-        ).run(crypto.randomUUID(), cleanedUsername, requestedId, requestedId, nowIso);
+          `INSERT OR IGNORE INTO username_assets (id, username, owner_id, is_listed, price_coins, price_idr, is_primary_active, original_creator_id, sort_order, created_at)
+           VALUES (?, ?, ?, 0, 0, 0, 1, ?, ?, ?)`
+        ).run(crypto.randomUUID(), cleanedUsername, requestedId, requestedId, restoreOrder++, nowIso);
 
         for (const item of extraUsernames.slice(0, 40)) {
           const handle = sanitizeHandleInput(typeof item === 'string' ? item : item?.username);
@@ -7585,9 +7778,9 @@ export async function createApp(): Promise<express.Express> {
             .get(handle) as { id?: string } | undefined;
           if (clash?.id) continue;
           db.prepare(
-            `INSERT OR IGNORE INTO username_assets (id, username, owner_id, is_listed, price_coins, price_idr, is_primary_active, original_creator_id, created_at)
-             VALUES (?, ?, ?, 0, 0, 0, 0, ?, ?)`
-          ).run(crypto.randomUUID(), handle, requestedId, requestedId, nowIso);
+            `INSERT OR IGNORE INTO username_assets (id, username, owner_id, is_listed, price_coins, price_idr, is_primary_active, original_creator_id, sort_order, created_at)
+             VALUES (?, ?, ?, 0, 0, 0, 0, ?, ?, ?)`
+          ).run(crypto.randomUUID(), handle, requestedId, requestedId, restoreOrder++, nowIso);
         }
         db.exec('COMMIT');
       } catch (txErr) {
@@ -7620,7 +7813,12 @@ export async function createApp(): Promise<express.Express> {
 
       const sessionToken = signSessionToken(normalizedRow.id, false, 'web');
       setSessionCookie(req, res, sessionToken);
-      broadcastToAll('player:updated', { player: compactPlayerForClient(normalizedRow) });
+      broadcastToAll('player:updated', {
+        player: compactPlayerForClient({
+          ...normalizedRow,
+          collectible_usernames: getOwnedCollectibleUsernames(normalizedRow.id, normalizedRow.username),
+        }),
+      });
 
       return res.status(201).json({
         restored: true,
@@ -7859,10 +8057,11 @@ export async function createApp(): Promise<express.Express> {
             existingAsset.id
           );
         } else {
+          const nextOrder = getNextUsernameSortOrder(db, me.id);
           db.prepare(
-            `INSERT INTO username_assets (id, username, owner_id, is_listed, price_coins, price_idr, is_primary_active, original_creator_id, created_at)
-             VALUES (?, ?, ?, 0, 0, 0, 1, ?, ?)`
-          ).run(crypto.randomUUID(), nextUsernameToSyncAsset, me.id, me.id, nowIso);
+            `INSERT INTO username_assets (id, username, owner_id, is_listed, price_coins, price_idr, is_primary_active, original_creator_id, sort_order, created_at)
+             VALUES (?, ?, ?, 0, 0, 0, 1, ?, ?, ?)`
+          ).run(crypto.randomUUID(), nextUsernameToSyncAsset, me.id, me.id, nextOrder, nowIso);
         }
         checkpointSqliteDb('TRUNCATE');
       }

@@ -769,6 +769,7 @@ function bootstrapSchema(db: DatabaseSync) {
       listed_at TEXT,
       last_sold_at TEXT,
       last_sold_price INTEGER,
+      sort_order INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL,
       UNIQUE(username, owner_id)
     );
@@ -811,13 +812,16 @@ function bootstrapSchema(db: DatabaseSync) {
         listed_at TEXT,
         last_sold_at TEXT,
         last_sold_price INTEGER,
+        sort_order INTEGER NOT NULL DEFAULT 0,
         created_at TEXT NOT NULL,
         UNIQUE(username, owner_id)
       );
-      INSERT OR IGNORE INTO username_assets_v2 (id, username, owner_id, is_listed, price_coins, price_idr, is_primary_active, original_creator_id, listed_at, last_sold_at, last_sold_price, created_at)
+      INSERT OR IGNORE INTO username_assets_v2 (id, username, owner_id, is_listed, price_coins, price_idr, is_primary_active, original_creator_id, listed_at, last_sold_at, last_sold_price, sort_order, created_at)
       SELECT id, LOWER(TRIM(username)), owner_id, is_listed, price_coins,
              ${uaCols.has('price_idr') ? 'price_idr' : 'CASE WHEN is_listed = 1 AND price_coins > 0 THEN price_coins * 100 ELSE 0 END'},
-             is_primary_active, original_creator_id, listed_at, last_sold_at, last_sold_price, created_at
+             is_primary_active, original_creator_id, listed_at, last_sold_at, last_sold_price,
+             ${uaCols.has('sort_order') ? 'COALESCE(sort_order, 0)' : '0'},
+             created_at
       FROM username_assets;
       DROP TABLE username_assets;
       ALTER TABLE username_assets_v2 RENAME TO username_assets;
@@ -825,6 +829,47 @@ function bootstrapSchema(db: DatabaseSync) {
       CREATE INDEX IF NOT EXISTS idx_ua_username ON username_assets(LOWER(username));
       CREATE INDEX IF NOT EXISTS idx_ua_listed ON username_assets(is_listed, price_idr);
     `);
+  } else if (!uaCols.has('sort_order')) {
+    db.exec(`ALTER TABLE username_assets ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0;`);
+  }
+  db.exec(`CREATE INDEX IF NOT EXISTS idx_ua_owner_order ON username_assets(owner_id, sort_order, created_at);`);
+
+  // Backfill deterministic sort_order per owner for any rows still at 0
+  try {
+    const ownersNeedingSort = db
+      .prepare('SELECT DISTINCT owner_id FROM username_assets WHERE COALESCE(sort_order, 0) <= 0')
+      .all() as Array<{ owner_id: string }>;
+    if (ownersNeedingSort.length > 0) {
+      const selOwnerRows = db.prepare(
+        `SELECT id, sort_order FROM username_assets
+         WHERE owner_id = ?
+         ORDER BY CASE WHEN COALESCE(sort_order, 0) > 0 THEN 0 ELSE 1 END ASC,
+                  sort_order ASC,
+                  created_at ASC,
+                  rowid ASC`
+      );
+      const updOrder = db.prepare('UPDATE username_assets SET sort_order = ? WHERE id = ?');
+      for (const { owner_id } of ownersNeedingSort) {
+        const rows = selOwnerRows.all(owner_id) as Array<{ id: string; sort_order: number }>;
+        let maxExisting = 0;
+        for (const r of rows) {
+          if (Number(r.sort_order || 0) > maxExisting) maxExisting = Number(r.sort_order || 0);
+        }
+        let nextOrder = maxExisting + 1;
+        // If all rows had 0, number 1..N strictly by created_at ASC, rowid ASC
+        if (maxExisting === 0) {
+          rows.forEach((r, idx) => updOrder.run(idx + 1, r.id));
+        } else {
+          for (const r of rows) {
+            if (Number(r.sort_order || 0) <= 0) {
+              updOrder.run(nextOrder++, r.id);
+            }
+          }
+        }
+      }
+    }
+  } catch {
+    // non-fatal backfill
   }
 
   // Seed default borders (insert missing ones, never overwrite owner custom edits)
@@ -873,14 +918,62 @@ function bootstrapSchema(db: DatabaseSync) {
   syncActivePlayerUsernamesToAssets(db);
 }
 
+export function getNextUsernameSortOrder(db: DatabaseSync, ownerId: string): number {
+  const row = db
+    .prepare('SELECT COALESCE(MAX(sort_order), 0) AS max_order FROM username_assets WHERE owner_id = ?')
+    .get(ownerId) as { max_order?: number } | undefined;
+  return Number(row?.max_order || 0) + 1;
+}
+
+export function syncSinglePlayerUsernameToAssets(
+  db: DatabaseSync,
+  player: { id?: string | null; username?: string | null; created_at?: string | null } | null | undefined
+): void {
+  if (!player?.id) return;
+  const clean = String(player.username || '').trim().toLowerCase();
+  if (!clean || clean === '-' || clean === 'user' || clean === 'guest' || /^tg_\d+$/.test(clean)) {
+    return;
+  }
+  const existing = db
+    .prepare('SELECT id FROM username_assets WHERE owner_id = ? AND LOWER(username) = LOWER(?) LIMIT 1')
+    .get(player.id, clean) as { id?: string } | undefined;
+  if (!existing?.id) {
+    const nextOrder = getNextUsernameSortOrder(db, player.id);
+    db.prepare(
+      `INSERT OR IGNORE INTO username_assets (
+        id, username, owner_id, is_listed, price_coins, price_idr, is_primary_active, original_creator_id, sort_order, created_at
+      ) VALUES (?, ?, ?, 0, 0, 0, 1, ?, ?, ?)`
+    ).run(
+      crypto.randomUUID(),
+      clean,
+      player.id,
+      player.id,
+      nextOrder,
+      player.created_at || new Date().toISOString()
+    );
+  }
+  const hasPrimary = db
+    .prepare('SELECT id FROM username_assets WHERE owner_id = ? AND is_primary_active = 1 LIMIT 1')
+    .get(player.id) as { id?: string } | undefined;
+  if (!hasPrimary?.id) {
+    db.prepare('UPDATE username_assets SET is_primary_active = 1 WHERE owner_id = ? AND LOWER(username) = LOWER(?)').run(
+      player.id,
+      clean
+    );
+  }
+}
+
 export function syncActivePlayerUsernamesToAssets(db: DatabaseSync) {
   const players = db
     .prepare('SELECT id, username, is_banned, created_at FROM players WHERE username IS NOT NULL AND TRIM(username) != \'\'')
     .all() as Array<{ id: string; username: string; is_banned: number; created_at: string }>;
+  const hasOwnStmt = db.prepare(
+    'SELECT id FROM username_assets WHERE owner_id = ? AND LOWER(username) = LOWER(?) LIMIT 1'
+  );
   const insertAsset = db.prepare(`
     INSERT OR IGNORE INTO username_assets (
-      id, username, owner_id, is_listed, price_coins, price_idr, is_primary_active, original_creator_id, created_at
-    ) VALUES (?, ?, ?, 0, 0, 0, 1, ?, ?)
+      id, username, owner_id, is_listed, price_coins, price_idr, is_primary_active, original_creator_id, sort_order, created_at
+    ) VALUES (?, ?, ?, 0, 0, 0, 1, ?, ?, ?)
   `);
   const hasPrimaryStmt = db.prepare(
     'SELECT id FROM username_assets WHERE owner_id = ? AND is_primary_active = 1 LIMIT 1'
@@ -893,13 +986,18 @@ export function syncActivePlayerUsernamesToAssets(db: DatabaseSync) {
     if (!clean || clean === '-' || clean === 'user' || clean === 'guest' || /^tg_\d+$/.test(clean)) {
       continue;
     }
-    insertAsset.run(
-      crypto.randomUUID(),
-      clean,
-      p.id,
-      p.id,
-      p.created_at || new Date().toISOString()
-    );
+    const own = hasOwnStmt.get(p.id, clean) as { id?: string } | undefined;
+    if (!own?.id) {
+      const nextOrder = getNextUsernameSortOrder(db, p.id);
+      insertAsset.run(
+        crypto.randomUUID(),
+        clean,
+        p.id,
+        p.id,
+        nextOrder,
+        p.created_at || new Date().toISOString()
+      );
+    }
     const existingPrimary = hasPrimaryStmt.get(p.id) as { id?: string } | undefined;
     if (!existingPrimary?.id) {
       markPrimaryStmt.run(p.id, clean);

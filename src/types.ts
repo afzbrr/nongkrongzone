@@ -467,6 +467,7 @@ export interface UsernameAssetListing {
   listed_at?: string | null;
   last_sold_at?: string | null;
   last_sold_price?: number | null;
+  sort_order?: number;
   created_at: string;
   seller?: Player | null;
 }

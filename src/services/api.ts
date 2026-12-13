@@ -501,7 +501,12 @@ export const api = {
       }
     ),
 
-  transferUsername: (payload: { asset_id?: string; username?: string; to_username: string }) =>
+  transferUsername: (payload: {
+    asset_id?: string;
+    username?: string;
+    to_player_id?: string;
+    to_username: string;
+  }) =>
     apiFetch<{
       ok: boolean;
       username: string;
@@ -513,6 +518,15 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+
+  reorderUsernames: (payload: { ordered_ids?: string[]; ordered_usernames?: string[] }) =>
+    apiFetch<{ ok: boolean; myUsernames: UsernameAssetListing[]; player?: Player }>(
+      '/api/usernames/reorder',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
+    ),
 
   equipUsername: (payload: { asset_id?: string; username?: string }) =>
     apiFetch<{ ok: boolean; player: Player; username: string }>('/api/usernames/equip', {
