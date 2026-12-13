@@ -44,7 +44,13 @@ import { api, uploadMediaFile } from '../services/api';
 import { GIFT_BY_ID, GIFT_CATALOG } from '../data/storeCatalog';
 import { syncPlayerPublicToFirestore } from '../lib/firebase';
 import { compressImageFileToDataUrl, persistProfileEditsLocally } from '../services/telegramProfile';
-import { removeBackupUsername, syncAndRecoverMyUsernames } from '../utils/usernameBackup';
+import {
+  collectCollectibleHandles,
+  markBackupUsernameAdded,
+  removeBackupUsername,
+  saveBackupUsernames,
+  syncAndRecoverMyUsernames,
+} from '../utils/usernameBackup';
 import { useBorders } from '../context/BordersContext';
 import { useKnownUsers } from '../context/KnownUsersContext';
 import { THEMES, useTheme } from '../context/ThemeContext';
@@ -934,16 +940,74 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     }
   };
 
-  const loadMyUsernamesForEdit = async () => {
-    if (currentUser.is_guest) return;
+  const parseHandleTokens = (raw: string): string[] => {
+    const out: string[] = [];
+    const seen = new Set<string>();
+    for (const part of raw.split(/[\s,;\n\r]+/)) {
+      const clean = part
+        .trim()
+        .replace(/^@+/, '')
+        .replace(/[^a-zA-Z0-9_]/g, '')
+        .toLowerCase()
+        .slice(0, 30);
+      if (clean.length >= 3 && !seen.has(clean)) {
+        seen.add(clean);
+        out.push(clean);
+      }
+    }
+    return out;
+  };
+
+  const syncUserCollectiblesState = (
+    list: UsernameAssetListing[],
+    overridePrimary?: string,
+    playerOverride?: Player
+  ) => {
+    const basePlayer = playerOverride || currentUser;
+    const activeHandle =
+      overridePrimary ||
+      list.find((u) => u.is_primary_active)?.username ||
+      basePlayer.username;
+    const handles = collectCollectibleHandles(activeHandle, list);
+    const prevSet = new Set((basePlayer.collectible_usernames || []).map((h) => h.toLowerCase()));
+    const samePrimary = activeHandle.toLowerCase() === String(currentUser.username || '').toLowerCase();
+    const sameList =
+      handles.length === prevSet.size && handles.every((h) => prevSet.has(h.toLowerCase()));
+    if (!samePrimary || !sameList || Boolean(playerOverride)) {
+      const updatedPlayer: Player = {
+        ...basePlayer,
+        username: activeHandle,
+        collectible_usernames: handles,
+        has_telegram_username: basePlayer.has_telegram_username ?? displayProfile?.has_telegram_username,
+      };
+      profileCache.set(cacheKey, updatedPlayer);
+      if (activeHandle.toLowerCase() !== cacheKey) {
+        profileCache.set(activeHandle.toLowerCase(), updatedPlayer);
+      }
+      setProfile(updatedPlayer);
+      onCurrentUserUpdated(updatedPlayer);
+    }
+  };
+
+  const loadMyUsernamesForEdit = async (
+    overridePrimary?: string,
+    playerOverride?: Player
+  ): Promise<UsernameAssetListing[]> => {
+    if (currentUser.is_guest) return [];
     setLoadingMyUsernames(true);
     try {
       const res = await api.getUsernameMarket();
       const rawMine = Array.isArray(res.myUsernames) ? res.myUsernames : [];
-      const syncedMine = await syncAndRecoverMyUsernames(currentUser.id, rawMine);
+      const syncedMine = await syncAndRecoverMyUsernames(currentUser.id, rawMine, {
+        isOwner: currentUser.is_owner,
+        telegramId: currentUser.telegram_id,
+        fallbackHandles: currentUser.collectible_usernames,
+      });
       setMyUsernames(syncedMine);
+      syncUserCollectiblesState(syncedMine, overridePrimary, playerOverride);
+      return syncedMine;
     } catch {
-      // ignore transient error
+      return [];
     } finally {
       setLoadingMyUsernames(false);
     }
@@ -960,8 +1024,21 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 
   useEffect(() => {
     if (!editOpen || currentUser.is_guest) return;
-    const clean = newHandleInput
-      .trim()
+    const tokens = parseHandleTokens(newHandleInput);
+    const trimmedRaw = newHandleInput.trim();
+    if (!trimmedRaw) {
+      setHandleCheck(null);
+      return;
+    }
+    if (tokens.length > 1) {
+      setHandleCheck({
+        checking: false,
+        available: true,
+        reason: `Siap menambahkan ${tokens.length} username sekaligus (@${tokens.slice(0, 3).join(', @')}${tokens.length > 3 ? ', ...' : ''})`,
+      });
+      return;
+    }
+    const clean = trimmedRaw
       .replace(/^@+/, '')
       .replace(/[^a-zA-Z0-9_]/g, '')
       .toLowerCase();
@@ -1000,45 +1077,83 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 
   const handleAddCollectibleUsername = async (equipToo: boolean) => {
     if (currentUser.is_guest || addingHandleBusy) return;
-    const clean = newHandleInput
-      .trim()
-      .replace(/^@+/, '')
-      .replace(/[^a-zA-Z0-9_]/g, '')
-      .toLowerCase()
-      .slice(0, 30);
-    if (clean.length < 3) {
+    const tokens = parseHandleTokens(newHandleInput);
+    if (tokens.length === 0) {
       setEditNotice('Username baru minimal 3 karakter (huruf, angka, atau _)');
       return;
     }
     setAddingHandleBusy(true);
     setEditNotice(null);
     try {
-      const res = await api.addUsername({ username: clean, equip: equipToo });
-      setNewHandleInput('');
-      setHandleCheck(null);
-      if (equipToo && res.player) {
-        const updatedPlayer: Player = {
-          ...res.player,
-          has_telegram_username: res.player.has_telegram_username ?? displayProfile?.has_telegram_username,
-        };
-        setEditUsername(updatedPlayer.username);
-        setProfile(updatedPlayer);
-        onCurrentUserUpdated(updatedPlayer);
-        persistProfileEditsLocally({
-          player: updatedPlayer,
-          username: updatedPlayer.username,
+      const backupOpts = {
+        isOwner: currentUser.is_owner,
+        telegramId: currentUser.telegram_id,
+        fallbackHandles: currentUser.collectible_usernames,
+      };
+      if (tokens.length > 1) {
+        const res = await api.bulkRestoreUsernames({
+          items: tokens.map((u, idx) => ({
+            username: u,
+            is_primary_active: equipToo && idx === 0,
+          })),
+          equipFirst: equipToo,
         });
-        void syncPlayerPublicToFirestore({
-          username: updatedPlayer.username,
-          displayName: updatedPlayer.name,
-        });
+        setNewHandleInput('');
+        setHandleCheck(null);
+        const freshMine = Array.isArray(res.myUsernames) ? res.myUsernames : [];
+        saveBackupUsernames(currentUser.id, freshMine, backupOpts);
+        setMyUsernames(freshMine);
+        syncUserCollectiblesState(freshMine, res.player?.username, res.player);
+        if (equipToo && res.player) {
+          setEditUsername(res.player.username);
+          persistProfileEditsLocally({
+            player: res.player,
+            username: res.player.username,
+          });
+          void syncPlayerPublicToFirestore({
+            username: res.player.username,
+            displayName: res.player.name,
+          });
+        }
+        setEditNotice(
+          `${res.restoredCount > 0 ? res.restoredCount : tokens.length} username berhasil ditambahkan ke koleksimu!`
+        );
+      } else {
+        const clean = tokens[0];
+        const res = await api.addUsername({ username: clean, equip: equipToo });
+        markBackupUsernameAdded(
+          currentUser.id,
+          {
+            username: res.asset?.username || clean,
+            is_listed: Boolean(res.asset?.is_listed),
+            price_idr: Number(res.asset?.price_idr || 0),
+            is_primary_active: equipToo,
+          },
+          backupOpts
+        );
+        setNewHandleInput('');
+        setHandleCheck(null);
+        if (equipToo && res.player) {
+          setEditUsername(res.player.username);
+          persistProfileEditsLocally({
+            player: res.player,
+            username: res.player.username,
+          });
+          void syncPlayerPublicToFirestore({
+            username: res.player.username,
+            displayName: res.player.name,
+          });
+        }
+        await loadMyUsernamesForEdit(
+          equipToo ? res.player?.username : undefined,
+          equipToo ? res.player : undefined
+        );
+        setEditNotice(
+          equipToo
+            ? `Username @${res.asset?.username || clean} ditambahkan & langsung aktif dipakai!`
+            : `Username @${res.asset?.username || clean} ditambahkan ke koleksimu!`
+        );
       }
-      await loadMyUsernamesForEdit();
-      setEditNotice(
-        equipToo
-          ? `Username @${res.asset?.username || clean} ditambahkan & langsung aktif dipakai!`
-          : `Username @${res.asset?.username || clean} ditambahkan ke koleksimu!`
-      );
     } catch (err: any) {
       setEditNotice(err?.message || 'Gagal menambahkan username');
     } finally {
@@ -1052,6 +1167,11 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     setEditNotice(null);
     try {
       const res = await api.equipUsername({ asset_id: asset.id });
+      markBackupUsernameAdded(
+        currentUser.id,
+        { username: res.username, is_primary_active: true, is_listed: false },
+        { isOwner: currentUser.is_owner, telegramId: currentUser.telegram_id }
+      );
       const updatedPlayer: Player = {
         ...currentUser,
         ...res.player,
@@ -1068,7 +1188,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         username: updatedPlayer.username,
         displayName: updatedPlayer.name,
       });
-      await loadMyUsernamesForEdit();
+      await loadMyUsernamesForEdit(res.username, updatedPlayer);
       setEditNotice(`Username aktif diganti ke @${res.username}`);
     } catch (err: any) {
       setEditNotice(err?.message || 'Gagal mengganti username');
@@ -1083,7 +1203,13 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     setEditNotice(null);
     try {
       await api.deleteUsername(asset.id);
-      removeBackupUsername(currentUser.id, asset.username);
+      removeBackupUsername(currentUser.id, asset.username, {
+        isOwner: currentUser.is_owner,
+        telegramId: currentUser.telegram_id,
+      });
+      const nextList = myUsernames.filter((u) => u.id !== asset.id);
+      setMyUsernames(nextList);
+      syncUserCollectiblesState(nextList);
       await loadMyUsernamesForEdit();
       void loadProfileData(true);
       setEditNotice(`@${asset.username} dihapus dari daftar`);
@@ -2763,21 +2889,43 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               <div className="flex flex-col gap-2 text-[12px]" style={{ color: 'var(--nz-text-muted)' }}>
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-semibold" style={{ color: 'var(--nz-text)' }}>
-                    Username (Bisa Tambah Banyak)
+                    Username ({myUsernames.length > 0 ? `${myUsernames.length} Koleksi` : 'Bisa Tambah Banyak'})
                   </span>
-                  {onOpenStore && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setEditOpen(false);
-                        onOpenStore('username');
-                      }}
-                      className="text-[11px] font-bold underline"
-                      style={{ color: 'var(--nz-accent-text)' }}
-                    >
-                      Jual di Store →
-                    </button>
-                  )}
+                  <div className="flex items-center gap-2.5">
+                    {myUsernames.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const text = myUsernames.map((u) => `@${u.username}`).join(' ');
+                          try {
+                            await navigator.clipboard.writeText(text);
+                            setEditNotice(`${myUsernames.length} username disalin (${text.slice(0, 48)}${text.length > 48 ? '...' : ''})`);
+                          } catch {
+                            setEditNotice(`Daftar: ${text}`);
+                          }
+                        }}
+                        className="inline-flex items-center gap-1 text-[11px] font-bold hover:opacity-80"
+                        style={{ color: 'var(--nz-text-muted)' }}
+                        title="Salin semua username"
+                      >
+                        <Copy className="w-3 h-3" />
+                        <span>Salin</span>
+                      </button>
+                    )}
+                    {onOpenStore && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditOpen(false);
+                          onOpenStore('username');
+                        }}
+                        className="text-[11px] font-bold underline"
+                        style={{ color: 'var(--nz-accent-text)' }}
+                      >
+                        Jual di Store →
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 {/* Owned Usernames List */}
@@ -2877,7 +3025,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     <input
                       type="text"
                       value={newHandleInput}
-                      maxLength={30}
+                      maxLength={800}
                       autoCapitalize="none"
                       autoCorrect="off"
                       onKeyDown={(e) => {
@@ -2888,17 +3036,17 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                       }}
                       onChange={(e) =>
                         setNewHandleInput(
-                          e.target.value.replace(/^@+/, '').replace(/[^a-zA-Z0-9_]/g, '').toLowerCase().slice(0, 30)
+                          e.target.value.replace(/[^a-zA-Z0-9_@,\s]/g, '').toLowerCase()
                         )
                       }
-                      placeholder="ketik username baru..."
+                      placeholder="ketik username (bisa banyak, pisah spasi/koma)..."
                       className="w-full h-10 nz-card-soft rounded-[14px] pl-7 pr-3 text-[12.5px] font-semibold focus:outline-none"
                       style={{ color: 'var(--nz-text)' }}
                     />
                   </div>
                   <button
                     type="button"
-                    disabled={addingHandleBusy || newHandleInput.trim().length < 3}
+                    disabled={addingHandleBusy || parseHandleTokens(newHandleInput).length === 0}
                     onClick={() => void handleAddCollectibleUsername(false)}
                     className="h-10 px-3 rounded-[14px] nz-btn-3d-soft text-[11.5px] font-bold inline-flex items-center gap-1 shrink-0 disabled:opacity-45"
                     style={{ color: 'var(--nz-text)' }}
@@ -2909,7 +3057,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   </button>
                   <button
                     type="button"
-                    disabled={addingHandleBusy || newHandleInput.trim().length < 3}
+                    disabled={addingHandleBusy || parseHandleTokens(newHandleInput).length === 0}
                     onClick={() => void handleAddCollectibleUsername(true)}
                     className="h-10 px-3 rounded-[14px] nz-btn-3d text-[11.5px] font-bold inline-flex items-center gap-1 shrink-0 disabled:opacity-45"
                     style={{ background: 'var(--nz-btn-bg)', color: 'var(--nz-btn-text)' }}

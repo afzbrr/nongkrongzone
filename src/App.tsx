@@ -61,29 +61,66 @@ import {
   Store3DIcon,
 } from './components/CuteCharms';
 import { formatNumber } from './utils/format';
+import {
+  clearActiveWebAccountBackup,
+  collectCollectibleHandles,
+  readActiveWebAccountBackup,
+  readBackupUsernames,
+  saveAccountBackupSnapshot,
+  syncAndRecoverMyUsernames,
+} from './utils/usernameBackup';
 
-const StoryViewer = lazy(() => import('./components/StoryViewer').then((m) => ({ default: m.StoryViewer })));
-const CommentsSheet = lazy(() => import('./components/CommentsSheet').then((m) => ({ default: m.CommentsSheet })));
-const CreateModal = lazy(() => import('./components/CreateModal').then((m) => ({ default: m.CreateModal })));
-const ChatView = lazy(() => import('./components/ChatView').then((m) => ({ default: m.ChatView })));
-const ProfileView = lazy(() => import('./components/ProfileView').then((m) => ({ default: m.ProfileView })));
-const ExploreView = lazy(() => import('./components/ExploreView').then((m) => ({ default: m.ExploreView })));
-const NotificationsView = lazy(() =>
+function lazyWithRetry<T extends React.ComponentType<any>>(
+  factory: () => Promise<{ default: T }>
+): React.LazyExoticComponent<T> {
+  return lazy(async () => {
+    try {
+      return await factory();
+    } catch (err) {
+      await new Promise((r) => setTimeout(r, 300));
+      try {
+        return await factory();
+      } catch (retryErr) {
+        if (typeof window !== 'undefined') {
+          try {
+            const key = 'nz_chunk_reload_ts';
+            const last = Number(sessionStorage.getItem(key) || '0');
+            if (!last || Date.now() - last > 15000) {
+              sessionStorage.setItem(key, String(Date.now()));
+              window.location.reload();
+            }
+          } catch {
+            // ignore storage errors
+          }
+        }
+        throw retryErr;
+      }
+    }
+  });
+}
+
+const StoryViewer = lazyWithRetry(() => import('./components/StoryViewer').then((m) => ({ default: m.StoryViewer })));
+const CommentsSheet = lazyWithRetry(() => import('./components/CommentsSheet').then((m) => ({ default: m.CommentsSheet })));
+const CreateModal = lazyWithRetry(() => import('./components/CreateModal').then((m) => ({ default: m.CreateModal })));
+const ChatView = lazyWithRetry(() => import('./components/ChatView').then((m) => ({ default: m.ChatView })));
+const ProfileView = lazyWithRetry(() => import('./components/ProfileView').then((m) => ({ default: m.ProfileView })));
+const ExploreView = lazyWithRetry(() => import('./components/ExploreView').then((m) => ({ default: m.ExploreView })));
+const NotificationsView = lazyWithRetry(() =>
   import('./components/NotificationsView').then((m) => ({ default: m.NotificationsView }))
 );
-const StoreView = lazy(() => import('./components/StoreView').then((m) => ({ default: m.StoreView })));
-const NobarView = lazy(() => import('./components/NobarView').then((m) => ({ default: m.NobarView })));
-const ComingSoonView = lazy(() => import('./components/ComingSoonView').then((m) => ({ default: m.ComingSoonView })));
-const FollowOwnerGate = lazy(() =>
+const StoreView = lazyWithRetry(() => import('./components/StoreView').then((m) => ({ default: m.StoreView })));
+const NobarView = lazyWithRetry(() => import('./components/NobarView').then((m) => ({ default: m.NobarView })));
+const ComingSoonView = lazyWithRetry(() => import('./components/ComingSoonView').then((m) => ({ default: m.ComingSoonView })));
+const FollowOwnerGate = lazyWithRetry(() =>
   import('./components/FollowOwnerGate').then((m) => ({ default: m.FollowOwnerGate }))
 );
-const TransferCoinModal = lazy(() =>
+const TransferCoinModal = lazyWithRetry(() =>
   import('./components/TransferCoinModal').then((m) => ({ default: m.TransferCoinModal }))
 );
-const OwnerPanelModal = lazy(() =>
+const OwnerPanelModal = lazyWithRetry(() =>
   import('./components/OwnerPanelModal').then((m) => ({ default: m.OwnerPanelModal }))
 );
-const WebAuthScreen = lazy(() =>
+const WebAuthScreen = lazyWithRetry(() =>
   import('./components/WebAuthScreen').then((m) => ({ default: m.WebAuthScreen }))
 );
 import { testFirebaseConnection } from './lib/firebase';
@@ -412,10 +449,12 @@ export default function App() {
 
   const [activitySyncVersion, setActivitySyncVersion] = useState(0);
   const feedInFlightRef = useRef(false);
+  const feedSeqRef = useRef(0);
 
   const loadFeedAndStories = useCallback(
-    async (silent = false, skipPlayers = false) => {
-      if (silent && feedInFlightRef.current) return;
+    async (silent = false, skipPlayers = false, force = false) => {
+      if (silent && !force && feedInFlightRef.current) return;
+      const mySeq = ++feedSeqRef.current;
       feedInFlightRef.current = true;
       if (!silent) {
         setLoadingFeed(true);
@@ -444,16 +483,31 @@ export default function App() {
       };
 
       try {
-        const postsPromise = api
-          .getPosts()
+        const fetchPostsWithRetry = async () => {
+          try {
+            return await api.getPosts();
+          } catch {
+            await new Promise((r) => setTimeout(r, 350));
+            return await api.getPosts();
+          }
+        };
+
+        let postsSucceeded = false;
+        const postsPromise = fetchPostsWithRetry()
           .then((res) => {
+            postsSucceeded = true;
+            if (mySeq < feedSeqRef.current && res.posts?.length === 0) return;
             const nextPosts = (res.posts || []).filter((p) => !p.original_post_id);
-            setPosts(nextPosts);
-            writeHomeCache({ posts: nextPosts });
+            setPosts((prev) => (nextPosts.length > 0 || prev.length === 0 ? nextPosts : prev));
+            if (nextPosts.length > 0) {
+              writeHomeCache({ posts: nextPosts });
+            }
           })
           .catch(() => {})
           .finally(() => {
-            setInitialFeedReady(true);
+            if (postsSucceeded || mySeq === feedSeqRef.current) {
+              setInitialFeedReady(true);
+            }
             if (!silent) {
               setLoadingFeed(false);
             }
@@ -484,8 +538,9 @@ export default function App() {
 
         await Promise.allSettled([postsPromise, storiesPromise, playersPromise, ownerPromise]);
       } finally {
-        feedInFlightRef.current = false;
-        setInitialFeedReady(true);
+        if (mySeq === feedSeqRef.current) {
+          feedInFlightRef.current = false;
+        }
         if (!silent) {
           setLoadingFeed(false);
         }
@@ -677,6 +732,61 @@ export default function App() {
     setBootState('web_auth');
   }, []);
 
+  const syncPlayerCollectiblesAfterAuth = useCallback(
+    async (resolvedPlayer: Player) => {
+      if (!resolvedPlayer?.id || resolvedPlayer.is_guest) return;
+      try {
+        const mkt = await api.getUsernameMarket();
+        const rawMine = Array.isArray(mkt.myUsernames) ? mkt.myUsernames : [];
+        const synced = await syncAndRecoverMyUsernames(resolvedPlayer.id, rawMine, {
+          isOwner: resolvedPlayer.is_owner,
+          telegramId: resolvedPlayer.telegram_id,
+          fallbackHandles: resolvedPlayer.collectible_usernames,
+        });
+        const primaryActive =
+          synced.find((u) => u.is_primary_active)?.username || resolvedPlayer.username;
+        const handles = collectCollectibleHandles(primaryActive, synced);
+        if (handles.length > 0) {
+          registerUsernames(handles);
+        }
+        const prevHandles = (resolvedPlayer.collectible_usernames || []).map((h) => h.toLowerCase());
+        const changed =
+          primaryActive.toLowerCase() !== String(resolvedPlayer.username || '').toLowerCase() ||
+          handles.length !== prevHandles.length ||
+          handles.some((h) => !prevHandles.includes(h.toLowerCase()));
+        if (changed) {
+          const patchedPlayer: Player = {
+            ...resolvedPlayer,
+            username: primaryActive,
+            collectible_usernames: handles,
+          };
+          setCurrentUser((prev) =>
+            prev && prev.id === resolvedPlayer.id
+              ? { ...prev, username: primaryActive, collectible_usernames: handles }
+              : prev
+          );
+          setAllPlayers((prev) =>
+            prev.map((p) =>
+              p.id === resolvedPlayer.id
+                ? { ...p, username: primaryActive, collectible_usernames: handles }
+                : p
+            )
+          );
+          setOwnerPlayer((prev) =>
+            prev && prev.id === resolvedPlayer.id
+              ? { ...prev, username: primaryActive, collectible_usernames: handles }
+              : prev
+          );
+          saveAccountBackupSnapshot(patchedPlayer);
+          setActivitySyncVersion((v) => v + 1);
+        }
+      } catch {
+        // ignore transient username sync error on boot
+      }
+    },
+    [registerUsernames]
+  );
+
   const handleWebAuthSuccess = useCallback(
     (meRes: {
       player: Player;
@@ -710,18 +820,21 @@ export default function App() {
       setSessionAuthVerified(true);
       setBootState('ready');
       setActiveTab('feed');
+      saveAccountBackupSnapshot(resolvedPlayer);
+      void syncPlayerCollectiblesAfterAuth(resolvedPlayer);
 
       if (resolvedPlayer.is_owner || resolvedPlayer.follows_owner === true) {
-        Promise.allSettled([loadFeedAndStories(true, true), loadNotificationsAndChats()]).catch(() => {});
+        Promise.allSettled([loadFeedAndStories(false, true, true), loadNotificationsAndChats()]).catch(() => {});
       } else {
         setInitialFeedReady(true);
         void loadOwnerPanelState();
       }
     },
-    [loadFeedAndStories, loadNotificationsAndChats, loadOwnerPanelState]
+    [loadFeedAndStories, loadNotificationsAndChats, loadOwnerPanelState, syncPlayerCollectiblesAfterAuth]
   );
 
   const handleLogout = useCallback(() => {
+    clearActiveWebAccountBackup();
     api.logout().catch(() => {});
     try {
       localStorage.removeItem('nz_tg_session_hint_v1');
@@ -768,11 +881,23 @@ export default function App() {
         setNoOwnerFallback(!allowOwnerPreview);
 
         // Start fetching posts & stories immediately in parallel without waiting for Telegram auth
-        const eagerFeedPromise = !backgroundRefresh ? loadFeedAndStories(false, true) : null;
+        const eagerFeedPromise = !backgroundRefresh ? loadFeedAndStories(false, true, true) : null;
 
+        // If inside Telegram WebView and SDK/initData hasn't injected yet (async script load), wait cleanly up to ~2.2s
         if (!auth.tgUser?.id && !auth.initData && !backgroundRefresh && inTelegram) {
-          for (const waitMs of [40, 100, 180]) {
-            await new Promise((r) => setTimeout(r, waitMs));
+          const waitUntil = Date.now() + 2200;
+          while (Date.now() < waitUntil) {
+            await new Promise<void>((resolve) => {
+              const onReady = () => {
+                window.removeEventListener('nz:tg-sdk-ready', onReady);
+                resolve();
+              };
+              window.addEventListener('nz:tg-sdk-ready', onReady);
+              setTimeout(() => {
+                window.removeEventListener('nz:tg-sdk-ready', onReady);
+                resolve();
+              }, 110);
+            });
             auth = extractTelegramAuth(false);
             if (auth.isTelegramEnv) {
               inTelegram = true;
@@ -887,19 +1012,46 @@ export default function App() {
               webErr?.status === 401 ||
               webErr?.status === 400
             ) {
+              const savedWeb = readActiveWebAccountBackup();
+              if (savedWeb?.username) {
+                try {
+                  const savedAssets = readBackupUsernames(savedWeb.id);
+                  const restored = await api.restoreWebAccount({
+                    id: savedWeb.id,
+                    name: savedWeb.name,
+                    username: savedWeb.username,
+                    avatar_url: savedWeb.avatar_url,
+                    bio: savedWeb.bio,
+                    follows_owner: savedWeb.follows_owner,
+                    usernames:
+                      savedAssets.length > 0
+                        ? savedAssets
+                        : savedWeb.collectible_usernames,
+                  });
+                  meRes = restored;
+                } catch {
+                  enterWebAuth();
+                  return;
+                }
+              } else {
+                enterWebAuth();
+                return;
+              }
+            } else if (isPreviewHost) {
+              enterGuestPreview();
+              return;
+            } else {
               enterWebAuth();
               return;
             }
-            if (isPreviewHost) {
-              enterGuestPreview();
-              return;
-            }
-            enterWebAuth();
-            return;
           }
         } else {
-          enterTelegramRequired(inTelegram);
-          return;
+          try {
+            meRes = await api.getMe();
+          } catch {
+            enterTelegramRequired(inTelegram);
+            return;
+          }
         }
 
         resolvedByServerRef.current = true;
@@ -950,6 +1102,8 @@ export default function App() {
         setAllPlayers(meRes.players || [resolvedPlayer]);
         setSessionAuthVerified(true);
         setBootState('ready');
+        saveAccountBackupSnapshot(resolvedPlayer);
+        void syncPlayerCollectiblesAfterAuth(resolvedPlayer);
 
         const gatePassed =
           resolvedPlayer.is_owner ||
@@ -957,12 +1111,12 @@ export default function App() {
             (resolvedAuthMode === 'web' || resolvedPlayer.joined_channel === true));
 
         if (gatePassed) {
-          if (eagerFeedPromise && hadSessionHintRef.current) {
-            void eagerFeedPromise;
+          if (eagerFeedPromise) {
+            void eagerFeedPromise.then(() => loadFeedAndStories(false, true, true));
             void loadNotificationsAndChats();
           } else {
             Promise.allSettled([
-              loadFeedAndStories(true, true),
+              loadFeedAndStories(false, true, true),
               loadNotificationsAndChats(),
             ]).catch(() => {});
           }
@@ -1054,9 +1208,22 @@ export default function App() {
     bootstrap(false);
   }, [bootstrap]);
 
-  // If on telegram_required, keep listening briefly in case Telegram WebApp injects initData late
+  // If Telegram SDK finishes loading after initial mount or on telegram_required/web_auth, detect & auto-enter
   useEffect(() => {
-    if (bootState !== 'telegram_required') return;
+    const checkAndBootstrapTg = () => {
+      const lateAuth = extractTelegramAuth(false);
+      if ((lateAuth.tgUser?.id || lateAuth.initData) && (!sessionAuthVerified || bootState === 'telegram_required' || bootState === 'web_auth')) {
+        setIsTelegramMiniApp(true);
+        isTelegramMiniAppRef.current = true;
+        bootstrap(false);
+      }
+    };
+    window.addEventListener('nz:tg-sdk-ready', checkAndBootstrapTg);
+    if (bootState !== 'telegram_required' && !(isTelegramMiniApp && !sessionAuthVerified)) {
+      return () => {
+        window.removeEventListener('nz:tg-sdk-ready', checkAndBootstrapTg);
+      };
+    }
     let checks = 0;
     const timer = setInterval(() => {
       checks += 1;
@@ -1066,12 +1233,15 @@ export default function App() {
         setIsTelegramMiniApp(true);
         isTelegramMiniAppRef.current = true;
         bootstrap(false);
-      } else if (checks >= 20) {
+      } else if (checks >= 25) {
         clearInterval(timer);
       }
-    }, 500);
-    return () => clearInterval(timer);
-  }, [bootState, bootstrap, extractTelegramAuth]);
+    }, 450);
+    return () => {
+      window.removeEventListener('nz:tg-sdk-ready', checkAndBootstrapTg);
+      clearInterval(timer);
+    };
+  }, [bootState, bootstrap, extractTelegramAuth, isTelegramMiniApp, sessionAuthVerified]);
 
   // Universal background sync, foreground resume sync, & strict Owner+Channel gate re-check
   useEffect(() => {
@@ -1574,6 +1744,7 @@ export default function App() {
       is_guest: updated.is_guest ?? currentUser?.is_guest,
     };
     setCurrentUser(merged);
+    saveAccountBackupSnapshot(merged);
     persistProfileEditsLocally({
       player: merged,
       name: merged.name,
@@ -1783,7 +1954,13 @@ export default function App() {
   // WEB BROWSER LOGIN / REGISTRATION (NON-EMAIL)
   if (bootState === 'web_auth') {
     return (
-      <Suspense fallback={null}>
+      <Suspense
+        fallback={
+          <div className="min-h-dvh flex items-center justify-center text-[13px]" style={{ background: 'var(--nz-bg)', color: 'var(--nz-text-muted)' }}>
+            Memuat halaman masuk...
+          </div>
+        }
+      >
         <WebAuthScreen
           onAuthSuccess={handleWebAuthSuccess}
           onBrowseGuest={enterGuestPreview}
@@ -1950,7 +2127,13 @@ export default function App() {
   return (
     <BordersProvider playerId={currentUser.id}>
     {mustFollowOwner ? (
-      <Suspense fallback={null}>
+      <Suspense
+        fallback={
+          <div className="min-h-dvh flex items-center justify-center text-[13px]" style={{ background: 'var(--nz-bg)', color: 'var(--nz-text-muted)' }}>
+            Memuat verifikasi akun...
+          </div>
+        }
+      >
         <FollowOwnerGate
           currentUser={currentUser}
           ownerPlayer={ownerPlayer}
@@ -1969,7 +2152,7 @@ export default function App() {
                   }
                 : prev
             );
-            Promise.allSettled([loadFeedAndStories(false, true), loadNotificationsAndChats()]).catch(() => {});
+            Promise.allSettled([loadFeedAndStories(false, true, true), loadNotificationsAndChats()]).catch(() => {});
           }}
         />
       </Suspense>
@@ -2402,7 +2585,13 @@ export default function App() {
               />
             </Suspense>
           ) : activeTab === 'game' ? (
-            <Suspense fallback={null}>
+            <Suspense
+              fallback={
+                <div className="py-16 text-center text-[13px]" style={{ color: 'var(--nz-text-muted)' }}>
+                  Memuat arena game...
+                </div>
+              }
+            >
               <ComingSoonView
                 mode="game"
                 onBack={() => {
@@ -2661,7 +2850,7 @@ export default function App() {
 
         {/* Story Viewer Modal */}
         {storyViewerIndex !== null && storyGroups[storyViewerIndex] && (
-          <Suspense fallback={null}>
+          <Suspense fallback={<div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center text-[13px] text-white/80">Memuat story...</div>}>
             <StoryViewer
               storyGroups={storyGroups}
               initialGroupIndex={storyViewerIndex}
@@ -2698,7 +2887,7 @@ export default function App() {
 
         {/* Comments Bottom Sheet */}
         {commentsPost && (
-          <Suspense fallback={null}>
+          <Suspense fallback={<div className="fixed inset-0 z-50 bg-black/55 flex items-center justify-center text-[13px] text-white/80">Memuat komentar...</div>}>
             <CommentsSheet
               post={commentsPost}
               currentUser={currentUser}
@@ -2725,7 +2914,7 @@ export default function App() {
 
         {/* Create Post / Story Modal */}
         {createMode && (
-          <Suspense fallback={null}>
+          <Suspense fallback={<div className="fixed inset-0 z-50 bg-black/55 flex items-center justify-center text-[13px] text-white/80">Menyiapkan editor...</div>}>
             <CreateModal
               initialMode={createMode}
               currentUser={currentUser}
@@ -2747,7 +2936,7 @@ export default function App() {
 
         {/* Chat Overlay */}
         {chatOpen && (
-          <Suspense fallback={null}>
+          <Suspense fallback={<div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center text-[13px] text-white/80">Membuka obrolan...</div>}>
             <ChatView
               currentUser={currentUser}
               allPlayers={allPlayers}
@@ -2768,7 +2957,7 @@ export default function App() {
 
         {/* Notifications Overlay */}
         {notifOpen && (
-          <Suspense fallback={null}>
+          <Suspense fallback={<div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center text-[13px] text-white/80">Memuat notifikasi...</div>}>
             <NotificationsView
               notifications={notifications}
               onClose={() => setNotifOpen(false)}
@@ -2856,7 +3045,7 @@ export default function App() {
         )}
         {/* Transfer Coin Modal */}
         {transferOpen && (
-          <Suspense fallback={null}>
+          <Suspense fallback={<div className="fixed inset-0 z-50 bg-black/55 flex items-center justify-center text-[13px] text-white/80">Memuat transfer...</div>}>
             <TransferCoinModal
               currentUser={currentUser}
               allPlayers={allPlayers}
@@ -2891,7 +3080,7 @@ export default function App() {
 
         {/* Owner Panel Modal (Broadcast & Bagi-Bagi Coin WIB) */}
         {ownerPanelOpen && isCurrentUserOwner && (
-          <Suspense fallback={null}>
+          <Suspense fallback={<div className="fixed inset-0 z-50 bg-black/55 flex items-center justify-center text-[13px] text-white/80">Memuat Panel Owner...</div>}>
             <OwnerPanelModal
               broadcasts={ownerAllBroadcasts}
               giveaways={giveaways}

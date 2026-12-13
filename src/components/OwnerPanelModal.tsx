@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Archive,
   ArrowUpDown,
@@ -10,9 +10,11 @@ import {
   Clock,
   Coins,
   Crown,
+  Download,
   Edit3,
   Eye,
   Gift,
+  HardDrive,
   Layers,
   Megaphone,
   Plus,
@@ -22,6 +24,7 @@ import {
   Send,
   Sticker,
   Trash2,
+  Upload,
   Users,
   X,
 } from 'lucide-react';
@@ -61,8 +64,22 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
   onViewProfile,
   onTransferToUser,
 }) => {
-  const [tab, setTab] = useState<'broadcast' | 'giveaway' | 'border_giveaway' | 'gift_giveaway' | 'catalog' | 'sticker' | 'users'>('broadcast');
+  const [tab, setTab] = useState<'broadcast' | 'giveaway' | 'border_giveaway' | 'gift_giveaway' | 'catalog' | 'sticker' | 'users' | 'backup'>('broadcast');
   const [nowMs, setNowMs] = useState(() => Date.now());
+
+  // Owner full backup & restore state
+  const backupFileInputRef = useRef<HTMLInputElement | null>(null);
+  const [backupBusy, setBackupBusy] = useState(false);
+  const [restoreBusy, setRestoreBusy] = useState(false);
+  const [backupMsg, setBackupMsg] = useState<string | null>(null);
+  const [backupError, setBackupError] = useState<string | null>(null);
+  const [lastBackupSummary, setLastBackupSummary] = useState<{
+    exportedAt: string;
+    players: number;
+    posts: number;
+    usernames: number;
+    media: number;
+  } | null>(null);
 
   // Owner built-in sticker state
   const [ownerStickers, setOwnerStickers] = useState<StickerItem[]>([]);
@@ -671,6 +688,85 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
     }
   };
 
+  const handleExportFullBackup = async () => {
+    if (backupBusy || restoreBusy) return;
+    setBackupBusy(true);
+    setBackupError(null);
+    setBackupMsg(null);
+    try {
+      const snapshot = await api.exportOwnerBackup(true);
+      const tables = snapshot.tables || {};
+      const playersCount = Array.isArray(tables.players) ? tables.players.length : 0;
+      const postsCount = Array.isArray(tables.posts) ? tables.posts.length : 0;
+      const usernamesCount = Array.isArray(tables.username_assets) ? tables.username_assets.length : 0;
+      const mediaCount = Array.isArray(tables.media) ? tables.media.length : 0;
+
+      const jsonText = JSON.stringify(snapshot, null, 2);
+      const blob = new Blob([jsonText], { type: 'application/json;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const d = new Date();
+      const pad = (n: number) => String(n).padStart(2, '0');
+      const stamp = `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}`;
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `nongkrong-zone-backup-${stamp}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+
+      setLastBackupSummary({
+        exportedAt: snapshot.exported_at || new Date().toISOString(),
+        players: playersCount,
+        posts: postsCount,
+        usernames: usernamesCount,
+        media: mediaCount,
+      });
+      setBackupMsg(
+        `Backup berhasil diunduh (${formatNumber(playersCount)} akun, ${formatNumber(postsCount)} postingan, ${formatNumber(usernamesCount)} username, ${formatNumber(mediaCount)} media).`
+      );
+    } catch (err: any) {
+      setBackupError(err?.message || 'Gagal mengekspor backup database');
+    } finally {
+      setBackupBusy(false);
+    }
+  };
+
+  const handleRestoreBackupFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || restoreBusy || backupBusy) return;
+
+    setRestoreBusy(true);
+    setBackupError(null);
+    setBackupMsg(null);
+    try {
+      const rawText = await file.text();
+      let parsed: any = null;
+      try {
+        parsed = JSON.parse(rawText);
+      } catch {
+        throw new Error('File JSON backup tidak valid atau rusak.');
+      }
+      if (!parsed || typeof parsed !== 'object' || !parsed.tables || typeof parsed.tables !== 'object') {
+        throw new Error('Format file bukan backup NONGKRONG ZONE yang valid.');
+      }
+
+      const res = await api.importOwnerBackup({
+        owner_panel: parsed.owner_panel,
+        tables: parsed.tables,
+      });
+      await onStateChanged();
+      setBackupMsg(
+        `Berhasil memulihkan ${formatNumber(res.restoredRows || 0)} data tanpa menghapus data yang sudah ada.`
+      );
+    } catch (err: any) {
+      setBackupError(err?.message || 'Gagal memulihkan file backup');
+    } finally {
+      setRestoreBusy(false);
+    }
+  };
+
   return (
     <div
       className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4"
@@ -771,6 +867,7 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
               { id: 'catalog', label: 'Katalog', icon: Layers },
               { id: 'sticker', label: 'Add Stiker', icon: Sticker },
               { id: 'users', label: 'Coin User', icon: Users },
+              { id: 'backup', label: 'Backup', icon: HardDrive },
             ] as const
           ).map((item) => {
             const Icon = item.icon;
@@ -2506,7 +2603,7 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
                 </div>
               )}
             </div>
-          ) : (
+          ) : tab === 'users' ? (
             /* Coin Semua User (Owner Only) */
             <div className="flex flex-col gap-3">
               <div className="flex items-center gap-2">
@@ -2674,6 +2771,95 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({
                   })}
                 </div>
               )}
+            </div>
+          ) : (
+            <div className="flex flex-col gap-3">
+              <div className="p-4 rounded-[22px] nz-card-soft flex flex-col gap-2.5">
+                <div className="flex items-center gap-2.5">
+                  <div
+                    className="w-9 h-9 rounded-full flex items-center justify-center shrink-0"
+                    style={{ background: 'color-mix(in srgb, var(--nz-accent) 16%, transparent)', color: 'var(--nz-accent-text)' }}
+                  >
+                    <HardDrive className="w-4.5 h-4.5" strokeWidth={2} />
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="font-display text-[13.5px] font-bold leading-tight">
+                      Backup &amp; Restore Semua Data
+                    </h3>
+                    <p className="text-[11.5px] leading-snug mt-0.5" style={{ color: 'var(--nz-text-muted)' }}>
+                      Simpan seluruh akun, username koleksi, coin, postingan, gift, border, chat, dan media ke file JSON agar aman 100% saat update aplikasi.
+                    </p>
+                  </div>
+                </div>
+
+                <input
+                  ref={backupFileInputRef}
+                  type="file"
+                  accept="application/json,.json"
+                  onChange={handleRestoreBackupFile}
+                  className="hidden"
+                />
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={handleExportFullBackup}
+                    disabled={backupBusy || restoreBusy}
+                    className="h-10.5 px-4 rounded-full nz-btn-3d text-[12.5px] font-bold flex items-center justify-center gap-2 disabled:opacity-50 nz-press"
+                  >
+                    <Download className="w-4 h-4 shrink-0" strokeWidth={2.2} />
+                    <span>{backupBusy ? 'Menyiapkan Backup...' : 'Download Backup (.json)'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => backupFileInputRef.current?.click()}
+                    disabled={backupBusy || restoreBusy}
+                    className="h-10.5 px-4 rounded-full nz-btn-3d-soft text-[12.5px] font-bold flex items-center justify-center gap-2 disabled:opacity-50 nz-press"
+                    style={{ color: 'var(--nz-text)' }}
+                  >
+                    <Upload className="w-4 h-4 shrink-0" strokeWidth={2.1} />
+                    <span>{restoreBusy ? 'Memulihkan Data...' : 'Restore dari File JSON'}</span>
+                  </button>
+                </div>
+
+                {lastBackupSummary && (
+                  <div
+                    className="mt-1 p-3 rounded-[16px] nz-surface-card grid grid-cols-2 gap-2 text-[11.5px]"
+                    style={{ color: 'var(--nz-text-muted)' }}
+                  >
+                    <div>
+                      Akun: <strong style={{ color: 'var(--nz-text)' }}>{formatNumber(lastBackupSummary.players)}</strong>
+                    </div>
+                    <div>
+                      Username: <strong style={{ color: 'var(--nz-text)' }}>{formatNumber(lastBackupSummary.usernames)}</strong>
+                    </div>
+                    <div>
+                      Postingan: <strong style={{ color: 'var(--nz-text)' }}>{formatNumber(lastBackupSummary.posts)}</strong>
+                    </div>
+                    <div>
+                      Media: <strong style={{ color: 'var(--nz-text)' }}>{formatNumber(lastBackupSummary.media)}</strong>
+                    </div>
+                  </div>
+                )}
+
+                {backupMsg && (
+                  <div className="p-3 rounded-[16px] border border-[#30D158]/35 bg-[#30D158]/10 text-[12px] text-[#30D158] font-medium flex items-start gap-2">
+                    <Check className="w-4 h-4 shrink-0 mt-0.5" strokeWidth={2.3} />
+                    <span>{backupMsg}</span>
+                  </div>
+                )}
+
+                {backupError && (
+                  <div className="p-3 rounded-[16px] border border-[#FF453A]/35 bg-[#FF453A]/10 text-[12px] text-[#FF453A] font-medium">
+                    {backupError}
+                  </div>
+                )}
+              </div>
+
+              <div className="p-3.5 rounded-[20px] nz-card-soft text-[11.5px] leading-relaxed" style={{ color: 'var(--nz-text-muted)' }}>
+                Restore menggunakan mode <strong style={{ color: 'var(--nz-text)' }}>aman (merge)</strong>: semua data yang belum ada di database akan dipulihkan otomatis tanpa menimpa atau menghapus data terbaru yang sudah masuk.
+              </div>
             </div>
           )}
         </div>

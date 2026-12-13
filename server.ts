@@ -6692,6 +6692,253 @@ export async function createApp(): Promise<express.Express> {
     }
   });
 
+  // Atomic batch restore / batch add collectible usernames (used on app update recovery & multi-paste add)
+  app.post('/api/usernames/bulk-restore', async (req: Request, res: Response) => {
+    const sb = getSupabase();
+    try {
+      const me = await ensureOwnerAndResolvePlayer(sb, req);
+      if ((me as any).is_guest) {
+        return res.status(401).json({ error: 'Silakan login terlebih dahulu' });
+      }
+      const gate = await requireOwnerAndChannelGate(sb, me);
+      if (!gate.ok) {
+        return res.status(403).json({
+          error: 'OWNER_GATE_REQUIRED',
+          follows_owner: gate.follows_owner,
+          joined_channel: gate.joined_channel,
+          message: gate.message,
+        });
+      }
+
+      const rawItems = Array.isArray(req.body?.items) ? req.body.items : [];
+      if (rawItems.length === 0) {
+        return res.status(400).json({ error: 'Daftar username kosong' });
+      }
+
+      const viewerIsOwner = isUnlimitedOwner(me);
+      const equipFirst = Boolean(req.body?.equipFirst);
+      const restorePrimary = Boolean(req.body?.restorePrimary);
+      const restoreListingState = Boolean(req.body?.restoreListingState);
+
+      const normalizedItems: Array<{
+        username: string;
+        is_listed: boolean;
+        price_idr: number;
+        is_primary_active: boolean;
+      }> = [];
+      const seenHandles = new Set<string>();
+      for (const raw of rawItems.slice(0, 120)) {
+        const handle = sanitizeHandleInput(typeof raw === 'string' ? raw : raw?.username);
+        if (handle.length < 3 || seenHandles.has(handle)) continue;
+        if (!viewerIsOwner && RESERVED_USERNAMES.has(handle)) continue;
+        seenHandles.add(handle);
+        const rawPrice =
+          typeof raw === 'object' && raw !== null ? Math.floor(Number(raw.price_idr || 0)) : 0;
+        const validPrice =
+          Number.isFinite(rawPrice) && rawPrice >= MIN_USERNAME_PRICE_IDR
+            ? Math.min(MAX_USERNAME_PRICE_IDR, rawPrice)
+            : 0;
+        const wantsListed =
+          typeof raw === 'object' && raw !== null && Boolean(raw.is_listed) && validPrice >= MIN_USERNAME_PRICE_IDR;
+        const wantsPrimary =
+          typeof raw === 'object' && raw !== null && Boolean(raw.is_primary_active);
+        normalizedItems.push({
+          username: handle,
+          is_listed: wantsListed,
+          price_idr: validPrice,
+          is_primary_active: wantsPrimary,
+        });
+      }
+
+      if (normalizedItems.length === 0) {
+        return res.status(400).json({ error: 'Tidak ada username valid (minimal 3 karakter huruf/angka/_)' });
+      }
+
+      const db = getSqliteDb();
+      syncActivePlayerUsernamesToAssets(db);
+      const nowIso = new Date().toISOString();
+      let restoredCount = 0;
+      let skippedCount = 0;
+      let targetPrimaryHandle: string | null = null;
+
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        let currentOwnedCount = Number(
+          (
+            db.prepare('SELECT COUNT(*) AS cnt FROM username_assets WHERE owner_id = ?').get(me.id) as
+              | { cnt?: number }
+              | undefined
+          )?.cnt || 0
+        );
+
+        for (let idx = 0; idx < normalizedItems.length; idx++) {
+          const item = normalizedItems[idx];
+          const existingMine = db
+            .prepare('SELECT * FROM username_assets WHERE LOWER(username) = LOWER(?) AND owner_id = ? LIMIT 1')
+            .get(item.username, me.id) as any;
+
+          if (existingMine) {
+            if (
+              restoreListingState &&
+              item.is_listed &&
+              item.price_idr >= MIN_USERNAME_PRICE_IDR &&
+              Number(existingMine.is_listed || 0) === 0
+            ) {
+              db.prepare('UPDATE username_assets SET is_listed = 1, price_idr = ?, listed_at = ? WHERE id = ?').run(
+                item.price_idr,
+                nowIso,
+                existingMine.id
+              );
+              restoredCount++;
+            }
+            if ((equipFirst && idx === 0) || (restorePrimary && item.is_primary_active)) {
+              targetPrimaryHandle = String(existingMine.username);
+            }
+            continue;
+          }
+
+          if (!viewerIsOwner) {
+            if (currentOwnedCount >= 20) {
+              skippedCount++;
+              continue;
+            }
+            const otherAsset = db
+              .prepare('SELECT id FROM username_assets WHERE LOWER(username) = LOWER(?) AND owner_id != ? LIMIT 1')
+              .get(item.username, me.id) as { id?: string } | undefined;
+            const otherPlayer = db
+              .prepare('SELECT id FROM players WHERE LOWER(username) = LOWER(?) AND id != ? LIMIT 1')
+              .get(item.username, me.id) as { id?: string } | undefined;
+            if (otherAsset || otherPlayer) {
+              skippedCount++;
+              continue;
+            }
+          }
+
+          db.prepare(
+            `INSERT INTO username_assets (
+              id, username, owner_id, is_listed, price_coins, price_idr, is_primary_active, original_creator_id, listed_at, created_at
+            ) VALUES (?, ?, ?, ?, 0, ?, 0, ?, ?, ?)`
+          ).run(
+            crypto.randomUUID(),
+            item.username,
+            me.id,
+            item.is_listed ? 1 : 0,
+            item.price_idr,
+            me.id,
+            item.is_listed ? nowIso : null,
+            nowIso
+          );
+          currentOwnedCount++;
+          restoredCount++;
+
+          if ((equipFirst && idx === 0) || (restorePrimary && item.is_primary_active)) {
+            targetPrimaryHandle = item.username;
+          }
+        }
+
+        if (
+          targetPrimaryHandle &&
+          targetPrimaryHandle.toLowerCase() !== String(me.username || '').toLowerCase()
+        ) {
+          const targetRow = db
+            .prepare('SELECT * FROM username_assets WHERE LOWER(username) = LOWER(?) AND owner_id = ? LIMIT 1')
+            .get(targetPrimaryHandle, me.id) as any;
+          if (targetRow) {
+            db.prepare('UPDATE username_assets SET is_primary_active = 0 WHERE owner_id = ?').run(me.id);
+            db.prepare(
+              'UPDATE username_assets SET is_primary_active = 1, is_listed = 0, listed_at = NULL WHERE id = ?'
+            ).run(targetRow.id);
+            db.prepare('UPDATE players SET username = ?, updated_at = ? WHERE id = ?').run(
+              targetRow.username,
+              nowIso,
+              me.id
+            );
+          } else {
+            targetPrimaryHandle = null;
+          }
+        } else {
+          targetPrimaryHandle = null;
+        }
+
+        db.exec('COMMIT');
+      } catch (txErr) {
+        try {
+          db.exec('ROLLBACK');
+        } catch {
+          // ignore
+        }
+        throw txErr;
+      }
+
+      const myRows = db
+        .prepare(
+          `SELECT * FROM username_assets
+           WHERE owner_id = ?
+           ORDER BY is_primary_active DESC, is_listed DESC, created_at ASC`
+        )
+        .all(me.id) as any[];
+
+      const myUsernames = myRows.map((r) => ({
+        id: String(r.id),
+        username: String(r.username),
+        owner_id: String(r.owner_id),
+        is_listed: Number(r.is_listed || 0) === 1,
+        price_idr: Number(r.price_idr || 0),
+        price_coins: Number(r.price_coins || 0),
+        is_primary_active: Number(r.is_primary_active || 0) === 1,
+        listed_at: r.listed_at || null,
+        last_sold_at: r.last_sold_at || null,
+        last_sold_price: r.last_sold_price ? Number(r.last_sold_price) : null,
+        created_at: r.created_at,
+      }));
+
+      let updatedPlayerPayload: any = undefined;
+      if (targetPrimaryHandle || restoredCount > 0) {
+        invalidatePlayerAuthCache(me.id);
+        invalidateFeedCache();
+        invalidateStoriesCache();
+        const updatedRow = db.prepare('SELECT * FROM players WHERE id = ? LIMIT 1').get(me.id) as any;
+        const normalized = normalizePlayer(updatedRow);
+        void syncProfilesTable(sb, normalized);
+        await ensurePresenceCaches(sb);
+        const [enriched, ownerState] = await Promise.all([
+          enrichPlayerStats(sb, { ...normalized, _authMode: me._authMode }, me.id),
+          resolveOwnerAndFollowStatus(sb, { ...normalized, _authMode: me._authMode }),
+        ]);
+        updatedPlayerPayload = compactPlayerForClient(
+          attachPresenceToPlayer(
+            {
+              ...enriched,
+              auth_mode: me._authMode === 'web' ? 'web' : 'telegram',
+              follows_owner: ownerState.followsOwner,
+              joined_channel: ownerState.joinedChannel,
+            },
+            normalized
+          ),
+          { includePrivate: true }
+        );
+        if (targetPrimaryHandle) {
+          broadcastToAll('player:updated', { player: compactPlayerForClient(updatedPlayerPayload) });
+        }
+      }
+
+      if (restoredCount > 0 || targetPrimaryHandle) {
+        checkpointSqliteDb('TRUNCATE');
+        broadcastToAll('username_market:updated', { action: 'bulk_restored', count: restoredCount });
+      }
+
+      return res.json({
+        ok: true,
+        restoredCount,
+        skippedCount,
+        myUsernames,
+        ...(updatedPlayerPayload ? { player: updatedPlayerPayload } : {}),
+      });
+    } catch (err: any) {
+      return res.status(err?.status || 500).json({ error: err?.message || 'Gagal memulihkan daftar username' });
+    }
+  });
+
   app.delete('/api/usernames/:id', async (req: Request, res: Response) => {
     const sb = getSupabase();
     try {
@@ -15806,54 +16053,161 @@ export async function createApp(): Promise<express.Express> {
 }
 
 async function startServer() {
-  const app = await createApp();
+  let readyApp: express.Express | null = null;
+  let readyError: Error | null = null;
+  let initPromise: Promise<express.Express>;
 
-  // Vite or Static production serving
-  const isRunningUnderTsx =
-    process.execArgv.some((arg) => arg.includes('tsx')) ||
-    process.argv.some((arg) => arg.includes('tsx')) ||
-    process.env.npm_lifecycle_event === 'dev';
-  const serverDir = path.dirname(fileURLToPath(import.meta.url));
-  const cwdDistDir = path.resolve(process.cwd(), 'dist');
-  const localDistDir = path.resolve(serverDir, 'dist');
-  const distDir = fs.existsSync(path.join(cwdDistDir, 'index.html')) ? cwdDistDir : localDistDir;
-  const distIndexPath = path.join(distDir, 'index.html');
-
-  const isProdMode =
-    process.env.NODE_ENV === 'production' ||
-    (!isRunningUnderTsx &&
-      (Boolean(process.env.K_SERVICE || process.env.K_REVISION) || fs.existsSync(distIndexPath)));
-
-  if (isProdMode) {
-    if (fs.existsSync(distDir)) {
-      app.use(express.static(distDir));
+  const server = http.createServer((req, res) => {
+    if (readyApp) {
+      readyApp(req, res);
+      return;
     }
-    app.get('*', (req, res, next) => {
-      if (req.path.startsWith('/api/') || req.path.startsWith('/uploads/')) {
-        return next();
+    if (readyError) {
+      if (!res.headersSent) {
+        res.writeHead(503, { 'Content-Type': 'application/json' });
       }
-      if (!fs.existsSync(distIndexPath)) {
-        return res.status(200).send('OK');
-      }
-      return res.sendFile(distIndexPath);
-    });
-  } else {
-    const vitePkg = 'vite';
-    const { createServer: createViteServer } = await import(vitePkg);
-    const vite = await createViteServer({
-      server: { middlewareMode: true, allowedHosts: true },
-      appType: 'spa',
-    });
-    app.use(vite.middlewares);
-  }
+      res.end(JSON.stringify({ error: 'Server initialization failed' }));
+      return;
+    }
+    initPromise
+      .then((app) => {
+        app(req, res);
+      })
+      .catch(() => {
+        if (!res.headersSent) {
+          res.writeHead(503, { 'Content-Type': 'application/json' });
+        }
+        if (!res.writableEnded) res.end(JSON.stringify({ error: 'Server starting' }));
+      });
+  });
 
-  const server = http.createServer(app);
+  // Prevent reverse-proxy (nginx / Cloud Run) 502 / ERR_CONNECTION_RESET due to Node 5s default keepAliveTimeout
+  server.keepAliveTimeout = 65000;
+  server.headersTimeout = 66000;
+  server.requestTimeout = 120000;
+  server.on('clientError', (_err, socket) => {
+    if (socket && !socket.destroyed && socket.writable) {
+      socket.end('HTTP/1.1 400 Bad Request\r\n\r\n');
+    }
+  });
 
-  // WebSocket server on /ws attached to HTTP server
-  const wss = new WebSocketServer({ server, path: '/ws' });
+  // WebSocket server on /ws attached cleanly via noServer
+  const wss = new WebSocketServer({ noServer: true });
   wss.on('error', (err) => {
     console.warn('[wss] WebSocketServer warning:', err?.message || err);
   });
+
+  server.on('upgrade', (req, socket, head) => {
+    socket.on('error', () => {
+      // Prevent unhandled socket errors during upgrade
+    });
+    try {
+      const reqUrl = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+      if (reqUrl.pathname !== '/ws') {
+        if (!socket.destroyed) socket.destroy();
+        return;
+      }
+      wss.handleUpgrade(req, socket, head, (ws) => {
+        wss.emit('connection', ws, req);
+      });
+    } catch {
+      if (!socket.destroyed) socket.destroy();
+    }
+  });
+
+  let activeListenPort = PORT;
+  let retriedFallbackPort = false;
+
+  server.on('error', (err: NodeJS.ErrnoException) => {
+    if (err?.code === 'EADDRINUSE' && !retriedFallbackPort && CLI_PORT_ARG === null && activeListenPort === 8080) {
+      retriedFallbackPort = true;
+      activeListenPort = 3000;
+      console.warn('[server] Port 8080 already in use (reverse proxy); falling back to port 3000');
+      setTimeout(() => {
+        server.listen(activeListenPort, '0.0.0.0', () => {
+          console.log(`Nongkrong Zone server listening on http://0.0.0.0:${activeListenPort}`);
+        });
+      }, 50);
+      return;
+    }
+    console.error('[server] Listen error:', err);
+    process.exit(1);
+  });
+
+  server.listen(activeListenPort, '0.0.0.0', () => {
+    console.log(`Nongkrong Zone server listening on http://0.0.0.0:${activeListenPort}`);
+  });
+
+  initPromise = (async () => {
+    const app = await createApp();
+
+    // Vite or Static production serving
+    const isRunningUnderTsx =
+      process.execArgv.some((arg) => arg.includes('tsx')) ||
+      process.argv.some((arg) => arg.includes('tsx')) ||
+      process.env.npm_lifecycle_event === 'dev';
+    const serverDir = path.dirname(fileURLToPath(import.meta.url));
+    const cwdDistDir = path.resolve(process.cwd(), 'dist');
+    const localDistDir = path.resolve(serverDir, 'dist');
+    const distDir = fs.existsSync(path.join(cwdDistDir, 'index.html')) ? cwdDistDir : localDistDir;
+    const distIndexPath = path.join(distDir, 'index.html');
+
+    const isProdMode =
+      process.env.NODE_ENV === 'production' ||
+      (!isRunningUnderTsx &&
+        (Boolean(process.env.K_SERVICE || process.env.K_REVISION) || fs.existsSync(distIndexPath)));
+
+    if (isProdMode) {
+      if (fs.existsSync(distDir)) {
+        app.use(
+          express.static(distDir, {
+            setHeaders(res, filePath) {
+              if (filePath.endsWith('.html')) {
+                res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+                res.setHeader('Pragma', 'no-cache');
+              } else if (/[/\\]assets[/\\]/.test(filePath)) {
+                res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+              }
+            },
+          })
+        );
+      }
+      app.get('*', (req, res, next) => {
+        if (req.path.startsWith('/api/') || req.path.startsWith('/uploads/')) {
+          return next();
+        }
+        if (
+          req.path.startsWith('/assets/') ||
+          /\.(js|mjs|css|map|png|jpg|jpeg|webp|gif|svg|ico|woff2?|ttf)$/i.test(req.path)
+        ) {
+          return res.status(404).end();
+        }
+        if (!fs.existsSync(distIndexPath)) {
+          return res.status(200).send('OK');
+        }
+        res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+        res.setHeader('Pragma', 'no-cache');
+        return res.sendFile(distIndexPath);
+      });
+    } else {
+      const vitePkg = 'vite';
+      const { createServer: createViteServer } = await import(vitePkg);
+      const vite = await createViteServer({
+        server: { middlewareMode: true, allowedHosts: true, hmr: false },
+        appType: 'spa',
+      });
+      app.use(vite.middlewares);
+    }
+
+    readyApp = app;
+    return app;
+  })();
+
+  initPromise.catch((err) => {
+    readyError = err instanceof Error ? err : new Error(String(err));
+    console.error('[server] App init failed:', err);
+  });
+
   const sbRealtime = getSupabase();
   const wsPlayerNameCache = new Map<string, string>();
 
@@ -16130,28 +16484,7 @@ async function startServer() {
     }
   });
 
-  let activeListenPort = PORT;
-  let retriedFallbackPort = false;
-
-  server.on('error', (err: NodeJS.ErrnoException) => {
-    if (err?.code === 'EADDRINUSE' && !retriedFallbackPort && CLI_PORT_ARG === null && activeListenPort === 8080) {
-      retriedFallbackPort = true;
-      activeListenPort = 3000;
-      console.warn('[server] Port 8080 already in use (reverse proxy); falling back to port 3000');
-      setTimeout(() => {
-        server.listen(activeListenPort, '0.0.0.0', () => {
-          console.log(`Nongkrong Zone server listening on http://0.0.0.0:${activeListenPort}`);
-        });
-      }, 50);
-      return;
-    }
-    console.error('[server] Listen error:', err);
-    process.exit(1);
-  });
-
-  server.listen(activeListenPort, '0.0.0.0', () => {
-    console.log(`Nongkrong Zone server listening on http://0.0.0.0:${activeListenPort}`);
-  });
+  await initPromise;
 
   const gracefulShutdown = () => {
     try {
@@ -16174,6 +16507,9 @@ async function startServer() {
 }
 
 if (!IS_SERVERLESS) {
+  process.on('uncaughtException', (err) => {
+    console.error('[server uncaughtException]', err);
+  });
   process.on('unhandledRejection', (reason) => {
     console.error('[server unhandledRejection]', reason);
   });

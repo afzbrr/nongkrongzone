@@ -43,7 +43,12 @@ import { Coin3DIcon } from './CuteCharms';
 import { GiftVisual } from './GiftVisual';
 import { CoinDisplay, OwnerBadge } from './PlayerBadges';
 import { SendGiftModal } from './SendGiftModal';
-import { removeBackupUsername, syncAndRecoverMyUsernames } from '../utils/usernameBackup';
+import {
+  collectCollectibleHandles,
+  markBackupUsernameAdded,
+  removeBackupUsername,
+  syncAndRecoverMyUsernames,
+} from '../utils/usernameBackup';
 
 interface StoreViewProps {
   currentUser: Player;
@@ -179,14 +184,29 @@ export const StoreView: React.FC<StoreViewProps> = ({
       const rawMine = Array.isArray(res.myUsernames) ? res.myUsernames : [];
       const syncedMine = currentUser.is_guest
         ? rawMine
-        : await syncAndRecoverMyUsernames(currentUser.id, rawMine);
-      setMyUsernames(syncedMine);
+        : await syncAndRecoverMyUsernames(currentUser.id, rawMine, {
+            isOwner: currentUser.is_owner,
+            telegramId: currentUser.telegram_id,
+            fallbackHandles: currentUser.collectible_usernames,
+          });
+      let finalMine = syncedMine;
       if (syncedMine.length !== rawMine.length) {
         const refreshed = await api.getUsernameMarket();
         setUsernameListings(Array.isArray(refreshed.listings) ? refreshed.listings : []);
-        setMyUsernames(Array.isArray(refreshed.myUsernames) ? refreshed.myUsernames : syncedMine);
+        finalMine = Array.isArray(refreshed.myUsernames) ? refreshed.myUsernames : syncedMine;
       } else {
         setUsernameListings(Array.isArray(res.listings) ? res.listings : []);
+      }
+      setMyUsernames(finalMine);
+      if (!currentUser.is_guest) {
+        const nextHandles = collectCollectibleHandles(currentUser.username, finalMine);
+        const prevHandles = (currentUser.collectible_usernames || []).map((h) => h.toLowerCase());
+        const diff =
+          nextHandles.length !== prevHandles.length ||
+          nextHandles.some((h) => !prevHandles.includes(h.toLowerCase()));
+        if (diff) {
+          onPlayerUpdated({ ...currentUser, collectible_usernames: nextHandles });
+        }
       }
       if (res.systemInfo?.minPriceIdr) setUsernameMinPrice(res.systemInfo.minPriceIdr);
       if (res.systemInfo?.maxPriceIdr) setUsernameMaxPrice(res.systemInfo.maxPriceIdr);
@@ -195,7 +215,15 @@ export const StoreView: React.FC<StoreViewProps> = ({
     } finally {
       setLoadingMarket(false);
     }
-  }, [currentUser.id, currentUser.is_guest]);
+  }, [
+    currentUser.id,
+    currentUser.is_guest,
+    currentUser.is_owner,
+    currentUser.telegram_id,
+    currentUser.username,
+    currentUser.collectible_usernames,
+    onPlayerUpdated,
+  ]);
 
   const handleUnlistUsername = useCallback(
     async (asset: UsernameAssetListing) => {
@@ -203,6 +231,11 @@ export const StoreView: React.FC<StoreViewProps> = ({
       setSavingAssetId(asset.id);
       try {
         await api.updateUsernameListing(asset.id, { is_listed: false });
+        markBackupUsernameAdded(
+          currentUser.id,
+          { username: asset.username, is_listed: false, price_idr: Number(asset.price_idr || 0) },
+          { isOwner: currentUser.is_owner, telegramId: currentUser.telegram_id }
+        );
         void syncUsernameMarketToFirestore({
           id: asset.id,
           username: asset.username,
@@ -218,7 +251,15 @@ export const StoreView: React.FC<StoreViewProps> = ({
         setSavingAssetId(null);
       }
     },
-    [savingAssetId, usernameMinPrice, loadUsernameMarket, showToast]
+    [
+      savingAssetId,
+      currentUser.id,
+      currentUser.is_owner,
+      currentUser.telegram_id,
+      usernameMinPrice,
+      loadUsernameMarket,
+      showToast,
+    ]
   );
 
   const handleDeleteUnusedUsername = useCallback(
@@ -227,6 +268,10 @@ export const StoreView: React.FC<StoreViewProps> = ({
       setSavingAssetId(asset.id);
       try {
         await api.deleteUsername(asset.id);
+        removeBackupUsername(currentUser.id, asset.username, {
+          isOwner: currentUser.is_owner,
+          telegramId: currentUser.telegram_id,
+        });
         void syncUsernameMarketToFirestore({
           id: asset.id,
           username: asset.username,
@@ -241,7 +286,15 @@ export const StoreView: React.FC<StoreViewProps> = ({
         setSavingAssetId(null);
       }
     },
-    [savingAssetId, usernameMinPrice, loadUsernameMarket, showToast]
+    [
+      savingAssetId,
+      currentUser.id,
+      currentUser.is_owner,
+      currentUser.telegram_id,
+      usernameMinPrice,
+      loadUsernameMarket,
+      showToast,
+    ]
   );
 
   useEffect(() => {
@@ -1446,6 +1499,15 @@ export const StoreView: React.FC<StoreViewProps> = ({
                       username: cleanU,
                       price_idr: price,
                     });
+                    markBackupUsernameAdded(
+                      currentUser.id,
+                      {
+                        username: res.asset?.username || cleanU,
+                        is_listed: true,
+                        price_idr: price,
+                      },
+                      { isOwner: currentUser.is_owner, telegramId: currentUser.telegram_id }
+                    );
                     if (res.asset?.id) {
                       void syncUsernameMarketToFirestore({
                         id: res.asset.id,
@@ -1919,6 +1981,15 @@ export const StoreView: React.FC<StoreViewProps> = ({
                     price_idr: price,
                     is_listed: true,
                   });
+                  markBackupUsernameAdded(
+                    currentUser.id,
+                    {
+                      username: editingAsset.username,
+                      is_listed: true,
+                      price_idr: price,
+                    },
+                    { isOwner: currentUser.is_owner, telegramId: currentUser.telegram_id }
+                  );
                   void syncUsernameMarketToFirestore({
                     id: editingAsset.id,
                     username: editingAsset.username,
@@ -2063,7 +2134,10 @@ export const StoreView: React.FC<StoreViewProps> = ({
                     asset_id: transferTargetAsset.id,
                     to_username: cleanRecipient,
                   });
-                  removeBackupUsername(currentUser.id, res.username);
+                  removeBackupUsername(currentUser.id, res.username, {
+                    isOwner: currentUser.is_owner,
+                    telegramId: currentUser.telegram_id,
+                  });
                   if (res.sellerPlayer) {
                     onPlayerUpdated({
                       ...currentUser,

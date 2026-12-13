@@ -189,7 +189,6 @@ export function readTelegramClientAuthSafe(options?: { debug?: boolean }): Teleg
       hasUrlData ||
       hasSessionTgParams ||
       hasProxy ||
-      isTgUa ||
       initData ||
       normalizedUser?.id
   );

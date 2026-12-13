@@ -59,7 +59,11 @@ export const SendUsernameModal: React.FC<SendUsernameModalProps> = ({
         const rawMine = Array.isArray(res.myUsernames) ? res.myUsernames : [];
         const synced = currentUser.is_guest
           ? rawMine
-          : await syncAndRecoverMyUsernames(currentUser.id, rawMine);
+          : await syncAndRecoverMyUsernames(currentUser.id, rawMine, {
+              isOwner: currentUser.is_owner,
+              telegramId: currentUser.telegram_id,
+              fallbackHandles: currentUser.collectible_usernames,
+            });
         if (cancelled) return;
         setMyUsernames(synced);
         if (!selectedUsername) {

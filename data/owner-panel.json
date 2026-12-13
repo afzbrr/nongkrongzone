@@ -1,5 +1,7 @@
 {
   "broadcasts": [],
-  "coinDrops": [],
-  "claims": []
+  "giveaways": [],
+  "claims": [],
+  "borderMeta": {},
+  "giftMeta": {}
 }

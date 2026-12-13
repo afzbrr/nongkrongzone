@@ -453,6 +453,31 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
+  bulkRestoreUsernames: (payload: {
+    items: Array<
+      | string
+      | {
+          username: string;
+          is_listed?: boolean;
+          price_idr?: number;
+          is_primary_active?: boolean;
+        }
+    >;
+    equipFirst?: boolean;
+    restorePrimary?: boolean;
+    restoreListingState?: boolean;
+  }) =>
+    apiFetch<{
+      ok: boolean;
+      restoredCount: number;
+      skippedCount: number;
+      myUsernames: UsernameAssetListing[];
+      player?: Player;
+    }>('/api/usernames/bulk-restore', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
   deleteUsername: (id: string) =>
     apiFetch<{ ok: boolean }>(`/api/usernames/${encodeURIComponent(id)}`, {
       method: 'DELETE',
