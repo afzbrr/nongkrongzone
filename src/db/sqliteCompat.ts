@@ -1,6 +1,8 @@
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
+import { fileURLToPath } from 'url';
+import zlib from 'zlib';
 import { DatabaseSync } from 'node:sqlite';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { DEFAULT_BORDERS_CATALOG } from './bordersSeed.ts';
@@ -228,6 +230,93 @@ let singletonDb: DatabaseSync | null = null;
 let initialized = false;
 let walCheckpointHooksRegistered = false;
 
+function getSeedSourceInfo(): { type: 'raw' | 'gz'; path: string } | null {
+  try {
+    const moduleDir = path.dirname(fileURLToPath(import.meta.url));
+    if (IS_SERVERLESS) {
+      const workspaceDb = path.resolve(process.cwd(), 'data', 'nongkrong.db');
+      if (fs.existsSync(workspaceDb) && fs.statSync(workspaceDb).size > 100_000) {
+        return { type: 'raw', path: workspaceDb };
+      }
+    }
+    const gzCandidates = [
+      path.resolve(moduleDir, 'seed-nongkrong.db.gz'),
+      path.resolve(process.cwd(), 'src', 'db', 'seed-nongkrong.db.gz'),
+      path.resolve(process.cwd(), 'api', 'seed-nongkrong.db.gz'),
+      path.resolve(process.cwd(), 'dist', 'seed-nongkrong.db.gz'),
+    ];
+    for (const candidate of gzCandidates) {
+      if (fs.existsSync(candidate) && fs.statSync(candidate).size > 10_000) {
+        return { type: 'gz', path: candidate };
+      }
+    }
+  } catch {
+    // ignore seed lookup errors
+  }
+  return null;
+}
+
+function writeSeedSnapshotToDbPath(seed: { type: 'raw' | 'gz'; path: string }): boolean {
+  const tmpPath = `${DB_PATH}.seed.tmp`;
+  try {
+    fs.mkdirSync(DB_DIR, { recursive: true });
+    for (const suffix of ['', '-wal', '-shm']) {
+      try {
+        if (fs.existsSync(`${DB_PATH}${suffix}`)) fs.unlinkSync(`${DB_PATH}${suffix}`);
+      } catch {
+        // ignore cleanup
+      }
+    }
+    if (seed.type === 'raw') {
+      fs.copyFileSync(seed.path, tmpPath);
+    } else {
+      const compressed = fs.readFileSync(seed.path);
+      const plain = zlib.gunzipSync(compressed);
+      fs.writeFileSync(tmpPath, plain);
+    }
+    fs.renameSync(tmpPath, DB_PATH);
+    return true;
+  } catch (err) {
+    try {
+      if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
+    } catch {
+      // ignore
+    }
+    console.warn('[db] Seed snapshot copy failed:', (err as any)?.message || err);
+    return false;
+  }
+}
+
+function isEmptyShellDatabase(db: DatabaseSync): boolean {
+  try {
+    const tables = new Set(
+      (
+        db
+          .prepare("SELECT name FROM sqlite_master WHERE type='table'")
+          .all() as Array<{ name: string }>
+      ).map((r) => r.name)
+    );
+    if (!tables.has('players') || !tables.has('posts')) return true;
+    if (tables.has('app_meta')) {
+      const marker = db
+        .prepare('SELECT value FROM app_meta WHERE key = ? LIMIT 1')
+        .get('bundled_seed_v1') as { value?: string } | undefined;
+      if (marker?.value === 'complete') return false;
+    }
+    const playersCnt = Number((db.prepare('SELECT COUNT(*) AS c FROM players').get() as any)?.c || 0);
+    const postsCnt = Number((db.prepare('SELECT COUNT(*) AS c FROM posts').get() as any)?.c || 0);
+    const followsCnt = tables.has('follows')
+      ? Number((db.prepare('SELECT COUNT(*) AS c FROM follows').get() as any)?.c || 0)
+      : 0;
+    const msgsCnt = tables.has('messages')
+      ? Number((db.prepare('SELECT COUNT(*) AS c FROM messages').get() as any)?.c || 0)
+      : 0;
+    return playersCnt <= 1 && postsCnt === 0 && followsCnt === 0 && msgsCnt === 0;
+  } catch {
+    return false;
+  }
+}
+
 export function checkpointSqliteDb(mode: 'PASSIVE' | 'TRUNCATE' = 'TRUNCATE'): void {
   if (!singletonDb) return;
   try {
@@ -240,7 +329,27 @@ export function checkpointSqliteDb(mode: 'PASSIVE' | 'TRUNCATE' = 'TRUNCATE'): v
 export function getSqliteDb(): DatabaseSync {
   if (!singletonDb) {
     fs.mkdirSync(DB_DIR, { recursive: true });
+    const seed = getSeedSourceInfo();
+    const needsInitialSeed =
+      seed !== null && (!fs.existsSync(DB_PATH) || fs.statSync(DB_PATH).size < 65536);
+    if (needsInitialSeed && seed) {
+      writeSeedSnapshotToDbPath(seed);
+    }
+
     singletonDb = new DatabaseSync(DB_PATH);
+    if (!needsInitialSeed && seed && isEmptyShellDatabase(singletonDb)) {
+      try {
+        singletonDb.close();
+      } catch {
+        // ignore close warning
+      }
+      if (writeSeedSnapshotToDbPath(seed)) {
+        singletonDb = new DatabaseSync(DB_PATH);
+      } else {
+        singletonDb = new DatabaseSync(DB_PATH);
+      }
+    }
+
     try {
       singletonDb.exec('PRAGMA wal_checkpoint(TRUNCATE);');
     } catch {
@@ -256,6 +365,17 @@ export function getSqliteDb(): DatabaseSync {
   if (!initialized) {
     initialized = true;
     bootstrapSchema(singletonDb);
+    try {
+      const pCnt = Number((singletonDb.prepare('SELECT COUNT(*) AS c FROM players').get() as any)?.c || 0);
+      const postCnt = Number((singletonDb.prepare('SELECT COUNT(*) AS c FROM posts').get() as any)?.c || 0);
+      if (pCnt > 1 || postCnt > 0) {
+        singletonDb
+          .prepare('INSERT OR IGNORE INTO app_meta (key, value, updated_at) VALUES (?, ?, ?)')
+          .run('bundled_seed_v1', 'complete', new Date().toISOString());
+      }
+    } catch {
+      // non-fatal
+    }
     checkpointSqliteDb('TRUNCATE');
   }
   if (!walCheckpointHooksRegistered) {

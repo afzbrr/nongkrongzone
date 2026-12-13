@@ -555,6 +555,11 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 
   const isOwnByUsername = username.toLowerCase() === currentUser.username.toLowerCase();
   const isMe = Boolean(isOwnByUsername || (profile && profile.id === currentUser.id));
+  const profileMatchesCurrentUser = Boolean(
+    profile &&
+      (profile.id === currentUser.id ||
+        (currentUser.telegram_id && profile.telegram_id === currentUser.telegram_id))
+  );
   const liveKnownPeer = !isOwnByUsername
     ? knownPlayers.find(
         (p) =>
@@ -565,22 +570,32 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 
   const displayProfile: Player | null = isOwnByUsername
     ? {
-        ...(profile && profile.id === currentUser.id ? profile : currentUser),
+        ...(profileMatchesCurrentUser && profile ? profile : currentUser),
         ...currentUser,
+        border_id:
+          profileMatchesCurrentUser && profile?.border_id
+            ? profile.border_id
+            : currentUser.border_id,
+        collectible_usernames:
+          profileMatchesCurrentUser &&
+          Array.isArray(profile?.collectible_usernames) &&
+          profile.collectible_usernames.length >= (currentUser.collectible_usernames?.length || 0)
+            ? profile.collectible_usernames
+            : currentUser.collectible_usernames,
         profile_song:
-          profile && profile.id === currentUser.id && profile.profile_song !== undefined
+          profileMatchesCurrentUser && profile && profile.profile_song !== undefined
             ? profile.profile_song
             : currentUser.profile_song ?? null,
         followers_count:
-          profile && profile.id === currentUser.id
+          profileMatchesCurrentUser && profile
             ? (profile.followers_count ?? currentUser.followers_count ?? 0)
             : (currentUser.followers_count ?? 0),
         following_count:
-          profile && profile.id === currentUser.id
+          profileMatchesCurrentUser && profile
             ? (profile.following_count ?? currentUser.following_count ?? 0)
             : (currentUser.following_count ?? 0),
         posts_count:
-          profile && profile.id === currentUser.id
+          profileMatchesCurrentUser && profile
             ? (profile.posts_count ?? currentUser.posts_count ?? 0)
             : (currentUser.posts_count ?? 0),
       }
