@@ -753,7 +753,7 @@ export default function App() {
         const changed =
           primaryActive.toLowerCase() !== String(resolvedPlayer.username || '').toLowerCase() ||
           handles.length !== prevHandles.length ||
-          handles.some((h) => !prevHandles.includes(h.toLowerCase()));
+          handles.some((h, idx) => h.toLowerCase() !== prevHandles[idx]);
         if (changed) {
           const patchedPlayer: Player = {
             ...resolvedPlayer,
@@ -1390,15 +1390,25 @@ export default function App() {
         const merged: Player = {
           ...prev,
           ...updatedPlayer,
+          collectible_usernames:
+            Array.isArray(updatedPlayer.collectible_usernames) &&
+            updatedPlayer.collectible_usernames.length > 0
+              ? updatedPlayer.collectible_usernames
+              : prev.collectible_usernames,
           profile_song:
             updatedPlayer.profile_song !== undefined
               ? updatedPlayer.profile_song
               : prev.profile_song,
         };
-        if (updatedPlayer.username && updatedPlayer.username !== prev.username) {
+        if (
+          updatedPlayer.username !== prev.username ||
+          (Array.isArray(updatedPlayer.collectible_usernames) &&
+            updatedPlayer.collectible_usernames.length > 0)
+        ) {
+          saveAccountBackupSnapshot(merged);
           persistProfileEditsLocally({
             player: merged,
-            username: updatedPlayer.username,
+            username: merged.username,
           });
         }
         return merged;
@@ -1709,8 +1719,15 @@ export default function App() {
     };
   }, [currentUser?.id, currentUser?.is_guest, loadFeedAndStories, loadNotificationsAndChats, loadOwnerPanelState, showTransferToast]);
 
-  const handleOpenProfile = (username: string) => {
-    if (currentUser && username.toLowerCase() === currentUser.username.toLowerCase()) {
+  const handleOpenProfile = (username: string, targetPlayerId?: string) => {
+    const isExplicitOtherPlayer = Boolean(
+      targetPlayerId && currentUser?.id && targetPlayerId !== currentUser.id
+    );
+    if (
+      !isExplicitOtherPlayer &&
+      currentUser &&
+      username.toLowerCase() === currentUser.username.toLowerCase()
+    ) {
       setViewingUsername(null);
       setActiveTab('profile');
     } else {

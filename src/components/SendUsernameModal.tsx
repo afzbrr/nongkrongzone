@@ -2,10 +2,66 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { AtSign, Check, Loader2, Search, Send, Sparkles, X } from 'lucide-react';
 import type { Player, UsernameAssetListing } from '../types';
 import { api } from '../services/api';
-import { removeBackupUsername, syncAndRecoverMyUsernames } from '../utils/usernameBackup';
+import {
+  readBackupUsernames,
+  removeBackupUsername,
+  syncAndRecoverMyUsernames,
+} from '../utils/usernameBackup';
 import { AppleEmojiText } from './AppleEmoji';
 import { Avatar } from './Avatar';
 import { OwnerBadge } from './PlayerBadges';
+
+const ASSET_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function buildInitialLocalUsernames(currentUser: Player): UsernameAssetListing[] {
+  const backup = readBackupUsernames(currentUser.id, {
+    isOwner: currentUser.is_owner,
+    telegramId: currentUser.telegram_id,
+    fallbackHandles: currentUser.collectible_usernames,
+  });
+  const nowIso = new Date().toISOString();
+  const activeLower = String(currentUser.username || '').trim().replace(/^@+/, '').toLowerCase();
+  const seen = new Set<string>();
+  const out: UsernameAssetListing[] = [];
+
+  for (const entry of backup) {
+    const clean = String(entry.username || '').trim().replace(/^@+/, '').toLowerCase();
+    if (!clean || clean.length < 3 || seen.has(clean)) continue;
+    seen.add(clean);
+    out.push({
+      id: `local-${out.length}-${clean}`,
+      username: clean,
+      owner_id: currentUser.id,
+      is_listed: Boolean(entry.is_listed),
+      price_idr: Number(entry.price_idr || 0),
+      price_coins: 0,
+      is_primary_active: clean === activeLower || Boolean(entry.is_primary_active),
+      sort_order: entry.sort_order ?? out.length + 1,
+      created_at: nowIso,
+    });
+  }
+
+  for (const raw of currentUser.collectible_usernames || []) {
+    const clean = String(raw || '').trim().replace(/^@+/, '').toLowerCase();
+    if (!clean || clean.length < 3 || clean === '-' || /^tg_\d+$/.test(clean) || seen.has(clean)) {
+      continue;
+    }
+    seen.add(clean);
+    out.push({
+      id: `local-${out.length}-${clean}`,
+      username: clean,
+      owner_id: currentUser.id,
+      is_listed: false,
+      price_idr: 0,
+      price_coins: 0,
+      is_primary_active: clean === activeLower,
+      sort_order: out.length + 1,
+      created_at: nowIso,
+    });
+  }
+
+  return out;
+}
 
 interface SendUsernameModalProps {
   currentUser: Player;
@@ -30,14 +86,20 @@ export const SendUsernameModal: React.FC<SendUsernameModalProps> = ({
   onCurrentUserUpdated,
   onUsernameSent,
 }) => {
-  const [myUsernames, setMyUsernames] = useState<UsernameAssetListing[]>([]);
-  const [loadingMine, setLoadingMine] = useState(true);
-  const [selectedUsername, setSelectedUsername] = useState<string>(() =>
-    String(initialUsername || '')
+  const [myUsernames, setMyUsernames] = useState<UsernameAssetListing[]>(() =>
+    buildInitialLocalUsernames(currentUser)
+  );
+  const [loadingMine, setLoadingMine] = useState(() => buildInitialLocalUsernames(currentUser).length === 0);
+  const [selectedUsername, setSelectedUsername] = useState<string>(() => {
+    const initClean = String(initialUsername || '')
       .trim()
       .replace(/^@+/, '')
-      .toLowerCase()
-  );
+      .toLowerCase();
+    if (initClean) return initClean;
+    const localList = buildInitialLocalUsernames(currentUser);
+    const preferred = localList.find((u) => !u.is_primary_active) || localList[0] || null;
+    return preferred ? preferred.username.toLowerCase() : '';
+  });
   const [customUsernameInput, setCustomUsernameInput] = useState('');
   const [useCustomInput, setUseCustomInput] = useState(false);
 
@@ -51,12 +113,28 @@ export const SendUsernameModal: React.FC<SendUsernameModalProps> = ({
 
   useEffect(() => {
     let cancelled = false;
-    setLoadingMine(true);
+    const localList = buildInitialLocalUsernames(currentUser);
+    if (localList.length > 0) {
+      setMyUsernames((prev) => (prev.length > 0 ? prev : localList));
+      setLoadingMine(false);
+    } else {
+      setLoadingMine(true);
+    }
+
     api
       .getUsernameMarket()
       .then(async (res) => {
         if (cancelled) return;
         const rawMine = Array.isArray(res.myUsernames) ? res.myUsernames : [];
+        if (rawMine.length > 0) {
+          setMyUsernames(rawMine);
+          setLoadingMine(false);
+          setSelectedUsername((prevSel) => {
+            if (prevSel) return prevSel;
+            const preferred = rawMine.find((u) => !u.is_primary_active) || rawMine[0] || null;
+            return preferred ? preferred.username.toLowerCase() : '';
+          });
+        }
         const synced = currentUser.is_guest
           ? rawMine
           : await syncAndRecoverMyUsernames(currentUser.id, rawMine, {
@@ -65,17 +143,17 @@ export const SendUsernameModal: React.FC<SendUsernameModalProps> = ({
               fallbackHandles: currentUser.collectible_usernames,
             });
         if (cancelled) return;
-        setMyUsernames(synced);
-        if (!selectedUsername) {
-          const preferred =
-            synced.find((u) => !u.is_primary_active) || synced[0] || null;
-          if (preferred) {
-            setSelectedUsername(preferred.username.toLowerCase());
-          }
+        if (synced.length > 0 || rawMine.length > 0) {
+          setMyUsernames(synced);
+          setSelectedUsername((prevSel) => {
+            if (prevSel) return prevSel;
+            const preferred = synced.find((u) => !u.is_primary_active) || synced[0] || null;
+            return preferred ? preferred.username.toLowerCase() : '';
+          });
         }
       })
       .catch(() => {
-        // fallback to currentUser.collectible_usernames
+        // fallback already populated from local backup / currentUser.collectible_usernames
       })
       .finally(() => {
         if (!cancelled) setLoadingMine(false);
@@ -158,18 +236,20 @@ export const SendUsernameModal: React.FC<SendUsernameModalProps> = ({
 
     setSubmitting(true);
     try {
-      let assetIdToSend = selectedAsset?.id;
-      if (!assetIdToSend && !currentUser.is_owner) {
-        const added = await api.addUsername({ username: effectiveHandle, equip: false });
-        assetIdToSend = added.asset?.id;
-      }
+      const assetIdToSend =
+        selectedAsset?.id && ASSET_UUID_RE.test(selectedAsset.id) ? selectedAsset.id : undefined;
 
       const res = await api.transferUsername({
         ...(assetIdToSend ? { asset_id: assetIdToSend } : { username: effectiveHandle }),
+        to_player_id: recipient.id,
         to_username: recipient.username,
       });
 
-      removeBackupUsername(currentUser.id, res.username);
+      removeBackupUsername(currentUser.id, res.username, {
+        isOwner: currentUser.is_owner,
+        telegramId: currentUser.telegram_id,
+        fallbackHandles: currentUser.collectible_usernames,
+      });
       if (res.sellerPlayer && onCurrentUserUpdated) {
         onCurrentUserUpdated({
           ...currentUser,

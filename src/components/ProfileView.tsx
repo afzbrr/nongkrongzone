@@ -91,7 +91,7 @@ interface ProfileViewProps {
   initialPosts?: Post[];
   knownPlayers?: Player[];
   onBack?: () => void;
-  onOpenProfile: (username: string) => void;
+  onOpenProfile: (username: string, targetPlayerId?: string) => void;
   onOpenChatWith: (peer: Player) => void;
   onCurrentUserUpdated: (updated: Player) => void;
   onOwnerUnfollowed?: () => void;
@@ -201,6 +201,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   } | null>(null);
   const [switchingAssetId, setSwitchingAssetId] = useState<string | null>(null);
   const [deletingAssetId, setDeletingAssetId] = useState<string | null>(null);
+  const [reorderingUsernames, setReorderingUsernames] = useState(false);
   const [fragmentInspectHandle, setFragmentInspectHandle] = useState<string | null>(null);
   const [fragmentCopiedHandle, setFragmentCopiedHandle] = useState<string | null>(null);
   const [fragmentToast, setFragmentToast] = useState<string | null>(null);
@@ -415,6 +416,27 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       setProfile(mergedProfile);
       setLoading(false);
 
+      if (
+        isOwnByUsername &&
+        !currentUser.is_guest &&
+        mergedProfile.id === currentUser.id &&
+        Array.isArray(mergedProfile.collectible_usernames) &&
+        mergedProfile.collectible_usernames.length > 0
+      ) {
+        const prevHandles = (currentUser.collectible_usernames || []).map((h) => h.toLowerCase());
+        const nextHandles = mergedProfile.collectible_usernames.map((h) => h.toLowerCase());
+        const orderOrListChanged =
+          nextHandles.length !== prevHandles.length ||
+          nextHandles.some((h, idx) => h !== prevHandles[idx]);
+        if (orderOrListChanged) {
+          onCurrentUserUpdated({
+            ...currentUser,
+            username: mergedProfile.username || currentUser.username,
+            collectible_usernames: mergedProfile.collectible_usernames,
+          });
+        }
+      }
+
       if (mergedProfile.is_blocked_by_me || mergedProfile.has_blocked_me) {
         authoritativeLoadedKeyRef.current = key;
         profilePostsCache.set(key, []);
@@ -498,10 +520,23 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   useEffect(() => {
     setProfile((prev) =>
       prev && prev.id === currentUser.id
-        ? { ...prev, coins: currentUser.coins, is_owner: currentUser.is_owner }
+        ? {
+            ...prev,
+            coins: currentUser.coins,
+            is_owner: currentUser.is_owner,
+            username: currentUser.username,
+            collectible_usernames:
+              currentUser.collectible_usernames ?? prev.collectible_usernames,
+          }
         : prev
     );
-  }, [currentUser.id, currentUser.coins, currentUser.is_owner]);
+  }, [
+    currentUser.id,
+    currentUser.coins,
+    currentUser.is_owner,
+    currentUser.username,
+    currentUser.collectible_usernames,
+  ]);
 
   const loadGiftsData = async (targetIdentifier: string, isOwnViewer: boolean) => {
     if (!targetIdentifier || (currentUser.is_guest && isOwnViewer)) {
@@ -577,11 +612,12 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             ? profile.border_id
             : currentUser.border_id,
         collectible_usernames:
-          profileMatchesCurrentUser &&
-          Array.isArray(profile?.collectible_usernames) &&
-          profile.collectible_usernames.length >= (currentUser.collectible_usernames?.length || 0)
-            ? profile.collectible_usernames
-            : currentUser.collectible_usernames,
+          Array.isArray(currentUser.collectible_usernames) &&
+          currentUser.collectible_usernames.length > 0
+            ? currentUser.collectible_usernames
+            : profileMatchesCurrentUser && Array.isArray(profile?.collectible_usernames)
+              ? profile.collectible_usernames
+              : currentUser.collectible_usernames,
         profile_song:
           profileMatchesCurrentUser && profile && profile.profile_song !== undefined
             ? profile.profile_song
@@ -984,10 +1020,11 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       list.find((u) => u.is_primary_active)?.username ||
       basePlayer.username;
     const handles = collectCollectibleHandles(activeHandle, list);
-    const prevSet = new Set((basePlayer.collectible_usernames || []).map((h) => h.toLowerCase()));
+    const prevList = (basePlayer.collectible_usernames || []).map((h) => h.toLowerCase());
     const samePrimary = activeHandle.toLowerCase() === String(currentUser.username || '').toLowerCase();
     const sameList =
-      handles.length === prevSet.size && handles.every((h) => prevSet.has(h.toLowerCase()));
+      handles.length === prevList.length &&
+      handles.every((h, idx) => h.toLowerCase() === prevList[idx]);
     if (!samePrimary || !sameList || Boolean(playerOverride)) {
       const updatedPlayer: Player = {
         ...basePlayer,
@@ -1235,6 +1272,53 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     }
   };
 
+  const handleMoveCollectibleUsername = async (index: number, direction: -1 | 1) => {
+    const targetIndex = index + direction;
+    if (
+      currentUser.is_guest ||
+      reorderingUsernames ||
+      targetIndex < 0 ||
+      targetIndex >= myUsernames.length
+    ) {
+      return;
+    }
+    const nextList = [...myUsernames];
+    const [moved] = nextList.splice(index, 1);
+    nextList.splice(targetIndex, 0, moved);
+    const stampedList = nextList.map((u, idx) => ({ ...u, sort_order: idx + 1 }));
+    setMyUsernames(stampedList);
+    syncUserCollectiblesState(stampedList);
+    saveBackupUsernames(currentUser.id, stampedList, {
+      isOwner: currentUser.is_owner,
+      telegramId: currentUser.telegram_id,
+      fallbackHandles: stampedList.map((u) => u.username),
+      replaceExplicitly: true,
+    });
+    setReorderingUsernames(true);
+    setEditNotice(null);
+    try {
+      const res = await api.reorderUsernames({
+        ordered_ids: stampedList.map((u) => u.id),
+        ordered_usernames: stampedList.map((u) => u.username),
+      });
+      if (Array.isArray(res.myUsernames) && res.myUsernames.length > 0) {
+        setMyUsernames(res.myUsernames);
+        saveBackupUsernames(currentUser.id, res.myUsernames, {
+          isOwner: currentUser.is_owner,
+          telegramId: currentUser.telegram_id,
+          fallbackHandles: res.myUsernames.map((u) => u.username),
+        });
+        syncUserCollectiblesState(res.myUsernames, res.player?.username, res.player);
+      }
+      setEditNotice('Urutan username diperbarui');
+    } catch (err: any) {
+      setEditNotice(err?.message || 'Gagal mengatur urutan username');
+      await loadMyUsernamesForEdit();
+    } finally {
+      setReorderingUsernames(false);
+    }
+  };
+
   const showFragmentToast = (msg: string) => {
     setFragmentToast(msg);
     window.setTimeout(() => {
@@ -1249,12 +1333,22 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     setEquippingFragmentHandle(true);
     try {
       const res = await api.equipUsername({ username: clean });
+      markBackupUsernameAdded(
+        currentUser.id,
+        { username: res.username, is_primary_active: true, is_listed: false },
+        {
+          isOwner: currentUser.is_owner,
+          telegramId: currentUser.telegram_id,
+          fallbackHandles: currentUser.collectible_usernames,
+        }
+      );
       const updatedPlayer: Player = {
         ...currentUser,
         ...res.player,
         username: res.username,
       };
       profileCache.set(cacheKey, updatedPlayer);
+      profileCache.set(res.username.toLowerCase(), updatedPlayer);
       setProfile(updatedPlayer);
       onCurrentUserUpdated(updatedPlayer);
       persistProfileEditsLocally({
@@ -2951,17 +3045,20 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                       <span>Memuat daftar username...</span>
                     </div>
                   ) : myUsernames.length > 0 ? (
-                    myUsernames.map((asset) => {
+                    myUsernames.map((asset, idx) => {
                       const isActive =
                         asset.is_primary_active ||
                         asset.username.toLowerCase() === (displayProfile.username || '').toLowerCase();
-                      const busy = switchingAssetId === asset.id || deletingAssetId === asset.id;
+                      const busy =
+                        switchingAssetId === asset.id ||
+                        deletingAssetId === asset.id ||
+                        reorderingUsernames;
                       return (
                         <div
                           key={asset.id}
                           className="px-3 py-2 rounded-[14px] nz-card-soft flex items-center justify-between gap-2"
                         >
-                          <div className="flex items-center gap-1.5 min-w-0">
+                          <div className="flex items-center gap-1.5 min-w-0 flex-1">
                             <AtSign className="w-3.5 h-3.5 shrink-0 opacity-70" />
                             <span
                               className="text-[12.5px] font-bold truncate"
@@ -2975,7 +3072,33 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                               </span>
                             )}
                           </div>
-                          <div className="flex items-center gap-1.5 shrink-0">
+                          <div className="flex items-center gap-1 shrink-0">
+                            {myUsernames.length > 1 && (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={busy || idx === 0}
+                                  onClick={() => void handleMoveCollectibleUsername(idx, -1)}
+                                  className="w-6.5 h-7 rounded-full nz-btn-3d-soft flex items-center justify-center disabled:opacity-30"
+                                  style={{ color: 'var(--nz-text-muted)' }}
+                                  aria-label={`Naikkan urutan @${asset.username}`}
+                                  title="Naikkan urutan"
+                                >
+                                  <ArrowUp className="w-3 h-3" />
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={busy || idx === myUsernames.length - 1}
+                                  onClick={() => void handleMoveCollectibleUsername(idx, 1)}
+                                  className="w-6.5 h-7 rounded-full nz-btn-3d-soft flex items-center justify-center disabled:opacity-30"
+                                  style={{ color: 'var(--nz-text-muted)' }}
+                                  aria-label={`Turunkan urutan @${asset.username}`}
+                                  title="Turunkan urutan"
+                                >
+                                  <ArrowDown className="w-3 h-3" />
+                                </button>
+                              </>
+                            )}
                             {!isActive && (
                               <button
                                 type="button"
@@ -4101,23 +4224,27 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             if (res.toPlayer) {
               registerPlayers([res.toPlayer]);
             }
-            if (!isMe && res.toPlayer?.id === displayProfile.id) {
-              setProfile((prev) =>
-                prev
-                  ? {
-                      ...prev,
-                      username: res.toPlayer.username || res.username,
-                      collectible_usernames: res.toPlayer.collectible_usernames || prev.collectible_usernames,
-                    }
-                  : prev
-              );
-              profileCache.set(res.username.toLowerCase(), res.toPlayer);
-              onOpenProfile(res.toPlayer.username || res.username);
+            const stayedOnRecipient = Boolean(
+              !isMe && res.toPlayer && res.toPlayer.id === displayProfile.id
+            );
+            if (stayedOnRecipient && res.toPlayer) {
+              const nextRecipientUsername = res.toPlayer.username || res.username;
+              const nextKey = nextRecipientUsername.toLowerCase();
+              if (nextKey !== cacheKey) {
+                profileCache.delete(cacheKey);
+              }
+              profileCache.set(nextKey, res.toPlayer);
+              if (posts.length > 0) {
+                profilePostsCache.set(nextKey, posts);
+              }
+              setProfile(res.toPlayer);
+              onOpenProfile(nextRecipientUsername, res.toPlayer.id);
+            } else {
+              if (editOpen) {
+                void loadMyUsernamesForEdit();
+              }
+              void loadProfileData(true);
             }
-            if (editOpen) {
-              void loadMyUsernamesForEdit();
-            }
-            void loadProfileData(true);
             showFragmentToast(
               `@${res.username} terkirim & langsung terpasang di profil @${res.toPlayer?.username || res.username}!`
             );

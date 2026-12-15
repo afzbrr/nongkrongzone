@@ -203,7 +203,7 @@ export const StoreView: React.FC<StoreViewProps> = ({
         const prevHandles = (currentUser.collectible_usernames || []).map((h) => h.toLowerCase());
         const diff =
           nextHandles.length !== prevHandles.length ||
-          nextHandles.some((h) => !prevHandles.includes(h.toLowerCase()));
+          nextHandles.some((h, idx) => h.toLowerCase() !== prevHandles[idx]);
         if (diff) {
           onPlayerUpdated({ ...currentUser, collectible_usernames: nextHandles });
         }
